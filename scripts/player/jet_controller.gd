@@ -1,0 +1,420 @@
+extends CharacterBody3D
+## Arcade flight model: bank-to-turn, energy bleed, afterburner, stall sink,
+## automatic recovery and generous respawns. No enemy AI involved.
+
+signal crashed(position: Vector3, impact_speed: float)
+signal respawned
+signal state_changed
+
+const EXPLOSION := preload("res://scripts/fx/explosion.gd")
+const SPEED_MIN := 48.0
+const SPEED_IDLE := 166.67  # 600 km/h Ace Combat idle cruise speed.
+const STALL_SPEED := 88.0
+const STALL_RECOVER_SPEED := 102.0
+const SPEED_MAX := 372.0
+const SPEED_AB := 505.0
+const CEILING := 4300.0
+const WORLD_RADIUS := 6800.0
+const BODY_VAPOR_SPEED_START := 280.0
+const BODY_VAPOR_SPEED_FULL := 360.0
+const BODY_VAPOR_G_START := 9.0
+const BODY_VAPOR_G_FULL := 14.0
+const TIP_VAPOR_SPEED_START := 250.0
+const TIP_VAPOR_SPEED_FULL := 330.0
+const TIP_VAPOR_G_START := 7.0
+const TIP_VAPOR_G_FULL := 12.0
+const MAX_CLOUD_SPEED_LOSS := 0.03
+
+@onready var model: MeshInstance3D = $JetModel
+@onready var camera_rig: Camera3D = $CameraRig
+@onready var gun: Node3D = $Gun
+@onready var launcher: Node3D = $Launcher
+@onready var targeting: Node = $Targeting
+
+var speed := 260.0
+var throttle := 0.68
+var afterburner_level := 0.0
+var g_load := 1.0
+var dead := false
+var invulnerable := 0.0
+var mouse_flight := false
+var spawn_transform := Transform3D.IDENTITY
+var out_of_bounds := false
+var too_high := false
+var stalling := false
+var cloud_volume: Node3D
+var cloud_density := 0.0
+var _cloud_buffet_time := 0.0
+var _stall_time := 0.0
+
+var _pitch_vel := 0.0
+var _roll_vel := 0.0
+var _yaw_vel := 0.0
+var _pitch_cmd := 0.0
+var _roll_cmd := 0.0
+var _yaw_cmd := 0.0
+var _mouse_stick := Vector2.ZERO
+var _respawn_left := 0.0
+var _engine: AudioStreamPlayer3D
+var _turbine: AudioStreamPlayer3D
+var _afterburner: AudioStreamPlayer3D
+var _wind: AudioStreamPlayer3D
+var _alarm: AudioStreamPlayer
+
+
+func _ready() -> void:
+	collision_layer = 2
+	collision_mask = 1
+	motion_mode = MOTION_MODE_FLOATING
+	floor_snap_length = 0.0
+	up_direction = Vector3.UP
+	mouse_flight = Settings.mouse_flight
+	_build_audio()
+	Global.registry = self
+	set_process_unhandled_input(true)
+
+
+func _build_audio() -> void:
+	_engine = AudioStreamPlayer3D.new()
+	_engine.stream = AudioBank.stream("engine")
+	_engine.unit_size = 32.0
+	_engine.max_distance = 1400.0
+	_engine.volume_db = -5.0
+	add_child(_engine)
+	_engine.play()
+
+	_turbine = AudioStreamPlayer3D.new()
+	_turbine.stream = AudioBank.stream("turbine")
+	_turbine.unit_size = 24.0
+	_turbine.max_distance = 900.0
+	_turbine.volume_db = -18.0
+	add_child(_turbine)
+	_turbine.play()
+
+	_afterburner = AudioStreamPlayer3D.new()
+	_afterburner.stream = AudioBank.stream("afterburner")
+	_afterburner.unit_size = 40.0
+	_afterburner.max_distance = 1800.0
+	_afterburner.volume_db = -60.0
+	add_child(_afterburner)
+	_afterburner.play()
+
+	_wind = AudioStreamPlayer3D.new()
+	_wind.stream = AudioBank.stream("wind")
+	_wind.unit_size = 40.0
+	_wind.max_distance = 500.0
+	_wind.volume_db = -20.0
+	add_child(_wind)
+	_wind.play()
+
+	_alarm = AudioStreamPlayer.new()
+	_alarm.stream = AudioBank.stream("alarm")
+	_alarm.volume_db = -12.0
+	add_child(_alarm)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("camera_toggle"):
+		camera_rig.toggle_mode()
+	elif event.is_action_pressed("toggle_mouse_flight"):
+		mouse_flight = not mouse_flight
+		Settings.mouse_flight = mouse_flight
+		Settings._save_settings()
+		AudioBank.play_ui("click")
+	elif event is InputEventMouseMotion and mouse_flight and not dead:
+		_mouse_stick.x += event.relative.x * 0.055
+		_mouse_stick.y -= event.relative.y * 0.055
+		_mouse_stick = _mouse_stick.limit_length(1.0)
+
+
+func _physics_process(delta: float) -> void:
+	invulnerable = maxf(invulnerable - delta, 0.0)
+
+	if dead:
+		_respawn_left -= delta
+		if _respawn_left <= 0.0 or Input.is_action_just_pressed("respawn"):
+			respawn()
+		return
+
+	if is_instance_valid(cloud_volume):
+		cloud_density = move_toward(cloud_density, cloud_volume.density_at(global_position), delta * 2.5)
+	_handle_throttle(delta)
+	_handle_attitude(delta)
+	_handle_energy(delta)
+
+	var forward := -global_basis.z
+	var sink := 0.0
+	if stalling:
+		var stall_depth := clampf((STALL_RECOVER_SPEED - speed) / (STALL_RECOVER_SPEED - SPEED_MIN), 0.15, 1.0)
+		sink = 28.0 + stall_depth * 52.0
+	elif speed < 120.0:
+		sink = clampf(120.0 - speed, 0.0, 120.0) * 0.25
+	velocity = forward * speed + Vector3.DOWN * sink
+	move_and_slide()
+
+	if invulnerable <= 0.0:
+		if get_slide_collision_count() > 0 and speed > 26.0:
+			_crash()
+			return
+		if global_position.y < 2.2:
+			_crash()
+			return
+
+	_update_effects(delta)
+
+
+func _handle_throttle(delta: float) -> void:
+	# Ace Combat throttle: release both triggers/keys to return to 600 km/h idle cruise.
+	var up := Input.get_action_strength("throttle_up")
+	var down := Input.get_action_strength("throttle_down")
+	var idle_throttle := (SPEED_IDLE - 42.0) / (SPEED_MAX - 42.0)
+	if up > 0.05 and up >= down:
+		throttle = minf(throttle + delta * 0.65 * up, 1.0)
+	elif down > 0.05:
+		throttle = maxf(throttle - delta * 0.55 * down, 0.0)
+	else:
+		throttle = move_toward(throttle, idle_throttle, delta * 0.45)
+	var ab_target := up if (throttle >= 0.985 and up > 0.85) else 0.0
+	afterburner_level = move_toward(afterburner_level, ab_target, delta * 2.4)
+
+
+func _handle_attitude(delta: float) -> void:
+	var pitch_axis := Input.get_axis("pitch_up", "pitch_down")
+	var roll_axis := Input.get_axis("roll_left", "roll_right")
+	var yaw_axis := Input.get_axis("yaw_left", "yaw_right")
+	var pitch_cmd := -pitch_axis
+	var roll_cmd := -roll_axis
+	var yaw_cmd := -yaw_axis
+
+	pitch_cmd += _mouse_stick.y
+	roll_cmd -= _mouse_stick.x
+	if Settings.invert_pitch:
+		pitch_cmd = -pitch_cmd
+	pitch_cmd = clampf(pitch_cmd, -1.0, 1.0)
+	roll_cmd = clampf(roll_cmd, -1.0, 1.0)
+	_pitch_cmd = pitch_cmd
+	_roll_cmd = roll_cmd
+	_yaw_cmd = clampf(yaw_cmd, -1.0, 1.0)
+	_mouse_stick = _mouse_stick.move_toward(Vector2.ZERO, delta * 1.5)
+
+	# Stall state with hysteresis so recovery feels deliberate and crisp.
+	if not stalling and speed < STALL_SPEED:
+		stalling = true
+	elif stalling and speed >= STALL_RECOVER_SPEED:
+		stalling = false
+		_stall_time = 0.0
+
+	# Ace Combat F/A-18 Hornet handling:
+	# - Best, sharpest pitch/turn rate is at lower combat/corner speed (~130-220 m/s / 470-800 km/h).
+	# - Holding airbrake while turning triggers a High-G Turn: much sharper turn, heavy speed bleed.
+	# - High speed widens the turn and stiffens pitch slightly.
+	# - Near/in stall, controls turn heavy and mushy.
+	var brake_input := Input.get_action_strength("throttle_down")
+	var high_g_factor := brake_input * clampf(absf(pitch_cmd) * 1.25, 0.0, 1.0)
+	if stalling:
+		high_g_factor = 0.0
+	var turn_curve := clampf(1.14 - maxf(speed - 165.0, 0.0) / 820.0, 0.72, 1.14)
+	turn_curve *= (1.0 + high_g_factor * 0.45)
+	var roll_curve := clampf(0.88 + (speed / 450.0) * 0.16, 0.85, 1.04)
+	if stalling:
+		turn_curve *= 0.34
+		roll_curve *= 0.34
+	elif speed < 120.0:
+		var low_t := clampf((speed - STALL_SPEED) / (120.0 - STALL_SPEED), 0.0, 1.0)
+		turn_curve *= lerpf(0.62, 1.0, low_t)
+		roll_curve *= lerpf(0.65, 1.0, low_t)
+
+	var pitch_target := pitch_cmd * 0.92 * turn_curve
+	var roll_target := roll_cmd * 1.95 * roll_curve
+	var yaw_target := yaw_cmd * 0.30 * turn_curve
+
+	_pitch_vel = move_toward(_pitch_vel, pitch_target, (1.4 if stalling else 2.6) * delta)
+	_roll_vel = move_toward(_roll_vel, roll_target, (2.2 if stalling else 4.5) * delta)
+	_yaw_vel = move_toward(_yaw_vel, yaw_target, (0.7 if stalling else 1.2) * delta)
+
+	# Ace Combat / true local-axis attitude control:
+	# - Pitch rotates around the jet's own right axis (+X), so banking right
+	#   and pulling up turns right naturally and loops have no gimbal lock.
+	# - Roll rotates around the jet's own longitudinal axis (+Z); no auto-level.
+	# - Yaw rotates around the jet's own up axis (+Y) independently.
+	rotate_object_local(Vector3.RIGHT, _pitch_vel * delta)
+	rotate_object_local(Vector3.BACK, _roll_vel * delta)
+	rotate_object_local(Vector3.UP, _yaw_vel * delta)
+
+	if cloud_density > 0.0:
+		_cloud_buffet_time += delta
+		var chop := sin(_cloud_buffet_time * 7.0) + 0.45 * sin(_cloud_buffet_time * 13.0)
+		rotate_object_local(Vector3.BACK, chop * cloud_density * 0.060 * delta)
+
+	# Stall nose-drop and gentle wing buffet so the jet pitches down to recover speed.
+	if stalling:
+		_stall_time += delta
+		var stall_depth := clampf((STALL_RECOVER_SPEED - speed) / (STALL_RECOVER_SPEED - SPEED_MIN), 0.2, 1.0)
+		var nose := -global_basis.z
+		var nose_down_axis := nose.cross(Vector3.DOWN)
+		if nose_down_axis.length_squared() > 0.001:
+			global_basis = global_basis.rotated(nose_down_axis.normalized(), (0.42 + stall_depth * 0.65) * delta)
+		# Subtle alternating wing rock / buffet while stalled.
+		rotate_object_local(Vector3.BACK, sin(_stall_time * 5.2) * 0.22 * stall_depth * delta)
+	elif speed < 105.0:
+		var nose := -global_basis.z
+		var nose_down_axis := nose.cross(Vector3.DOWN)
+		if nose_down_axis.length_squared() > 0.001:
+			global_basis = global_basis.rotated(nose_down_axis.normalized(), (105.0 - speed) * 0.004 * delta)
+
+	# Re-orthonormalize basis to prevent floating-point drift over long flights.
+	global_basis = global_basis.orthonormalized()
+
+	var flat := Vector2(global_position.x, global_position.z)
+	out_of_bounds = flat.length() > WORLD_RADIUS
+	too_high = global_position.y > CEILING
+	if out_of_bounds:
+		var to_home := Vector2(-global_position.x, -global_position.z).normalized()
+		var heading := Vector2(-global_basis.z.x, -global_basis.z.z).normalized()
+		var cross := heading.cross(to_home)
+		global_basis = global_basis.rotated(Vector3.UP, -clampf(cross, -1.0, 1.0) * 0.35 * delta)
+	if too_high:
+		global_basis = global_basis.rotated(global_basis.x.normalized(), -0.22 * delta)
+
+
+
+func _handle_energy(delta: float) -> void:
+	var forward := -global_basis.z
+	var bank := atan2(global_basis.x.y, global_basis.y.y)
+	g_load = 1.0 + absf(_pitch_vel) * speed * 0.052 + absf(bank) * 0.55 * clampf(speed / 220.0, 0.0, 1.0)
+
+	# Idle/airbrake can drop well below STALL_SPEED (88 m/s ≈ 317 km/h) so stalls are reachable,
+	# while releasing both triggers settles smoothly to SPEED_IDLE (600 km/h).
+	var braking := Input.get_action_strength("throttle_down")
+	var target_speed := 42.0 + throttle * (SPEED_MAX - 42.0) + afterburner_level * (SPEED_AB - SPEED_MAX)
+	target_speed *= 1.0 - cloud_density * MAX_CLOUD_SPEED_LOSS
+	if global_position.y > CEILING:
+		target_speed *= 0.82
+	var rate: float
+	if target_speed < speed and braking > 0.05:
+		# Aerodynamic airbrake drag: stronger at high speed, smoothly tapers off as you slow down.
+		rate = (14.0 + maxf(speed - 75.0, 0.0) * 0.13) * maxf(braking, 0.35)
+	elif target_speed < speed:
+		# Gentle natural coast-down when returning to idle cruise.
+		rate = 14.0 + maxf(speed - target_speed, 0.0) * 0.08
+	else:
+		rate = 44.0 + afterburner_level * 92.0
+	speed = move_toward(speed, target_speed, rate * delta)
+
+	# Gravity along the nose (stronger bleed on steep climbs) and G induced drag.
+	# High-G turns (holding airbrake while pitching hard) bleed substantial extra airspeed.
+	var high_g_drag := 0.0
+	if not stalling and braking > 0.05:
+		high_g_drag = braking * absf(_pitch_cmd) * (24.0 + speed * 0.14)
+	speed -= forward.y * 9.81 * 2.15 * delta
+	speed -= maxf(g_load - 1.0, 0.0) * 2.1 * delta
+	speed -= high_g_drag * delta
+	speed = clampf(speed, SPEED_MIN, SPEED_AB)
+
+
+func _update_effects(delta: float) -> void:
+	var speed_norm := clampf(speed / SPEED_AB, 0.0, 1.0)
+	_engine.pitch_scale = 0.68 + throttle * 0.52 + afterburner_level * 0.18
+	_engine.volume_db = lerpf(-11.0, -3.0, clampf(throttle * 0.8 + afterburner_level * 0.25, 0.0, 1.0))
+	_turbine.pitch_scale = 0.62 + throttle * 0.72 + speed_norm * 0.22
+	_turbine.volume_db = lerpf(-26.0, -13.5, clampf(throttle, 0.0, 1.0))
+	_afterburner.pitch_scale = 0.85 + afterburner_level * 0.28
+	_afterburner.volume_db = lerpf(-60.0, -2.5, clampf(afterburner_level, 0.0, 1.0))
+	_wind.volume_db = lerpf(-27.0, -9.0, speed_norm)
+	_wind.pitch_scale = 0.8 + clampf(speed / SPEED_MAX, 0.0, 1.4) * 0.35
+	model.set_afterburner(afterburner_level)
+	var brake_strength := Input.get_action_strength("throttle_down")
+	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
+	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, brake_strength, slow_ratio, delta)
+	# Wingtip vortices appear before the broader condensation over the wing roots.
+	var lex_vapor := smoothstep(BODY_VAPOR_SPEED_START, BODY_VAPOR_SPEED_FULL, speed) \
+		* smoothstep(BODY_VAPOR_G_START, BODY_VAPOR_G_FULL, g_load)
+	var tip_vapor := smoothstep(TIP_VAPOR_SPEED_START, TIP_VAPOR_SPEED_FULL, speed) \
+		* smoothstep(TIP_VAPOR_G_START, TIP_VAPOR_G_FULL, g_load)
+	var exhaust_level := lerpf(0.25, 1.0, afterburner_level)
+	model.update_trails(lex_vapor, tip_vapor, exhaust_level, delta)
+	if (out_of_bounds or too_high or stalling) and not _alarm.playing:
+		_alarm.play()
+	elif not out_of_bounds and not too_high and not stalling and _alarm.playing:
+		_alarm.stop()
+	var buffet := (0.38 if stalling else 0.0) + cloud_density * 0.26
+	add_camera_shake((g_load - 1.0) * 0.002 + afterburner_level * 0.02 + buffet)
+
+
+func _crash() -> void:
+	if dead:
+		return
+	dead = true
+	var impact_speed := speed
+	speed = 0.0
+	velocity = Vector3.ZERO
+	afterburner_level = 0.0
+	model.set_afterburner(0.0)
+	model.clear_trails()
+	model.visible = false
+	_engine.stop()
+	_turbine.stop()
+	_afterburner.stop()
+	_wind.stop()
+
+	var boom: Node3D = EXPLOSION.new()
+	boom.set("blast_scale", 1.7)
+	get_tree().current_scene.add_child(boom)
+	boom.global_position = global_position
+	camera_rig.shake(2.2)
+	_alarm.stop()
+	_respawn_left = 3.4
+	AudioBank.play_ui("explosion", 0.05, -2.0)
+	crashed.emit(global_position, impact_speed)
+
+
+func respawn() -> void:
+	dead = false
+	stalling = false
+	cloud_density = 0.0
+	_cloud_buffet_time = 0.0
+	_stall_time = 0.0
+	global_transform = spawn_transform
+	rotation.z = 0.0
+	speed = 250.0
+	throttle = 0.7
+	velocity = Vector3.ZERO
+	invulnerable = 2.0
+	model.visible = true
+	_engine.play()
+	_turbine.play()
+	_afterburner.play()
+	_wind.play()
+	_mouse_stick = Vector2.ZERO
+	gun.refill()
+	launcher.ammo = launcher.max_ammo
+	launcher.reloading = false
+	launcher.ammo_changed.emit(launcher.ammo)
+	AudioBank.play_ui("lock", 0.0, -6.0)
+	respawned.emit()
+	state_changed.emit()
+
+
+func add_camera_shake(amount: float) -> void:
+	camera_rig.shake(amount)
+
+
+func get_speed_ratio() -> float:
+	return clampf(speed / SPEED_AB, 0.0, 1.0)
+
+
+func get_g_load() -> float:
+	return g_load
+
+
+func get_altitude_m() -> float:
+	return global_position.y
+
+
+func get_speed_kph() -> float:
+	return speed * 3.6
+
+
+func get_heading_degrees() -> float:
+	var forward := -global_basis.z
+	return fposmod(rad_to_deg(atan2(forward.x, -forward.z)), 360.0)

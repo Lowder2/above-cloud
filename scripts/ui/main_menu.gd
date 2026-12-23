@@ -1,0 +1,365 @@
+extends Control
+## Cinematic main menu: the jet circles above a cloud sea while the camera
+## drifts. All visuals are procedural.
+
+const FLIGHT_SCENE := "res://scenes/flight/free_flight.tscn"
+const JET_MODEL := preload("res://scripts/player/jet_model.gd")
+const CLOUDS := preload("res://scripts/world/cloud_field.gd")
+
+var _jet: MeshInstance3D
+var _camera: Camera3D
+var _sky_material: ShaderMaterial
+var _env: Environment
+var _sun: DirectionalLight3D
+var _time := 0.0
+var _controls_panel: PanelContainer
+var _deploy_button: Button
+var _quality_label: Button
+var _music: AudioStreamPlayer
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	add_to_group("quality")
+	_build_backdrop()
+	_build_ui()
+	_music = AudioStreamPlayer.new()
+	_music.stream = AudioBank.stream("drone")
+	_music.volume_db = -17.0
+	add_child(_music)
+	_music.play()
+	on_quality_changed(Settings.quality)
+	_intro_animation()
+
+
+func _exit_tree() -> void:
+	if _music:
+		_music.stop()
+		_music.stream = null
+
+
+func _build_backdrop() -> void:
+	var world := Node3D.new()
+	add_child(world)
+	move_child(world, 0)
+
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	_sky_material = ShaderMaterial.new()
+	_sky_material.shader = preload("res://shaders/sky.gdshader")
+	_sky_material.set_shader_parameter("cloud_coverage", 0.52)
+	_sky_material.set_shader_parameter("cloud_density", 0.6)
+	_sky_material.set_shader_parameter("cloud_bottom", 1350.0)
+	_sky_material.set_shader_parameter("cloud_top", 3100.0)
+	_sky_material.set_shader_parameter("haze_color", Color(0.60, 0.70, 0.82))
+	sky.sky_material = _sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.ambient_light_energy = 0.5
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.glow_enabled = true
+	_env.glow_intensity = 0.7
+	_env.glow_bloom = 0.12
+	_env.fog_enabled = true
+	_env.fog_light_color = Color(0.62, 0.72, 0.84)
+	_env.fog_density = 0.00022
+	_env.fog_aerial_perspective = 0.7
+	_env.fog_sky_affect = 0.3
+	var world_environment := WorldEnvironment.new()
+	world_environment.environment = _env
+	world.add_child(world_environment)
+
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(-32.0, 142.0, 0.0)
+	_sun.light_color = Color(1.0, 0.82, 0.64)
+	_sun.light_energy = 1.7
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_max_distance = 800.0
+	world.add_child(_sun)
+	_sky_material.set_shader_parameter("sun_direction", _sun.global_basis.z.normalized())
+	_sky_material.set_shader_parameter("sun_color", Color(1.0, 0.82, 0.62))
+
+	var ocean := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(22000, 22000)
+	plane.subdivide_width = 110
+	plane.subdivide_depth = 110
+	ocean.mesh = plane
+	var ocean_material := ShaderMaterial.new()
+	ocean_material.shader = preload("res://shaders/ocean.gdshader")
+	ocean_material.set_shader_parameter("sky_tint", Color(0.7, 0.78, 0.88))
+	ocean.material_override = ocean_material
+	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ocean.position.y = -120.0
+	world.add_child(ocean)
+
+	var clouds: Node3D = CLOUDS.new()
+	world.add_child(clouds)
+	clouds.set_sun(_sun.global_basis.z, Color(0.62, 0.72, 0.84))
+
+	_jet = JET_MODEL.new()
+	world.add_child(_jet)
+	_jet.scale = Vector3.ONE * 2.2
+	_jet.position = Vector3(180, 950, 0)
+	_jet.rotation_degrees = Vector3(0, 90, 0)
+
+	var probe := ReflectionProbe.new()
+	probe.size = Vector3(1700, 900, 1700)
+	probe.position = Vector3(0, 940, 0)
+	probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+	probe.intensity = 0.7
+	probe.box_projection = true
+	world.add_child(probe)
+
+	_camera = Camera3D.new()
+	_camera.fov = 58.0
+	_camera.far = 16000.0
+	_camera.near = 0.5
+	world.add_child(_camera)
+	_camera.current = true
+	_camera.position = Vector3(-40, 990, -160)
+
+
+
+
+func _build_ui() -> void:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(0.01, 0.03, 0.05, 0.72))
+	gradient.set_color(1, Color(0.01, 0.03, 0.05, 0.06))
+	gradient.add_point(0.55, Color(0.01, 0.03, 0.05, 0.0))
+	var gradient_texture := GradientTexture2D.new()
+	gradient_texture.gradient = gradient
+	gradient_texture.width = 4
+	gradient_texture.height = 256
+	gradient_texture.fill_from = Vector2(0, 0)
+	gradient_texture.fill_to = Vector2(0, 1)
+	var shade := TextureRect.new()
+	shade.texture = gradient_texture
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+
+	var bottom_shade := ColorRect.new()
+	bottom_shade.color = Color(0.01, 0.03, 0.04, 0.55)
+	bottom_shade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom_shade.offset_top = -420.0
+	bottom_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bottom_shade)
+
+	var title_block := VBoxContainer.new()
+	title_block.position = Vector2(64, 76)
+	title_block.add_theme_constant_override("separation", 4)
+	add_child(title_block)
+
+	var title := Label.new()
+	title.text = "ABOVE"
+	title.add_theme_font_size_override("font_size", 104)
+	title.add_theme_color_override("font_color", Color(0.94, 0.98, 0.97))
+	title.add_theme_constant_override("outline_size", 14)
+	title.add_theme_color_override("font_outline_color", Color(0.0, 0.02, 0.03, 0.6))
+	title_block.add_child(title)
+
+	var title2 := Label.new()
+	title2.text = "CLOUD"
+	title2.add_theme_font_size_override("font_size", 104)
+	title2.add_theme_color_override("font_color", Color(0.98, 0.38, 0.11))
+	title2.add_theme_constant_override("outline_size", 14)
+	title2.add_theme_color_override("font_outline_color", Color(0.0, 0.02, 0.03, 0.6))
+	title_block.add_child(title2)
+
+	var rule := ColorRect.new()
+	rule.color = Color(0.98, 0.38, 0.11, 0.9)
+	rule.custom_minimum_size = Vector2(250, 3)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	title_block.add_child(rule)
+
+	var subtitle := Label.new()
+	subtitle.text = "FREE FLIGHT  //  AIR COMBAT PROTOTYPE"
+	subtitle.add_theme_font_size_override("font_size", 15)
+	subtitle.add_theme_color_override("font_color", Color(0.10, 0.22, 0.28))
+	subtitle.add_theme_constant_override("outline_size", 4)
+	subtitle.add_theme_color_override("font_outline_color", Color(0.95, 0.98, 0.97, 0.65))
+	title_block.add_child(subtitle)
+
+	var menu := VBoxContainer.new()
+	menu.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	menu.offset_left = 64.0
+	menu.offset_bottom = -54.0
+	menu.offset_top = -276.0
+	menu.add_theme_constant_override("separation", 9)
+	add_child(menu)
+
+	_deploy_button = _menu_button(menu, "DEPLOY", _start_flight, true)
+	_menu_button(menu, "CONTROLS", _toggle_controls)
+	_quality_label = _menu_button(menu, "QUALITY: HIGH", _cycle_quality)
+	_menu_button(menu, "QUIT", func(): get_tree().quit())
+	_deploy_button.call_deferred("grab_focus")
+
+	var footer := Label.new()
+	footer.text = "GODOT 4.8  //  MOBILE RENDERER  //  PROCEDURAL WORLD"
+	footer.add_theme_font_size_override("font_size", 11)
+	footer.add_theme_color_override("font_color", Color(0.55, 0.68, 0.64))
+	footer.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	footer.offset_left = -460.0
+	footer.offset_top = -38.0
+	footer.offset_right = -40.0
+	footer.offset_bottom = -18.0
+	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	add_child(footer)
+
+	var badge := Label.new()
+	badge.text = "FREE FLIGHT SCENE\nMISSILES  //  CANNON  //  GATES"
+	badge.add_theme_font_size_override("font_size", 12)
+	badge.add_theme_color_override("font_color", Color(0.8, 0.9, 0.86))
+	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	badge.offset_left = -300.0
+	badge.offset_top = 44.0
+	badge.offset_right = -44.0
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	add_child(badge)
+
+	_build_controls_panel()
+
+
+func _build_controls_panel() -> void:
+	_controls_panel = PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.02, 0.045, 0.05, 0.94)
+	style.border_color = Color(0.9, 0.4, 0.14, 0.7)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 26.0
+	style.content_margin_right = 26.0
+	style.content_margin_top = 20.0
+	style.content_margin_bottom = 20.0
+	_controls_panel.add_theme_stylebox_override("panel", style)
+	_controls_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_controls_panel.offset_left = -450.0
+	_controls_panel.offset_top = -175.0
+	_controls_panel.offset_right = -64.0
+	_controls_panel.offset_bottom = 175.0
+	_controls_panel.visible = false
+	add_child(_controls_panel)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 7)
+	_controls_panel.add_child(column)
+
+	var header := Label.new()
+	header.text = "CONTROLS"
+	header.add_theme_font_size_override("font_size", 22)
+	header.add_theme_color_override("font_color", Color(0.98, 0.5, 0.2))
+	column.add_child(header)
+
+	var lines := [
+		"W / S      nose down / up (pitch)",
+		"A / D      roll left / right",
+		"Q / E      rudder left / right",
+		"SHIFT      throttle up (afterburner)",
+		"CTRL       throttle down",
+		"SPACE / LMB      fire missile (locks on)",
+		"RMB / F          fire cannon",
+		"C          chase / cockpit camera",
+		"M          toggle mouse flight",
+		"R          respawn      ESC  pause & settings",
+	]
+	for line in lines:
+		var label := Label.new()
+		label.text = line
+		label.add_theme_font_size_override("font_size", 12)
+		label.add_theme_color_override("font_color", Color(0.75, 0.88, 0.83))
+		column.add_child(label)
+
+	var note := Label.new()
+	note.text = "Gamepad (Ace Combat): L-Stick pitch/roll, LB/RB yaw, LT/RT brake/throttle, A gun, B missile, Y (hold) target cam, R-Stick look, R3 cam."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 11)
+	note.add_theme_color_override("font_color", Color(0.55, 0.7, 0.66))
+	column.add_child(note)
+
+
+func _menu_button(parent: Node, text: String, callback: Callable, primary := false) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(270, 40)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.add_theme_font_size_override("font_size", 15)
+	button.add_theme_color_override("font_color", Color(0.92, 0.97, 0.95) if primary else Color(0.75, 0.87, 0.82))
+	button.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	button.add_theme_color_override("font_focus_color", Color(1, 1, 1))
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.03, 0.06, 0.06, 0.8) if not primary else Color(0.75, 0.26, 0.06, 0.9)
+	normal.border_color = Color(0.9, 0.4, 0.14, 0.85)
+	normal.border_width_left = 4
+	normal.content_margin_left = 16.0
+	button.add_theme_stylebox_override("normal", normal)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.13, 0.2, 0.18, 0.92) if not primary else Color(0.95, 0.38, 0.1, 0.95)
+	button.add_theme_stylebox_override("hover", hover)
+	var focus := hover.duplicate() as StyleBoxFlat
+	focus.border_color = Color(1.0, 0.75, 0.4)
+	button.add_theme_stylebox_override("focus", focus)
+	button.pressed.connect(func(): AudioBank.play_ui("click"); callback.call())
+	parent.add_child(button)
+	return button
+
+
+func _cycle_quality() -> void:
+	Settings.cycle_quality(1)
+	_refresh_quality()
+
+
+func _refresh_quality() -> void:
+	_quality_label.text = "QUALITY: %s" % Settings.QUALITY_NAMES[Settings.quality]
+
+
+func _toggle_controls() -> void:
+	_controls_panel.visible = not _controls_panel.visible
+
+
+func _start_flight() -> void:
+	get_tree().change_scene_to_file(FLIGHT_SCENE)
+
+
+func _intro_animation() -> void:
+	modulate.a = 0.0
+	var tween := create_tween()
+	tween.tween_property(self, "modulate:a", 1.0, 0.9)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") and _controls_panel.visible:
+		_controls_panel.visible = false
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	if _jet == null or _camera == null:
+		return
+	if _sky_material:
+		_sky_material.set_shader_parameter("eye_position", _camera.global_position)
+	var angle := _time * 0.16
+	var jet_pos := Vector3(cos(angle) * 220.0, 1010.0 + sin(angle * 1.9) * 26.0, sin(angle) * 220.0)
+	var tangent := Vector3(-sin(angle), cos(angle * 1.9) * 0.22, cos(angle)).normalized()
+	_jet.position = jet_pos
+	_jet.look_at(jet_pos + tangent, Vector3.UP)
+	_jet.rotate_object_local(Vector3.BACK, deg_to_rad(-38.0))
+	_jet.set_afterburner(1.0)
+
+	var cam_angle := angle - 1.1
+	_camera.position = Vector3(cos(cam_angle) * 170.0, 1000.0 + sin(_time * 0.21) * 18.0, sin(cam_angle) * 170.0)
+	_camera.look_at(jet_pos, Vector3.UP)
+
+
+func on_quality_changed(level: int) -> void:
+	if _sky_material:
+		_sky_material.set_shader_parameter("cloud_steps", [7, 9, 13, 17][clampi(level, 0, 3)])
+	if _sun:
+		_sun.directional_shadow_max_distance = [250.0, 500.0, 800.0, 1100.0][clampi(level, 0, 3)]

@@ -1,0 +1,69 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/player/jet_controller.gd" id="1_ctrl"]
+[ext_resource type="Script" path="res://scripts/player/jet_model.gd" id="2_model"]
+[ext_resource type="Script" path="res://scripts/player/camera_rig.gd" id="3_cam"]
+[ext_resource type="Script" path="res://scripts/weapons/gun_system.gd" id="4_gun"]
+[ext_resource type="Script" path="res://scripts/weapons/missile_launcher.gd" id="5_launch"]
+[ext_resource type="Script" path="res://scripts/weapons/targeting.gd" id="6_target"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_hull"]
+size = Vector3(11.5, 1.9, 16.5)
+
+[node name="Jet" type="CharacterBody3D"]
+collision_mask = 1
+collision_layer = 2
+script = ExtResource("1_ctrl")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_hull")
+
+[node name="JetModel" type="MeshInstance3D" parent="."]
+script = ExtResource("2_model")
+
+[node name="CameraRig" type="Camera3D" parent="."]
+top_level = true
+fov = 72.0
+near = 0.2
+far = 14000.0
+script = ExtResource("3_cam")
+jet = NodePath("..")
+
+[node name="Gun" type="Node3D" parent="."]
+script = ExtResource("4_gun")
+jet = NodePath("..")
+
+[node name="MuzzleL" type="Marker3D" parent="Gun"]
+position = Vector3(-0.8, 0.02, -5.4)
+
+[node name="MuzzleR" type="Marker3D" parent="Gun"]
+position = Vector3(0.8, 0.02, -5.4)
+
+[node name="Launcher" type="Node3D" parent="."]
+script = ExtResource("5_launch")
+jet = NodePath("..")
+
+[node name="Point1" type="Marker3D" parent="Launcher"]
+position = Vector3(2.7, -0.16, 1.0)
+
+[node name="Point2" type="Marker3D" parent="Launcher"]
+position = Vector3(-2.7, -0.16, 1.0)
+
+[node name="Point3" type="Marker3D" parent="Launcher"]
+position = Vector3(4.2, -0.04, 2.8)
+
+[node name="Point4" type="Marker3D" parent="Launcher"]
+position = Vector3(-4.2, -0.04, 2.8)
+
+[node name="Targeting" type="Node" parent="."]
+script = ExtResource("6_target")
+jet = NodePath("..")
+
+[node name="ReflectionProbe" type="ReflectionProbe" parent="."]
+update_mode = 0
+intensity = 0.85
+max_distance = 600.0
+enable_shadows = true
+size = Vector3(90, 40, 150)
+origin_offset = Vector3(0, 0, -10)
+box_projection = true

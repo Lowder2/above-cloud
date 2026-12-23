@@ -1,0 +1,83 @@
+extends Node3D
+## Wing hardpoints, missile stores and reload cycle.
+
+signal ammo_changed(count: int)
+signal fired(count: int)
+
+const MISSILE := preload("res://scenes/weapons/missile.tscn")
+
+@export var jet: Node3D
+@export var max_ammo := 120
+@export var reload_time := 5.0
+@export var fire_cooldown := 0.55
+
+var ammo := 120
+var reloading := false
+var _cooldown := 0.0
+var _point_index := 0
+var _reload_left := 0.0
+
+var _sfx: AudioStreamPlayer3D
+
+
+func _ready() -> void:
+	if jet == null:
+		jet = get_parent() as Node3D
+	ammo = max_ammo
+	_sfx = AudioStreamPlayer3D.new()
+	_sfx.stream = AudioBank.stream("missile")
+	_sfx.unit_size = 18.0
+	_sfx.max_distance = 500.0
+	_sfx.volume_db = 1.0
+	add_child(_sfx)
+
+
+func _physics_process(delta: float) -> void:
+	_cooldown = maxf(_cooldown - delta, 0.0)
+	if reloading:
+		_reload_left -= delta
+		if _reload_left <= 0.0:
+			reloading = false
+			ammo = max_ammo
+			ammo_changed.emit(ammo)
+		return
+	if jet.dead or _cooldown > 0.0:
+		return
+	if Input.is_action_just_pressed("fire_missile"):
+		_launch()
+
+
+func _launch() -> void:
+	if ammo <= 0:
+		if not reloading:
+			reloading = true
+			_reload_left = reload_time
+			AudioBank.play_ui("alarm", 0.05, -8.0)
+		return
+
+	var points := get_children().filter(func(c): return c is Marker3D)
+	if points.is_empty():
+		return
+	var point: Marker3D = points[_point_index % points.size()]
+	_point_index += 1
+
+	var missile: Area3D = MISSILE.instantiate()
+	get_tree().current_scene.add_child(missile)
+	var spawn := point.global_transform
+	spawn.origin += -get_parent().global_basis.z * 2.4
+	missile.global_transform = spawn
+	missile.direction = -spawn.basis.z
+	var targeting := jet.get_node("Targeting")
+	missile.target = targeting.tracked if is_instance_valid(targeting.tracked) else null
+	# Always launch faster than the firing aircraft so the missile streaks cleanly ahead.
+	missile.speed = maxf(jet.speed + 95.0, 320.0)
+
+	ammo -= 1
+	_cooldown = fire_cooldown
+	ammo_changed.emit(ammo)
+	fired.emit(ammo)
+	_sfx.play()
+	jet.add_camera_shake(0.75)
+	if ammo <= 0:
+		reloading = true
+		_reload_left = reload_time
