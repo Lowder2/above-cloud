@@ -13,7 +13,7 @@ var mouse_flight: bool = false
 var volume: float = 0.85
 var invert_pitch: bool = false
 var fullscreen: bool = false
-var selected_aircraft: String = "fa18"
+var selected_aircraft: String = "f35a"
 
 
 func _ready() -> void:

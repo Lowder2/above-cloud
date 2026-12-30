@@ -8,7 +8,6 @@ signal state_changed
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
-const PROCEDURAL_JET_MODEL := preload("res://scripts/player/jet_model.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const SPEED_MIN := 48.0
 const SPEED_IDLE := 166.67  # 600 km/h Ace Combat idle cruise speed.
@@ -82,8 +81,9 @@ func _ready() -> void:
 
 func apply_aircraft(aircraft_id: String) -> void:
 	var spec := AIRCRAFT_CATALOG.get_by_id(aircraft_id)
+	if spec.is_empty():
+		return
 	aircraft_spec = spec
-	var is_procedural: bool = bool(spec.get("is_procedural", true))
 
 	var old_model := get_node_or_null("JetModel")
 	var child_idx := 1
@@ -91,29 +91,21 @@ func apply_aircraft(aircraft_id: String) -> void:
 		child_idx = old_model.get_index()
 
 	var need_replace := true
-	if old_model != null:
-		if is_procedural and old_model.get_script() == PROCEDURAL_JET_MODEL:
+	if old_model != null and old_model.get_script() == GLB_JET_MODEL:
+		var cur_spec: Variant = old_model.get("aircraft_spec")
+		if cur_spec is Dictionary and cur_spec.get("id", "") == spec.id:
 			need_replace = false
-		elif not is_procedural and old_model.get_script() == GLB_JET_MODEL:
-			var cur_spec: Variant = old_model.get("aircraft_spec")
-			if cur_spec is Dictionary and cur_spec.get("id", "") == spec.id:
-				need_replace = false
 
 	if need_replace:
 		if old_model != null:
 			remove_child(old_model)
 			old_model.queue_free()
-		var new_model: Node3D
-		if is_procedural:
-			new_model = PROCEDURAL_JET_MODEL.new()
-		else:
-			var glb_wrapper := GLB_JET_MODEL.new()
-			glb_wrapper.configure(spec)
-			new_model = glb_wrapper
-		new_model.name = "JetModel"
-		add_child(new_model)
-		move_child(new_model, clampi(child_idx, 0, get_child_count() - 1))
-		model = new_model
+		var glb_wrapper := GLB_JET_MODEL.new()
+		glb_wrapper.configure(spec)
+		glb_wrapper.name = "JetModel"
+		add_child(glb_wrapper)
+		move_child(glb_wrapper, clampi(child_idx, 0, get_child_count() - 1))
+		model = glb_wrapper
 	else:
 		model = old_model
 
@@ -278,7 +270,7 @@ func _handle_attitude(delta: float) -> void:
 		stalling = false
 		_stall_time = 0.0
 
-	# Ace Combat F/A-18 Hornet handling:
+	# Ace Combat-style arcade handling:
 	# - Best, sharpest pitch/turn rate is at lower combat/corner speed (~130-220 m/s / 470-800 km/h).
 	# - Holding airbrake while turning triggers a High-G Turn: much sharper turn, heavy speed bleed.
 	# - High speed widens the turn and stiffens pitch slightly.

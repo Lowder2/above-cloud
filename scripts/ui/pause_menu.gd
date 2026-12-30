@@ -87,7 +87,7 @@ func _build() -> void:
 	var subtitle := Label.new()
 	var aircraft_catalog := preload("res://scripts/player/aircraft_catalog.gd")
 	var active_aircraft := aircraft_catalog.get_by_id(Settings.selected_aircraft)
-	subtitle.text = "ABOVE CLOUD - FREE FLIGHT  //  %s" % active_aircraft.get("short_name", "F/A-18")
+	subtitle.text = "ABOVE CLOUD - FREE FLIGHT  //  %s" % active_aircraft.get("short_name", "F-35A")
 	subtitle.add_theme_font_size_override("font_size", 12)
 	subtitle.add_theme_color_override("font_color", Color(0.55, 0.75, 0.65))
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

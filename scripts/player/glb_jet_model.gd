@@ -1,6 +1,6 @@
 extends Node3D
-## Wrapper for imported .glb/.gltf aircraft models (e.g. assets/models/F35A.glb).
-## Exposes the same interface as scripts/player/jet_model.gd:
+## Wrapper for imported .glb/.gltf aircraft models (F-35A, MiG-21bis, etc.).
+## Provides:
 ##   set_afterburner(level)
 ##   set_control_surfaces(pitch_in, roll_in, yaw_in, brake_in, slow_ratio, delta)
 ##   update_trails(body_level, tip_level, exhaust_level, delta)
@@ -21,6 +21,16 @@ var _flaperon_r: Node3D
 var _flaperon_l_rest := Basis.IDENTITY
 var _flaperon_r_rest := Basis.IDENTITY
 
+var _aileron_l: Node3D
+var _aileron_r: Node3D
+var _aileron_l_rest := Basis.IDENTITY
+var _aileron_r_rest := Basis.IDENTITY
+
+var _flap_l: Node3D
+var _flap_r: Node3D
+var _flap_l_rest := Basis.IDENTITY
+var _flap_r_rest := Basis.IDENTITY
+
 var _stab_l: Node3D
 var _stab_r: Node3D
 var _stab_l_rest := Basis.IDENTITY
@@ -30,6 +40,9 @@ var _rudder_l: Node3D
 var _rudder_r: Node3D
 var _rudder_l_rest := Basis.IDENTITY
 var _rudder_r_rest := Basis.IDENTITY
+
+var _rudder_center: Node3D
+var _rudder_center_rest := Basis.IDENTITY
 
 var _surf_pitch := 0.0
 var _surf_roll := 0.0
@@ -102,12 +115,24 @@ func _inspect_nodes(root: Node) -> void:
 
 		if node is Node3D:
 			var lname := node.name.to_lower()
-			if _flaperon_l == null and (lname == "flaperon_l" or lname == "aileron_l"):
+			if _flaperon_l == null and lname == "flaperon_l":
 				_flaperon_l = node
 				_flaperon_l_rest = node.basis
-			elif _flaperon_r == null and (lname == "flaperon_r" or lname == "aileron_r"):
+			elif _flaperon_r == null and lname == "flaperon_r":
 				_flaperon_r = node
 				_flaperon_r_rest = node.basis
+			elif _aileron_l == null and lname == "aileron_l":
+				_aileron_l = node
+				_aileron_l_rest = node.basis
+			elif _aileron_r == null and lname == "aileron_r":
+				_aileron_r = node
+				_aileron_r_rest = node.basis
+			elif _flap_l == null and lname == "flap_l":
+				_flap_l = node
+				_flap_l_rest = node.basis
+			elif _flap_r == null and lname == "flap_r":
+				_flap_r = node
+				_flap_r_rest = node.basis
 			elif _stab_l == null and (lname == "stabilator_l" or lname == "elevator_l"):
 				_stab_l = node
 				_stab_l_rest = node.basis
@@ -120,6 +145,9 @@ func _inspect_nodes(root: Node) -> void:
 			elif _rudder_r == null and lname == "rudder_r":
 				_rudder_r = node
 				_rudder_r_rest = node.basis
+			elif _rudder_center == null and lname == "rudder":
+				_rudder_center = node
+				_rudder_center_rest = node.basis
 
 		if node is MeshInstance3D:
 			var mi := node as MeshInstance3D
@@ -317,11 +345,23 @@ func set_control_surfaces(pitch_in: float, roll_in: float, yaw_in: float, brake_
 	var target_flap := clampf(slow_ratio * 0.85 + _surf_brake * 0.55 + maxf(_surf_pitch, 0.0) * 0.25, 0.0, 1.0)
 	_surf_flap = lerpf(_surf_flap, target_flap, 1.0 - exp(-5.0 * delta))
 
-	# Flaperons: roll right (_surf_roll < 0) -> right UP (-X), left DOWN (+X), plus downward flap droop (+X).
+	# Combined flaperons (e.g. F-35A): roll + downward flap droop around local X.
 	if _flaperon_r:
 		_flaperon_r.basis = _flaperon_r_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_roll * 22.0 + _surf_flap * 22.0))
 	if _flaperon_l:
 		_flaperon_l.basis = _flaperon_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_roll * 22.0 + _surf_flap * 22.0))
+
+	# Separate ailerons (e.g. MiG-21bis): differential roll around local X.
+	if _aileron_r:
+		_aileron_r.basis = _aileron_r_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_roll * 22.0))
+	if _aileron_l:
+		_aileron_l.basis = _aileron_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_roll * 22.0))
+
+	# Separate trailing-edge flaps (e.g. MiG-21bis): droop downward (+X).
+	if _flap_r:
+		_flap_r.basis = _flap_r_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_flap * 28.0))
+	if _flap_l:
+		_flap_l.basis = _flap_l_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_flap * 28.0))
 
 	# All-moving horizontal stabilators: pitch up -> trailing edge UP (-X), plus differential taileron roll.
 	if _stab_r:
@@ -329,14 +369,15 @@ func set_control_surfaces(pitch_in: float, roll_in: float, yaw_in: float, brake_
 	if _stab_l:
 		_stab_l.basis = _stab_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_pitch * 22.0 - _surf_roll * 8.0))
 
-	# Twin canted rudders: local X is the exact swept canted hinge axis pointing up-out-aft.
-	# Positive rotation around +Y swings the trailing edge toward +X (right).
-	# Yaw left (_surf_yaw > 0) swings trailing edges LEFT (-angle); airbrake toes them INWARD.
+	# Rudder(s): local X is the exact swept (and canted) hinge axis pointing up-and-aft.
+	# Yaw left (_surf_yaw > 0) swings trailing edges LEFT (-angle); twin rudders toe inward on airbrake.
 	var toe := _surf_brake * 12.0
 	if _rudder_l:
 		_rudder_l.basis = _rudder_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_yaw * 24.0 + toe))
 	if _rudder_r:
 		_rudder_r.basis = _rudder_r_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_yaw * 24.0 - toe))
+	if _rudder_center:
+		_rudder_center.basis = _rudder_center_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_yaw * 24.0))
 
 
 func _build_trails(exhaust_positions: Array[Vector3]) -> void:

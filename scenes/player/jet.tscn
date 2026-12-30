@@ -1,7 +1,6 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/player/jet_controller.gd" id="1_ctrl"]
-[ext_resource type="Script" path="res://scripts/player/jet_model.gd" id="2_model"]
 [ext_resource type="Script" path="res://scripts/player/camera_rig.gd" id="3_cam"]
 [ext_resource type="Script" path="res://scripts/weapons/gun_system.gd" id="4_gun"]
 [ext_resource type="Script" path="res://scripts/weapons/missile_launcher.gd" id="5_launch"]
@@ -18,8 +17,7 @@ script = ExtResource("1_ctrl")
 [node name="Collision" type="CollisionShape3D" parent="."]
 shape = SubResource("BoxShape3D_hull")
 
-[node name="JetModel" type="MeshInstance3D" parent="."]
-script = ExtResource("2_model")
+[node name="JetModel" type="Node3D" parent="."]
 
 [node name="CameraRig" type="Camera3D" parent="."]
 top_level = true

@@ -3,7 +3,6 @@ extends Control
 ## drifts. All visuals are procedural.
 
 const FLIGHT_SCENE := "res://scenes/flight/free_flight.tscn"
-const JET_MODEL := preload("res://scripts/player/jet_model.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const CLOUDS := preload("res://scripts/world/cloud_field.gd")
@@ -355,9 +354,9 @@ func _build_hangar_panel() -> void:
 	_hangar_panel.add_theme_stylebox_override("panel", style)
 	_hangar_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_hangar_panel.offset_left = -496.0
-	_hangar_panel.offset_top = -238.0
+	_hangar_panel.offset_top = -274.0
 	_hangar_panel.offset_right = -64.0
-	_hangar_panel.offset_bottom = 238.0
+	_hangar_panel.offset_bottom = 274.0
 	_hangar_panel.visible = false
 	add_child(_hangar_panel)
 
@@ -383,7 +382,7 @@ func _build_hangar_panel() -> void:
 	column.add_child(sep1)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 146)
+	scroll.custom_minimum_size = Vector2(0, 214)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	column.add_child(scroll)
@@ -490,13 +489,9 @@ func _spawn_preview_jet(aircraft_id: String) -> void:
 		_jet.queue_free()
 		_jet = null
 
-	var is_procedural: bool = bool(spec.get("is_procedural", true))
-	if is_procedural:
-		_jet = JET_MODEL.new()
-	else:
-		var wrapper := GLB_JET_MODEL.new()
-		wrapper.configure(spec)
-		_jet = wrapper
+	var wrapper := GLB_JET_MODEL.new()
+	wrapper.configure(spec)
+	_jet = wrapper
 	_jet_scale = float(spec.get("menu_scale", 2.2))
 	_world.add_child(_jet)
 	_jet.scale = Vector3.ONE * _jet_scale
@@ -518,9 +513,9 @@ func _select_aircraft(aircraft_id: String) -> void:
 func _refresh_aircraft_ui() -> void:
 	var spec := AIRCRAFT_CATALOG.get_by_id(_selected_id)
 	if _aircraft_button:
-		_aircraft_button.text = "AIRCRAFT: %s" % spec.get("short_name", "F/A-18")
+		_aircraft_button.text = "AIRCRAFT: %s" % spec.get("short_name", "F-35A")
 	if _badge_label:
-		_badge_label.text = "FREE FLIGHT SCENE\nAIRCRAFT: %s\nMISSILES  //  CANNON  //  GATES" % spec.get("name", "F/A-18 HORNET")
+		_badge_label.text = "FREE FLIGHT SCENE\nAIRCRAFT: %s\nMISSILES  //  CANNON  //  GATES" % spec.get("name", "F-35A LIGHTNING II")
 
 	for id: String in _hangar_buttons:
 		var card: Button = _hangar_buttons[id]
@@ -562,7 +557,7 @@ func _refresh_aircraft_ui() -> void:
 	if _hangar_desc_label:
 		_hangar_desc_label.text = str(spec.get("description", ""))
 	if _hangar_warning_label:
-		var failed_glb: bool = (not bool(spec.get("is_procedural", true))) and (_jet != null and _jet.has_method("is_loaded") and not bool(_jet.is_loaded()))
+		var failed_glb: bool = _jet != null and _jet.has_method("is_loaded") and not bool(_jet.is_loaded())
 		_hangar_warning_label.visible = failed_glb
 		if failed_glb:
 			_hangar_warning_label.text = "Model not imported yet. Open the project once in Godot Editor to import %s." % spec.get("model_path", "")

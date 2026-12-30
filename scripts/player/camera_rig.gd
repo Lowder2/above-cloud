@@ -121,7 +121,7 @@ func _physics_process(delta: float) -> void:
 	var final_basis := normal_basis.slerp(_padlock_basis, blend_smooth).orthonormalized()
 
 	if mode == 0:
-		# Track the offset using the final basis so holding Y keeps the F/A-18
+		# Track the offset using the final basis so holding Y keeps the jet
 		# framed in the foreground while snapping rapidly onto the target.
 		_cam_offset = _cam_offset.lerp(Vector3(0.0, chase_height, chase_distance), 1.0 - exp(-5.0 * delta))
 		_cam_pos = _avoid_terrain(jet.global_position + final_basis * _cam_offset)
