@@ -8,6 +8,7 @@ const TRACER_MATERIAL_COLOR := Color(2.4, 1.65, 0.65, 0.95)
 const MAX_AMMO := 2400
 const FIRE_INTERVAL := 0.055
 const MAX_RANGE := 3200.0
+const RETICLE_RANGE := 2000.0
 const TARGET_HIT_RADIUS := 10.5
 
 @export var jet: Node3D
@@ -97,6 +98,26 @@ func _physics_process(delta: float) -> void:
 		_fire()
 
 
+func get_aim_ray() -> Dictionary:
+	var camera := jet.get_node_or_null("CameraRig")
+	var padlocked := false
+	var target: Node3D = null
+	if camera != null and camera.get("padlock_active") == true:
+		var pt: Node3D = camera.get("padlock_target")
+		if is_instance_valid(pt) and pt.get("alive") != false:
+			padlocked = true
+			target = pt
+
+	if padlocked and target != null:
+		var origin: Vector3 = jet.global_position
+		var to_target: Vector3 = target.global_position - origin
+		var dir: Vector3 = to_target.normalized() if to_target.length_squared() > 0.001 else -jet.global_basis.z
+		return {"origin": origin, "direction": dir, "padlocked": true, "target": target}
+
+	var nose_dir: Vector3 = -jet.global_basis.z.normalized()
+	return {"origin": jet.global_position + nose_dir * 4.5, "direction": nose_dir, "padlocked": false, "target": null}
+
+
 func _fire() -> void:
 	if ammo <= 0:
 		return
@@ -104,12 +125,13 @@ func _fire() -> void:
 	ammo -= 1
 	ammo_changed.emit(ammo)
 
-	var camera: Camera3D = jet.get_node("CameraRig")
 	var space := get_world_3d().direct_space_state
-	var from := camera.global_position
-	var forward := -camera.global_basis.z
+	var aim := get_aim_ray()
+	var from: Vector3 = aim.origin
+	var forward: Vector3 = aim.direction
+	var aim_basis := Basis.looking_at(forward, jet.global_basis.y if absf(forward.dot(jet.global_basis.y)) < 0.98 else jet.global_basis.x)
 	var spread := Vector3(randf_range(-0.0028, 0.0028), randf_range(-0.0028, 0.0028), 0.0)
-	var dir := (forward + camera.global_basis * spread).normalized()
+	var dir := (forward + aim_basis * spread).normalized()
 	var end_pos := from + dir * MAX_RANGE
 
 	# Raycast terrain/world first so rounds don't pass through solid cover.
@@ -147,7 +169,7 @@ func _fire() -> void:
 	var start := muzzle.global_position
 	var travel := (end_pos - start).normalized()
 	_spawn_tracer(start, travel, start.distance_to(end_pos))
-	_flash.position = Vector3(0, -0.05, -5.2)
+	_flash.position = muzzle.position
 	_flash_time = 0.055
 	_sfx.pitch_scale = randf_range(0.94, 1.08)
 	_sfx.play()

@@ -8,6 +8,8 @@ extends Camera3D
 @export var cockpit_offset := Vector3(0.0, 0.95, -5.1)
 
 var mode := 0
+var padlock_active := false
+var padlock_target: Node3D = null
 var _shake := 0.0
 var _shake_time := 0.0
 var _cam_pos := Vector3.ZERO
@@ -64,6 +66,8 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if jet.dead:
+		padlock_active = false
+		padlock_target = null
 		_orbit_crash(delta)
 		return
 
@@ -92,6 +96,8 @@ func _physics_process(delta: float) -> void:
 	if targeting != null and is_instance_valid(targeting.tracked) and targeting.tracked.get("alive") != false:
 		tracked = targeting.tracked
 	var holding_target_cam := tracked != null and pressing_target_cam and _target_cam_hold >= HOLD_THRESHOLD
+	padlock_active = holding_target_cam
+	padlock_target = tracked if holding_target_cam else null
 	_target_blend = move_toward(_target_blend, 1.0 if holding_target_cam else 0.0, delta * 9.0)
 
 	# Ace Combat right-stick free look (springs back when released).
