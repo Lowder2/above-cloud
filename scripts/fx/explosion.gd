@@ -1,40 +1,50 @@
 extends Node3D
 ## Reusable one-shot explosion: fireball, smoke, debris, flash light and boom.
 
-@export var blast_scale := 1.0
+const BLAST_SHADER := preload("res://shaders/blast.gdshader")
 
-var _soft_shader := preload("res://shaders/soft_particle.gdshader")
+@export var blast_scale := 1.0
+var missile_hit := false
 var _key_light: OmniLight3D
 
 
 func _ready() -> void:
-	_build_particles(true, 0.65, 34.0, 1.8, 7.0, Color(1.0, 0.62, 0.20), 2.0)
-	_build_particles(false, 2.8, 9.0, 5.0, 11.0, Color(0.16, 0.16, 0.17), 1.0, Vector3.UP * 0.4 + Vector3(0, 1.2, 0))
+	_build_particles(true, 0.70, 49.0, 2.8, 9.0)
+	_build_particles(false, 2.8, 16.0, 6.0, 12.0)
 	_build_debris()
+	if missile_hit:
+		_build_fragments()
 
 	_key_light = OmniLight3D.new()
 	_key_light.light_color = Color(1.0, 0.62, 0.24)
-	_key_light.light_energy = 14.0 * blast_scale
+	_key_light.light_energy = (42.0 if missile_hit else 14.0) * blast_scale
 	_key_light.omni_range = 90.0 * blast_scale
 	_key_light.shadow_enabled = true
 	add_child(_key_light)
 	var tween := create_tween()
-	tween.tween_property(_key_light, "light_energy", 0.0, 0.65).set_ease(Tween.EASE_OUT)
+	tween.tween_property(_key_light, "light_energy", 0.0, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
-	var boom := AudioStreamPlayer3D.new()
-	boom.stream = AudioBank.stream("explosion")
-	boom.unit_size = 55.0
-	boom.max_distance = 3000.0
-	boom.volume_db = 4.0
-	boom.pitch_scale = randf_range(0.85, 1.1)
-	add_child(boom)
-	boom.play()
+	if missile_hit:
+		# A confirmed impact must still cut through engine noise at seeker range.
+		var impact := AudioStreamPlayer.new()
+		impact.stream = AudioBank.stream("missile_impact")
+		add_child(impact)
+		impact.play()
+	else:
+		var boom := AudioStreamPlayer3D.new()
+		boom.stream = AudioBank.stream("explosion")
+		boom.unit_size = 55.0
+		boom.max_distance = 3000.0
+		boom.volume_db = 4.0
+		boom.pitch_scale = randf_range(0.85, 1.1)
+		add_child(boom)
+		boom.play()
 
-	await get_tree().create_timer(3.6 * blast_scale).timeout
+	await get_tree().create_timer(3.6, false).timeout
 	queue_free()
 
 
-func _build_particles(fire: bool, lifetime: float, speed: float, scale_min: float, scale_max: float, tint: Color, weight: float, direction := Vector3.UP) -> void:
+func _build_particles(fire: bool, lifetime: float, speed: float, scale_min: float, scale_max: float) -> void:
 	var particles := GPUParticles3D.new()
 	particles.amount = int((30 if fire else 22) * clampf(blast_scale, 0.5, 2.5))
 	particles.lifetime = lifetime
@@ -47,19 +57,24 @@ func _build_particles(fire: bool, lifetime: float, speed: float, scale_min: floa
 	var process := ParticleProcessMaterial.new()
 	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 	process.emission_sphere_radius = 1.2 * blast_scale
-	process.direction = direction
+	process.direction = Vector3.UP
 	process.spread = 180.0
-	process.initial_velocity_min = speed * 0.35
-	process.initial_velocity_max = speed
+	process.initial_velocity_min = speed * 0.35 * blast_scale
+	process.initial_velocity_max = speed * blast_scale
 	process.gravity = Vector3(0, -6.0 if fire else 1.4, 0)
-	process.scale_min = scale_min
-	process.scale_max = scale_max
+	process.scale_min = scale_min * blast_scale
+	process.scale_max = scale_max * blast_scale
 	process.damping_min = 1.5
 	process.damping_max = 4.0
-	process.color = tint
 	var ramp := GradientTexture1D.new()
-	ramp.gradient = _fade_ramp()
+	ramp.gradient = _fade_ramp(fire)
 	process.color_ramp = ramp
+	var growth := CurveTexture.new()
+	growth.curve = Curve.new()
+	growth.curve.add_point(Vector2(0.0, 0.55 if fire else 0.18))
+	growth.curve.add_point(Vector2(0.32 if fire else 0.7, 1.0))
+	growth.curve.add_point(Vector2(1.0, 0.45 if fire else 1.0))
+	process.scale_curve = growth
 	if not fire:
 		process.turbulence_enabled = true
 		process.turbulence_noise_strength = 1.6
@@ -68,18 +83,68 @@ func _build_particles(fire: bool, lifetime: float, speed: float, scale_min: floa
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE * 2.0
 	var material := ShaderMaterial.new()
-	material.shader = _soft_shader
-	material.set_shader_parameter("tint", tint)
+	material.shader = BLAST_SHADER
+	# The cloud volume draws at 100 and cannot read transparent particle depth.
+	# Composite the impact above it, retaining the regular terrain depth test.
+	if missile_hit:
+		material.render_priority = 102 if fire else 101
+	material.set_shader_parameter("brightness", 3.5 if fire else 1.0)
 	quad.material = material
 	particles.draw_pass_1 = quad
 	add_child(particles)
 
 
-func _fade_ramp() -> Gradient:
+func _fade_ramp(fire: bool) -> Gradient:
 	var gradient := Gradient.new()
-	gradient.set_color(0, Color(1, 1, 1, 1))
-	gradient.set_color(1, Color(1, 1, 1, 0))
+	if fire:
+		gradient.set_color(0, Color(1.0, 0.95, 0.72))
+		gradient.set_color(1, Color(0.09, 0.025, 0.01, 0.0))
+		gradient.add_point(0.17, Color(1.0, 0.42, 0.045, 0.95))
+		gradient.add_point(0.54, Color(0.86, 0.135, 0.018, 0.78))
+		gradient.add_point(0.77, Color(0.48, 0.055, 0.01, 0.38))
+	else:
+		gradient.set_color(0, Color(0.15, 0.08, 0.04, 0.0))
+		gradient.set_color(1, Color(0.23, 0.22, 0.2, 0.0))
+		gradient.add_point(0.11, Color(0.045, 0.038, 0.035, 0.84))
+		gradient.add_point(0.52, Color(0.12, 0.115, 0.11, 0.47))
 	return gradient
+
+
+func _build_fragments() -> void:
+	# Hot streaks emerge beyond the fireball, falling and cooling in flight.
+	var streaks := GPUParticles3D.new()
+	streaks.amount = 36
+	streaks.lifetime = 0.7
+	streaks.explosiveness = 1.0
+	streaks.one_shot = true
+	streaks.visibility_aabb = AABB(Vector3.ONE * -145.0, Vector3.ONE * 290.0)
+	streaks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var process := ParticleProcessMaterial.new()
+	process.spread = 180.0
+	process.initial_velocity_min = 55.0
+	process.initial_velocity_max = 125.0
+	process.gravity = Vector3.DOWN * 19.0
+	process.particle_flag_align_y = true
+	process.scale_min = 0.45
+	process.scale_max = 1.0
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = _fade_ramp(true)
+	process.color_ramp = ramp
+	streaks.process_material = process
+	var shard := BoxMesh.new()
+	shard.size = Vector3(0.7, 9.0, 0.7)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.vertex_color_use_as_albedo = true
+	material.disable_fog = true
+	material.render_priority = 103
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	material.albedo_color = Color(4.0, 3.0, 1.5)
+	shard.material = material
+	streaks.draw_pass_1 = shard
+	add_child(streaks)
+	streaks.emitting = true
 
 
 func _build_debris() -> void:

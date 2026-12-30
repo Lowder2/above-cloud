@@ -2,7 +2,14 @@ extends Area3D
 ## Fire-and-forget air-to-air missile with limited homing, smoke trail and
 ## proximity fuse.
 
+signal resolved(hit: bool)
+
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
+const TRAIL := preload("res://scripts/fx/missile_trail.gd")
+const NOZZLE_Z := 1.8
+const BOOST_TIME := 0.85
+const DAMAGE := 3
+const BLAST_RADIUS := 19.0
 const MAX_SPEED := 920.0
 const ACCEL := 620.0
 const PROXIMITY_RADIUS := 15.0
@@ -15,7 +22,10 @@ var speed := 340.0
 var life := 9.0
 var _armed := false
 var _flight_time := 0.0
-var _trail: GPUParticles3D
+var _trail: TRAIL
+var _plume: MeshInstance3D
+var _motor: AudioStreamPlayer3D
+var _last_distance := -1.0
 
 
 func _ready() -> void:
@@ -40,7 +50,7 @@ func _build_body() -> void:
 	cylinder.height = 3.6
 	cylinder.radial_segments = 10
 	tube.mesh = cylinder
-	tube.rotation_degrees.x = 90.0
+	tube.rotation_degrees.x = -90.0
 	var body_material := StandardMaterial3D.new()
 	body_material.albedo_color = Color(0.78, 0.79, 0.80)
 	body_material.metallic = 0.45
@@ -59,7 +69,7 @@ func _build_body() -> void:
 	nose_material.roughness = 0.3
 	nose.mesh = cone
 	nose.position = Vector3(0, 0, -2.05)
-	nose.rotation_degrees.x = 90.0
+	nose.rotation_degrees.x = -90.0
 	nose.material_override = nose_material
 	add_child(nose)
 
@@ -74,76 +84,62 @@ func _build_body() -> void:
 	fin2.rotation_degrees.z = 90.0
 	add_child(fin2)
 
-	var glow := MeshInstance3D.new()
-	var glow_mesh := CylinderMesh.new()
-	glow_mesh.top_radius = 0.02
-	glow_mesh.bottom_radius = 0.13
-	glow_mesh.height = 1.8
-	glow.mesh = glow_mesh
-	glow.position = Vector3(0, 0, 2.9)
-	glow.rotation_degrees.x = -90.0
-	var glow_material := StandardMaterial3D.new()
-	glow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glow_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	glow_material.albedo_color = Color(1.0, 0.62, 0.28, 0.9)
-	glow.material_override = glow_material
-	add_child(glow)
+	_build_exhaust()
+	_motor = AudioStreamPlayer3D.new()
+	_motor.stream = AudioBank.stream("missile_motor")
+	_motor.unit_size = 58.0
+	_motor.max_distance = 1500.0
+	_motor.volume_db = -3.0
+	add_child(_motor)
+	_motor.play()
+
+	_trail = TRAIL.new()
+	_trail.missile = self
+	get_tree().current_scene.add_child(_trail)
+
+
+func _build_exhaust() -> void:
+	# The aircraft plume shader expects a unit-length volume with +Z aft.
+	var bounds := BoxMesh.new()
+	bounds.size = Vector3(2.0, 2.0, 1.0)
+	_plume = MeshInstance3D.new()
+	_plume.mesh = bounds
+	_plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flame := ShaderMaterial.new()
+	flame.shader = preload("res://shaders/afterburner.gdshader")
+	flame.set_shader_parameter("ab_level", 1.0)
+	flame.set_shader_parameter("plume_tint", Vector3(1.85, 0.62, 0.14))
+	flame.render_priority = 102
+	_plume.material_override = flame
+	add_child(_plume)
+	_set_plume_length(5.4)
 
 	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.65, 0.3)
-	light.light_energy = 2.2
+	light.light_color = Color(1.0, 0.55, 0.22)
+	light.light_energy = 3.0
 	light.omni_range = 7.0
-	light.position = Vector3(0, 0, 2.4)
+	light.position.z = NOZZLE_Z + 0.65
 	add_child(light)
 
-	_build_trail()
 
-	var motor := AudioStreamPlayer3D.new()
-	motor.stream = AudioBank.stream("missile")
-	motor.unit_size = 30.0
-	motor.max_distance = 1200.0
-	motor.volume_db = -2.0
-	motor.pitch_scale = randf_range(0.9, 1.1)
-	add_child(motor)
-	motor.play()
+func _set_plume_length(length_m: float) -> void:
+	_plume.scale = Vector3(0.32, 0.32, length_m)
+	_plume.position.z = NOZZLE_Z + length_m * 0.5
 
 
-func _build_trail() -> void:
-	_trail = GPUParticles3D.new()
-	_trail.amount = 60
-	_trail.lifetime = 1.35
-	_trail.local_coords = false
-	_trail.emitting = true
-	_trail.visibility_aabb = AABB(Vector3.ONE * -140.0, Vector3.ONE * 280.0)
-	var process := ParticleProcessMaterial.new()
-	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	process.emission_sphere_radius = 0.22
-	process.direction = Vector3(0, 0, 1)
-	process.spread = 12.0
-	process.initial_velocity_min = 3.0
-	process.initial_velocity_max = 9.0
-	process.gravity = Vector3(0, 0.6, 0)
-	process.scale_min = 0.7
-	process.scale_max = 2.6
-	process.damping_min = 1.0
-	process.damping_max = 2.5
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(1.0, 0.85, 0.5, 0.85))
-	ramp.set_color(1, Color(0.75, 0.78, 0.82, 0.0))
-	var ramp_texture := GradientTexture1D.new()
-	ramp_texture.gradient = ramp
-	process.color_ramp = ramp_texture
-	_trail.process_material = process
-	var quad := QuadMesh.new()
-	quad.size = Vector2.ONE * 1.7
-	var material := ShaderMaterial.new()
-	material.shader = preload("res://shaders/soft_particle.gdshader")
-	material.set_shader_parameter("tint", Color(0.92, 0.8, 0.6))
-	quad.material = material
-	_trail.draw_pass_1 = quad
-	_trail.position = Vector3(0, 0, 2.2)
-	add_child(_trail)
+func _update_motor(delta: float) -> void:
+	var sustain := smoothstep(BOOST_TIME - 0.15, BOOST_TIME + 0.18, _flight_time)
+	_set_plume_length(lerpf(5.4, 3.3, sustain))
+	_motor.volume_db = lerpf(-3.0, -6.0, sustain)
+	# Bound the flyby pitch shift at supersonic speed, including camera cuts.
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		var distance := global_position.distance_to(camera.global_position)
+		if _last_distance >= 0.0:
+			var closing := clampf((_last_distance - distance) / delta, -500.0, 500.0)
+			var pitch := 0.98 + closing * 0.00042 + 0.08 * speed / MAX_SPEED
+			_motor.pitch_scale = lerpf(_motor.pitch_scale, pitch, 1.0 - exp(-delta * 16.0))
+		_last_distance = distance
 
 
 func _physics_process(delta: float) -> void:
@@ -156,7 +152,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# Ace Combat missile profile: strong rail kick, rapid rocket boost up to ~Mach 2.7.
-	var boost := ACCEL * (1.25 if _flight_time < 0.85 else 0.7)
+	var boost := ACCEL * (1.25 if _flight_time < BOOST_TIME else 0.7)
 	speed = minf(speed + boost * delta, MAX_SPEED)
 
 	var previous := global_position
@@ -184,6 +180,7 @@ func _physics_process(delta: float) -> void:
 	global_position += direction * speed * delta
 	var up_hint := Vector3.UP if absf(direction.dot(Vector3.UP)) < 0.97 else Vector3.BACK
 	look_at(global_position + direction, up_hint)
+	_update_motor(delta)
 
 	# Continuous segment proximity check so fast missiles never tunnel past targets.
 	if is_instance_valid(target) and target.get("alive") != false:
@@ -211,14 +208,18 @@ func _detonate() -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	set_physics_process(false)
-	_trail.emitting = false
-	var boom: Node3D = EXPLOSION.new()
-	boom.set("blast_scale", 0.85)
-	get_tree().current_scene.add_child(boom)
-	boom.global_position = global_position
-
+	_motor.stop()
+	# Confirm actual damage, including splash, before choosing the effect.
+	var hit := false
 	for node in get_tree().get_nodes_in_group(target_group):
-		if is_instance_valid(node) and node.global_position.distance_to(global_position) < 19.0:
-			if node.has_method("take_damage"):
-				node.take_damage(3)
+		if is_instance_valid(node) and node.global_position.distance_to(global_position) < BLAST_RADIUS:
+			if node.take_damage(DAMAGE, true):
+				hit = true
+	var boom := EXPLOSION.new()
+	boom.missile_hit = hit
+	boom.blast_scale = 2.0 if hit else 0.85
+	var scene := get_tree().current_scene
+	boom.position = scene.to_local(global_position) if scene is Node3D else global_position
+	scene.add_child(boom)
+	resolved.emit(hit)
 	queue_free()

@@ -3,6 +3,7 @@ extends Node3D
 
 signal ammo_changed(count: int)
 signal fired(count: int)
+signal missile_result(hit: bool)
 
 const MISSILE := preload("res://scenes/weapons/missile.tscn")
 
@@ -25,7 +26,7 @@ func _ready() -> void:
 		jet = get_parent() as Node3D
 	ammo = max_ammo
 	_sfx = AudioStreamPlayer3D.new()
-	_sfx.stream = AudioBank.stream("missile")
+	_sfx.stream = AudioBank.stream("missile_launch")
 	_sfx.unit_size = 18.0
 	_sfx.max_distance = 500.0
 	_sfx.volume_db = 1.0
@@ -62,13 +63,16 @@ func _launch() -> void:
 	_point_index += 1
 
 	var missile: Area3D = MISSILE.instantiate()
+	if not jet.pilot:
+		missile.resolved.connect(missile_result.emit)
 	missile.target_group = jet.target_group
 	missile.collision_mask = jet.weapon_mask
 	missile.add_to_group("missiles")
-	get_tree().current_scene.add_child(missile)
 	var spawn := point.global_transform
 	spawn.origin += -get_parent().global_basis.z * 2.4
-	missile.global_transform = spawn
+	# Set the rail pose before _ready samples the nozzle and starts 3D audio.
+	var scene := get_tree().current_scene
+	missile.transform = scene.global_transform.affine_inverse() * spawn if scene is Node3D else spawn
 	missile.direction = -spawn.basis.z
 	var targeting := jet.get_node("Targeting")
 	missile.target = targeting.tracked if is_instance_valid(targeting.tracked) else null
@@ -77,6 +81,7 @@ func _launch() -> void:
 		missile.target = null
 	# Always launch faster than the firing aircraft so the missile streaks cleanly ahead.
 	missile.speed = maxf(jet.speed + 95.0, 320.0)
+	scene.add_child(missile)
 
 	ammo -= 1
 	_cooldown = fire_cooldown

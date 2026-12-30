@@ -144,24 +144,26 @@ func _physics_process(delta: float) -> void:
 	_beacon_material.emission_energy_multiplier = 2.2 + sin(_phase * 4.2) * 1.1
 
 
-func take_damage(amount: int) -> void:
-	if not alive:
-		return
+func take_damage(amount: int, missile_hit := false) -> bool:
+	if not alive or amount <= 0:
+		return false
 	health -= amount
 	_envelope_material.albedo_color = Color(1.0, 0.88, 0.62)
 	var tween := create_tween()
 	tween.tween_property(_envelope_material, "albedo_color", Color(0.90, 0.24, 0.14), 0.18)
 	if health <= 0:
-		_die()
+		_die(missile_hit)
+	return true
 
 
-func _die() -> void:
+func _die(missile_hit: bool) -> void:
 	alive = false
 	set_physics_process(false)
-	var boom: Node3D = EXPLOSION.new()
-	boom.set("blast_scale", 1.55)
-	get_tree().current_scene.add_child(boom)
-	boom.global_position = global_position + Vector3(0.0, 1.4, 0.0)
+	if not missile_hit:
+		var boom := EXPLOSION.new()
+		boom.blast_scale = 1.55
+		get_tree().current_scene.add_child(boom)
+		boom.global_position = global_position + Vector3(0.0, 1.4, 0.0)
+		AudioBank.play_ui("hit", 0.1, -6.0)
 	destroyed.emit(global_position)
-	AudioBank.play_ui("hit", 0.1, -6.0)
 	queue_free()

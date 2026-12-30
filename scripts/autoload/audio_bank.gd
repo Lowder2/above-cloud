@@ -50,8 +50,14 @@ func _build(sound: String) -> AudioStreamWAV:
 			return _drone_loop(4.0)
 		"gun":
 			return _gun_shot()
-		"missile":
+		"missile_launch":
 			return _missile_launch()
+		"missile_motor":
+			return _missile_motor()
+		"missile_warning":
+			return _missile_warning()
+		"missile_impact":
+			return _missile_impact()
 		"explosion":
 			return _explosion()
 		"beep":
@@ -256,17 +262,79 @@ func _gun_shot() -> AudioStreamWAV:
 
 
 func _missile_launch() -> AudioStreamWAV:
-	var frames := int(RATE * 1.1)
+	# A short rail kick and the rush of ignition stay at the launch aircraft.
+	var frames := int(RATE * 0.52)
 	var wav := _wav(frames)
-	var lp := 0.0
+	var wash := 0.0
+	var low := 0.0
 	var phase := 0.0
 	for i in frames:
 		var t := float(i) / RATE
-		var env := clampf(t * 24.0, 0.0, 1.0) * exp(-t * 2.4)
-		var freq := 180.0 + t * 520.0
-		phase += TAU * freq / RATE
-		lp += (_rng.randf_range(-1.0, 1.0) - lp) * 0.25
-		_put(wav, i, (sin(phase) * 0.35 + lp * 0.75) * env)
+		var noise := _rng.randf_range(-1.0, 1.0)
+		wash += (noise - wash) * 0.48
+		low += (wash - low) * 0.09
+		phase += TAU * (72.0 + 170.0 * exp(-t * 45.0)) / RATE
+		var kick := (noise * 0.65 + sin(phase) * 0.55) * exp(-t * 39.0)
+		var rush := (wash * 0.78 + low * 2.2) * smoothstep(0.0, 0.045, t) * exp(-t * 6.0)
+		_put(wav, i, tanh(kick + rush) * (1.0 - smoothstep(0.38, 0.52, t)))
+	return wav
+
+
+func _missile_motor() -> AudioStreamWAV:
+	# Layer turbulent exhaust, low pressure fluctuations and high-frequency hiss.
+	var overlap := int(RATE * 0.14)
+	var raw := PackedFloat32Array()
+	raw.resize(int(RATE * 1.6) + overlap)
+	var low := 0.0
+	var body := 0.0
+	var air := 0.0
+	var flutter := 0.0
+	for i in raw.size():
+		var noise := _rng.randf_range(-1.0, 1.0)
+		air += (noise - air) * 0.62
+		body += (air - body) * 0.21
+		low += (body - low) * 0.056
+		flutter += (_rng.randf_range(-1.0, 1.0) - flutter) * 0.004
+		var roar := low * 2.4 + (body - low) * 1.65
+		var hiss := (air - body) * 0.42 + (noise - air) * 0.12
+		raw[i] = tanh(roar + hiss) * clampf(0.72 + flutter * 2.7, 0.45, 0.96)
+	var loop := _apply_seamless_loop(raw, overlap)
+	var wav := _wav(loop.size(), true)
+	for i in loop.size():
+		_put(wav, i, loop[i])
+	return wav
+
+
+func _missile_warning() -> AudioStreamWAV:
+	# Two descending pulses with silent gaps, distinct from the seeker and stall tones.
+	var frames := int(RATE * 0.56)
+	var wav := _wav(frames, true)
+	for i in frames:
+		var t := float(i) / RATE
+		var age := t if t < 0.18 else t - 0.18
+		var envelope := smoothstep(0.0, 0.006, age) * (1.0 - smoothstep(0.10, 0.135, age))
+		var phase := TAU * (1180.0 - 1500.0 * age) * age
+		_put(wav, i, (0.38 * sin(phase) + 0.10 * sin(phase * 2.0)) * envelope)
+	return wav
+
+
+func _missile_impact() -> AudioStreamWAV:
+	# Short broadband crack, downward pressure pulse and a rolling, noisy tail.
+	var frames := int(RATE * 1.8)
+	var wav := _wav(frames)
+	var mid := 0.0
+	var low := 0.0
+	var phase := 0.0
+	for i in frames:
+		var t := float(i) / RATE
+		var white := _rng.randf_range(-1.0, 1.0)
+		mid += (white - mid) * 0.32
+		low += (mid - low) * 0.055
+		phase += TAU * (47.0 + 105.0 * exp(-t * 19.0)) / RATE
+		var crack := (white - mid) * 1.15 * exp(-t * 32.0)
+		var thump := sin(phase) * 0.88 * exp(-t * 6.5)
+		var roar := mid * 1.75 * exp(-t * 5.8) + low * 3.8 * exp(-t * 2.65)
+		_put(wav, i, 0.95 * tanh(crack + thump + roar) * (1.0 - smoothstep(1.5, 1.8, t)))
 	return wav
 
 

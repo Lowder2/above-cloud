@@ -3,6 +3,7 @@ render_mode unshaded, blend_add, cull_back, depth_draw_never, shadows_disabled;
 
 uniform float ab_level : hint_range(0.0, 1.0) = 0.0;
 uniform float phase_offset = 0.0;
+uniform vec3 plume_tint = vec3(1.0);
 
 const int PLUME_STEPS = 32;
 const vec3 PLUME_BOUNDS = vec3(1.0, 1.0, 0.5);
@@ -60,6 +61,6 @@ void fragment() {
 	if (max(radiance.r, max(radiance.g, radiance.b)) < 0.001) {
 		discard;
 	}
-	ALBEDO = radiance;
+	ALBEDO = radiance * plume_tint;
 	ALPHA = 1.0;
 }

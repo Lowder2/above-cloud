@@ -10,7 +10,8 @@ const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const ENEMY_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
-const MAX_HEALTH := 12
+const PLAYER_HEALTH := 18
+const ENEMY_HEALTH := 6
 const SPEED_MIN := 48.0
 const SPEED_IDLE := 166.67  # 600 km/h Ace Combat idle cruise speed.
 const STALL_SPEED := 88.0
@@ -70,7 +71,9 @@ var g_load := 1.0
 var dead := false
 var alive: bool:
 	get: return not dead
-var health := MAX_HEALTH
+var max_health: int:
+	get: return ENEMY_HEALTH if pilot else PLAYER_HEALTH
+var health := PLAYER_HEALTH
 var pilot: ENEMY_PILOT
 var target_group: StringName = &"targets"
 var weapon_mask := 1 | 8
@@ -107,6 +110,7 @@ var _alarm: AudioStreamPlayer
 func configure_enemy(difficulty: int, aircraft_id: String, terrain: Node3D) -> void:
 	# Called before entering the tree, so only the player owns a camera and probe.
 	pilot = ENEMY_PILOT.new(difficulty, aircraft_id, terrain)
+	health = max_health
 	target_group = &"player_jet"
 	weapon_mask = 1 | 2
 	$CameraRig.free()
@@ -504,16 +508,17 @@ func missile_inbound() -> bool:
 	return false
 
 
-func take_damage(amount: int) -> void:
-	if dead or invulnerable > 0.0:
-		return
+func take_damage(amount: int, missile_hit := false) -> bool:
+	if dead or invulnerable > 0.0 or amount <= 0:
+		return false
 	health = maxi(health - amount, 0)
 	add_camera_shake(0.35 * amount)
 	if health == 0:
-		_crash()
+		_crash(missile_hit)
+	return true
 
 
-func _crash() -> void:
+func _crash(missile_hit := false) -> void:
 	if dead:
 		return
 	dead = true
@@ -532,21 +537,23 @@ func _crash() -> void:
 	_afterburner.stop()
 	_wind.stop()
 
-	var boom: Node3D = EXPLOSION.new()
-	boom.set("blast_scale", 1.7)
-	get_tree().current_scene.add_child(boom)
-	boom.global_position = global_position
+	# A lethal missile already supplies its own impact effect and sound.
+	if not missile_hit:
+		var boom := EXPLOSION.new()
+		boom.blast_scale = 1.7
+		get_tree().current_scene.add_child(boom)
+		boom.global_position = global_position
+		if not pilot:
+			AudioBank.play_ui("explosion", 0.05, -2.0)
 	add_camera_shake(2.2)
 	_alarm.stop()
 	_respawn_left = 3.4
-	if not pilot:
-		AudioBank.play_ui("explosion", 0.05, -2.0)
 	crashed.emit(global_position, impact_speed)
 
 
 func respawn() -> void:
 	dead = false
-	health = MAX_HEALTH
+	health = max_health
 	collision_layer = 2
 	_pitch_vel = 0.0
 	_roll_vel = 0.0
