@@ -34,6 +34,33 @@ var aircraft_spec: Dictionary = {}
 @onready var launcher: Node3D = $Launcher
 @onready var targeting: Node = $Targeting
 
+# Per-aircraft flight performance parameters (defaults match F-35A handling).
+var _speed_min := SPEED_MIN
+var _speed_idle := SPEED_IDLE
+var _stall_speed := STALL_SPEED
+var _stall_recover_speed := STALL_RECOVER_SPEED
+var _speed_max := SPEED_MAX
+var _speed_ab := SPEED_AB
+var _pitch_rate := 0.92
+var _roll_rate := 1.95
+var _yaw_rate := 0.30
+var _pitch_accel := 2.6
+var _roll_accel := 4.5
+var _yaw_accel := 1.2
+var _corner_speed := 165.0
+var _turn_curve_max := 1.14
+var _turn_curve_min := 0.72
+var _high_g_bonus := 0.45
+var _high_g_drag_mult := 1.0
+var _g_drag := 2.1
+var _accel_rate := 44.0
+var _ab_accel_bonus := 92.0
+var _throttle_up_rate := 0.65
+var _throttle_down_rate := 0.55
+var _ab_spool_rate := 2.4
+var _stall_authority := 0.34
+var _stall_nose_drop := 0.42
+
 var speed := 260.0
 var throttle := 0.68
 var afterburner_level := 0.0
@@ -139,6 +166,37 @@ func apply_aircraft(aircraft_id: String) -> void:
 		for i in mini(points.size(), hardpoints.size()):
 			points[i].position = hardpoints[i]
 
+	_apply_flight_profile(spec.get("flight_profile", {}))
+
+
+func _apply_flight_profile(profile: Dictionary) -> void:
+	_speed_min = float(profile.get("speed_min", SPEED_MIN))
+	_speed_idle = float(profile.get("speed_idle", SPEED_IDLE))
+	_stall_speed = float(profile.get("stall_speed", STALL_SPEED))
+	_stall_recover_speed = float(profile.get("stall_recover_speed", STALL_RECOVER_SPEED))
+	_speed_max = float(profile.get("speed_max", SPEED_MAX))
+	_speed_ab = float(profile.get("speed_ab", SPEED_AB))
+	_pitch_rate = float(profile.get("pitch_rate", 0.92))
+	_roll_rate = float(profile.get("roll_rate", 1.95))
+	_yaw_rate = float(profile.get("yaw_rate", 0.30))
+	_pitch_accel = float(profile.get("pitch_accel", 2.6))
+	_roll_accel = float(profile.get("roll_accel", 4.5))
+	_yaw_accel = float(profile.get("yaw_accel", 1.2))
+	_corner_speed = float(profile.get("corner_speed", 165.0))
+	_turn_curve_max = float(profile.get("turn_curve_max", 1.14))
+	_turn_curve_min = float(profile.get("turn_curve_min", 0.72))
+	_high_g_bonus = float(profile.get("high_g_bonus", 0.45))
+	_high_g_drag_mult = float(profile.get("high_g_drag_mult", 1.0))
+	_g_drag = float(profile.get("g_drag", 2.1))
+	_accel_rate = float(profile.get("accel_rate", 44.0))
+	_ab_accel_bonus = float(profile.get("ab_accel_bonus", 92.0))
+	_throttle_up_rate = float(profile.get("throttle_up_rate", 0.65))
+	_throttle_down_rate = float(profile.get("throttle_down_rate", 0.55))
+	_ab_spool_rate = float(profile.get("ab_spool_rate", 2.4))
+	_stall_authority = float(profile.get("stall_authority", 0.34))
+	_stall_nose_drop = float(profile.get("stall_nose_drop", 0.42))
+	speed = clampf(speed, _speed_min, _speed_ab)
+
 
 func _build_audio() -> void:
 	_engine = AudioStreamPlayer3D.new()
@@ -211,7 +269,7 @@ func _physics_process(delta: float) -> void:
 	var forward := -global_basis.z
 	var sink := 0.0
 	if stalling:
-		var stall_depth := clampf((STALL_RECOVER_SPEED - speed) / (STALL_RECOVER_SPEED - SPEED_MIN), 0.15, 1.0)
+		var stall_depth := clampf((_stall_recover_speed - speed) / maxf(_stall_recover_speed - _speed_min, 1.0), 0.15, 1.0)
 		sink = 28.0 + stall_depth * 52.0
 	elif speed < 120.0:
 		sink = clampf(120.0 - speed, 0.0, 120.0) * 0.25
@@ -230,18 +288,18 @@ func _physics_process(delta: float) -> void:
 
 
 func _handle_throttle(delta: float) -> void:
-	# Ace Combat throttle: release both triggers/keys to return to 600 km/h idle cruise.
+	# Ace Combat throttle: release both triggers/keys to return to idle cruise.
 	var up := Input.get_action_strength("throttle_up")
 	var down := Input.get_action_strength("throttle_down")
-	var idle_throttle := (SPEED_IDLE - 42.0) / (SPEED_MAX - 42.0)
+	var idle_throttle := (_speed_idle - 42.0) / maxf(_speed_max - 42.0, 1.0)
 	if up > 0.05 and up >= down:
-		throttle = minf(throttle + delta * 0.65 * up, 1.0)
+		throttle = minf(throttle + delta * _throttle_up_rate * up, 1.0)
 	elif down > 0.05:
-		throttle = maxf(throttle - delta * 0.55 * down, 0.0)
+		throttle = maxf(throttle - delta * _throttle_down_rate * down, 0.0)
 	else:
 		throttle = move_toward(throttle, idle_throttle, delta * 0.45)
 	var ab_target := up if (throttle >= 0.985 and up > 0.85) else 0.0
-	afterburner_level = move_toward(afterburner_level, ab_target, delta * 2.4)
+	afterburner_level = move_toward(afterburner_level, ab_target, delta * _ab_spool_rate)
 
 
 func _handle_attitude(delta: float) -> void:
@@ -264,39 +322,39 @@ func _handle_attitude(delta: float) -> void:
 	_mouse_stick = _mouse_stick.move_toward(Vector2.ZERO, delta * 1.5)
 
 	# Stall state with hysteresis so recovery feels deliberate and crisp.
-	if not stalling and speed < STALL_SPEED:
+	if not stalling and speed < _stall_speed:
 		stalling = true
-	elif stalling and speed >= STALL_RECOVER_SPEED:
+	elif stalling and speed >= _stall_recover_speed:
 		stalling = false
 		_stall_time = 0.0
 
-	# Ace Combat-style arcade handling:
-	# - Best, sharpest pitch/turn rate is at lower combat/corner speed (~130-220 m/s / 470-800 km/h).
-	# - Holding airbrake while turning triggers a High-G Turn: much sharper turn, heavy speed bleed.
+	# Ace Combat-style arcade handling parameterized per aircraft:
+	# - Best, sharpest pitch/turn rate is at lower combat/corner speed.
+	# - Holding airbrake while turning triggers a High-G Turn: sharper turn, heavy speed bleed.
 	# - High speed widens the turn and stiffens pitch slightly.
 	# - Near/in stall, controls turn heavy and mushy.
 	var brake_input := Input.get_action_strength("throttle_down")
 	var high_g_factor := brake_input * clampf(absf(pitch_cmd) * 1.25, 0.0, 1.0)
 	if stalling:
 		high_g_factor = 0.0
-	var turn_curve := clampf(1.14 - maxf(speed - 165.0, 0.0) / 820.0, 0.72, 1.14)
-	turn_curve *= (1.0 + high_g_factor * 0.45)
+	var turn_curve := clampf(_turn_curve_max - maxf(speed - _corner_speed, 0.0) / 820.0, _turn_curve_min, _turn_curve_max)
+	turn_curve *= (1.0 + high_g_factor * _high_g_bonus)
 	var roll_curve := clampf(0.88 + (speed / 450.0) * 0.16, 0.85, 1.04)
 	if stalling:
-		turn_curve *= 0.34
-		roll_curve *= 0.34
-	elif speed < 120.0:
-		var low_t := clampf((speed - STALL_SPEED) / (120.0 - STALL_SPEED), 0.0, 1.0)
+		turn_curve *= _stall_authority
+		roll_curve *= _stall_authority
+	elif speed < (_stall_speed + 32.0):
+		var low_t := clampf((speed - _stall_speed) / 32.0, 0.0, 1.0)
 		turn_curve *= lerpf(0.62, 1.0, low_t)
 		roll_curve *= lerpf(0.65, 1.0, low_t)
 
-	var pitch_target := pitch_cmd * 0.92 * turn_curve
-	var roll_target := roll_cmd * 1.95 * roll_curve
-	var yaw_target := yaw_cmd * 0.30 * turn_curve
+	var pitch_target := pitch_cmd * _pitch_rate * turn_curve
+	var roll_target := roll_cmd * _roll_rate * roll_curve
+	var yaw_target := yaw_cmd * _yaw_rate * turn_curve
 
-	_pitch_vel = move_toward(_pitch_vel, pitch_target, (1.4 if stalling else 2.6) * delta)
-	_roll_vel = move_toward(_roll_vel, roll_target, (2.2 if stalling else 4.5) * delta)
-	_yaw_vel = move_toward(_yaw_vel, yaw_target, (0.7 if stalling else 1.2) * delta)
+	_pitch_vel = move_toward(_pitch_vel, pitch_target, (_pitch_accel * 0.54 if stalling else _pitch_accel) * delta)
+	_roll_vel = move_toward(_roll_vel, roll_target, (_roll_accel * 0.49 if stalling else _roll_accel) * delta)
+	_yaw_vel = move_toward(_yaw_vel, yaw_target, (_yaw_accel * 0.58 if stalling else _yaw_accel) * delta)
 
 	# Ace Combat / true local-axis attitude control:
 	# - Pitch rotates around the jet's own right axis (+X), so banking right
@@ -315,18 +373,18 @@ func _handle_attitude(delta: float) -> void:
 	# Stall nose-drop and gentle wing buffet so the jet pitches down to recover speed.
 	if stalling:
 		_stall_time += delta
-		var stall_depth := clampf((STALL_RECOVER_SPEED - speed) / (STALL_RECOVER_SPEED - SPEED_MIN), 0.2, 1.0)
+		var stall_depth := clampf((_stall_recover_speed - speed) / maxf(_stall_recover_speed - _speed_min, 1.0), 0.2, 1.0)
 		var nose := -global_basis.z
 		var nose_down_axis := nose.cross(Vector3.DOWN)
 		if nose_down_axis.length_squared() > 0.001:
-			global_basis = global_basis.rotated(nose_down_axis.normalized(), (0.42 + stall_depth * 0.65) * delta)
+			global_basis = global_basis.rotated(nose_down_axis.normalized(), (_stall_nose_drop + stall_depth * 0.65) * delta)
 		# Subtle alternating wing rock / buffet while stalled.
 		rotate_object_local(Vector3.BACK, sin(_stall_time * 5.2) * 0.22 * stall_depth * delta)
-	elif speed < 105.0:
+	elif speed < (_stall_speed + 17.0):
 		var nose := -global_basis.z
 		var nose_down_axis := nose.cross(Vector3.DOWN)
 		if nose_down_axis.length_squared() > 0.001:
-			global_basis = global_basis.rotated(nose_down_axis.normalized(), (105.0 - speed) * 0.004 * delta)
+			global_basis = global_basis.rotated(nose_down_axis.normalized(), ((_stall_speed + 17.0) - speed) * 0.004 * delta)
 
 	# Re-orthonormalize basis to prevent floating-point drift over long flights.
 	global_basis = global_basis.orthonormalized()
@@ -349,10 +407,10 @@ func _handle_energy(delta: float) -> void:
 	var bank := atan2(global_basis.x.y, global_basis.y.y)
 	g_load = 1.0 + absf(_pitch_vel) * speed * 0.052 + absf(bank) * 0.55 * clampf(speed / 220.0, 0.0, 1.0)
 
-	# Idle/airbrake can drop well below STALL_SPEED (88 m/s ≈ 317 km/h) so stalls are reachable,
-	# while releasing both triggers settles smoothly to SPEED_IDLE (600 km/h).
+	# Idle/airbrake can drop well below stall speed so stalls are reachable,
+	# while releasing both triggers settles smoothly to the aircraft's idle cruise.
 	var braking := Input.get_action_strength("throttle_down")
-	var target_speed := 42.0 + throttle * (SPEED_MAX - 42.0) + afterburner_level * (SPEED_AB - SPEED_MAX)
+	var target_speed := 42.0 + throttle * (_speed_max - 42.0) + afterburner_level * (_speed_ab - _speed_max)
 	target_speed *= 1.0 - cloud_density * MAX_CLOUD_SPEED_LOSS
 	if global_position.y > CEILING:
 		target_speed *= 0.82
@@ -364,22 +422,22 @@ func _handle_energy(delta: float) -> void:
 		# Gentle natural coast-down when returning to idle cruise.
 		rate = 14.0 + maxf(speed - target_speed, 0.0) * 0.08
 	else:
-		rate = 44.0 + afterburner_level * 92.0
+		rate = _accel_rate + afterburner_level * _ab_accel_bonus
 	speed = move_toward(speed, target_speed, rate * delta)
 
 	# Gravity along the nose (stronger bleed on steep climbs) and G induced drag.
 	# High-G turns (holding airbrake while pitching hard) bleed substantial extra airspeed.
 	var high_g_drag := 0.0
 	if not stalling and braking > 0.05:
-		high_g_drag = braking * absf(_pitch_cmd) * (24.0 + speed * 0.14)
+		high_g_drag = braking * absf(_pitch_cmd) * (24.0 + speed * 0.14) * _high_g_drag_mult
 	speed -= forward.y * 9.81 * 2.15 * delta
-	speed -= maxf(g_load - 1.0, 0.0) * 2.1 * delta
+	speed -= maxf(g_load - 1.0, 0.0) * _g_drag * delta
 	speed -= high_g_drag * delta
-	speed = clampf(speed, SPEED_MIN, SPEED_AB)
+	speed = clampf(speed, _speed_min, _speed_ab)
 
 
 func _update_effects(delta: float) -> void:
-	var speed_norm := clampf(speed / SPEED_AB, 0.0, 1.0)
+	var speed_norm := clampf(speed / _speed_ab, 0.0, 1.0)
 	_engine.pitch_scale = 0.68 + throttle * 0.52 + afterburner_level * 0.18
 	_engine.volume_db = lerpf(-11.0, -3.0, clampf(throttle * 0.8 + afterburner_level * 0.25, 0.0, 1.0))
 	_turbine.pitch_scale = 0.62 + throttle * 0.72 + speed_norm * 0.22
@@ -387,7 +445,7 @@ func _update_effects(delta: float) -> void:
 	_afterburner.pitch_scale = 0.85 + afterburner_level * 0.28
 	_afterburner.volume_db = lerpf(-60.0, -2.5, clampf(afterburner_level, 0.0, 1.0))
 	_wind.volume_db = lerpf(-27.0, -9.0, speed_norm)
-	_wind.pitch_scale = 0.8 + clampf(speed / SPEED_MAX, 0.0, 1.4) * 0.35
+	_wind.pitch_scale = 0.8 + clampf(speed / _speed_max, 0.0, 1.4) * 0.35
 	model.set_afterburner(afterburner_level)
 	var brake_strength := Input.get_action_strength("throttle_down")
 	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
@@ -442,7 +500,7 @@ func respawn() -> void:
 	_stall_time = 0.0
 	global_transform = spawn_transform
 	rotation.z = 0.0
-	speed = 250.0
+	speed = minf(250.0, _speed_max)
 	throttle = 0.7
 	velocity = Vector3.ZERO
 	invulnerable = 2.0
@@ -466,7 +524,7 @@ func add_camera_shake(amount: float) -> void:
 
 
 func get_speed_ratio() -> float:
-	return clampf(speed / SPEED_AB, 0.0, 1.0)
+	return clampf(speed / _speed_ab, 0.0, 1.0)
 
 
 func get_g_load() -> float:

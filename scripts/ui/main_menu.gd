@@ -24,6 +24,7 @@ var _hangar_role_label: Label
 var _hangar_propulsion_label: Label
 var _hangar_source_label: Label
 var _hangar_desc_label: Label
+var _hangar_stat_bars: Dictionary = {}
 var _hangar_warning_label: Label
 var _hangar_deploy_button: Button
 var _aircraft_button: Button
@@ -354,9 +355,9 @@ func _build_hangar_panel() -> void:
 	_hangar_panel.add_theme_stylebox_override("panel", style)
 	_hangar_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_hangar_panel.offset_left = -496.0
-	_hangar_panel.offset_top = -274.0
+	_hangar_panel.offset_top = -316.0
 	_hangar_panel.offset_right = -64.0
-	_hangar_panel.offset_bottom = 274.0
+	_hangar_panel.offset_bottom = 316.0
 	_hangar_panel.visible = false
 	add_child(_hangar_panel)
 
@@ -444,6 +445,38 @@ func _build_hangar_panel() -> void:
 	_hangar_desc_label.add_theme_font_size_override("font_size", 11)
 	_hangar_desc_label.add_theme_color_override("font_color", Color(0.75, 0.87, 0.83))
 	info_col.add_child(_hangar_desc_label)
+
+	var stats_grid := GridContainer.new()
+	stats_grid.columns = 2
+	stats_grid.add_theme_constant_override("h_separation", 12)
+	stats_grid.add_theme_constant_override("v_separation", 4)
+	info_col.add_child(stats_grid)
+	_hangar_stat_bars.clear()
+	for stat_key: String in ["speed", "agility", "accel", "stability"]:
+		var lbl := Label.new()
+		lbl.text = stat_key.to_upper()
+		lbl.custom_minimum_size = Vector2(78, 0)
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", Color(0.62, 0.76, 0.72))
+		stats_grid.add_child(lbl)
+
+		var bar := ProgressBar.new()
+		bar.min_value = 0.0
+		bar.max_value = 100.0
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(220, 8)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.08, 0.13, 0.135, 0.9)
+		bg.set_corner_radius_all(2)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.96, 0.44, 0.14, 0.95)
+		fill.set_corner_radius_all(2)
+		bar.add_theme_stylebox_override("background", bg)
+		bar.add_theme_stylebox_override("fill", fill)
+		stats_grid.add_child(bar)
+		_hangar_stat_bars[stat_key] = bar
 
 	_hangar_warning_label = Label.new()
 	_hangar_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -550,12 +583,18 @@ func _refresh_aircraft_ui() -> void:
 
 	if _hangar_role_label:
 		_hangar_role_label.text = "%s  //  %s" % [spec.get("name", ""), spec.get("role", "")]
+	var profile: Dictionary = spec.get("flight_profile", {})
 	if _hangar_propulsion_label:
-		_hangar_propulsion_label.text = str(spec.get("propulsion", ""))
+		var handling_text := str(profile.get("handling_label", ""))
+		_hangar_propulsion_label.text = "%s  //  %s" % [str(spec.get("propulsion", "")), handling_text] if not handling_text.is_empty() else str(spec.get("propulsion", ""))
 	if _hangar_source_label:
 		_hangar_source_label.text = "SOURCE: %s" % str(spec.get("source_label", ""))
 	if _hangar_desc_label:
 		_hangar_desc_label.text = str(spec.get("description", ""))
+	var stats: Dictionary = profile.get("stats", {})
+	for stat_key: String in _hangar_stat_bars:
+		var bar: ProgressBar = _hangar_stat_bars[stat_key]
+		bar.value = float(stats.get(stat_key, 50.0))
 	if _hangar_warning_label:
 		var failed_glb: bool = _jet != null and _jet.has_method("is_loaded") and not bool(_jet.is_loaded())
 		_hangar_warning_label.visible = failed_glb
