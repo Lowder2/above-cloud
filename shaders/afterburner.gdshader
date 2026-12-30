@@ -1,58 +1,65 @@
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+render_mode unshaded, blend_add, cull_back, depth_draw_never, shadows_disabled;
 
 uniform float ab_level : hint_range(0.0, 1.0) = 0.0;
 uniform float phase_offset = 0.0;
 
-uniform vec3 core_color : source_color = vec3(1.0, 0.94, 0.78);
-uniform vec3 inner_color : source_color = vec3(0.55, 0.78, 1.0);
-uniform vec3 outer_color : source_color = vec3(1.0, 0.42, 0.08);
-uniform float intensity = 2.6;
+const int PLUME_STEPS = 32;
+const vec3 PLUME_BOUNDS = vec3(1.0, 1.0, 0.5);
 
-varying float v_along;
-varying float v_angle;
-
-float hash(float n) {
-	return fract(sin(n) * 43758.5453123);
-}
+varying vec3 local_position;
+varying vec3 local_eye;
 
 void vertex() {
-	// UV.y = 0 at nozzle exit, 1 at tail tip on our open-ended plume cone.
-	v_along = clamp(1.0 - UV.y, 0.0, 1.0);
-	v_angle = UV.x * TAU;
-
-	// Subtle high-frequency turbulence flutter strongest near the tail tip.
-	float t = TIME * 42.0 + phase_offset;
-	float wobble = sin(t + v_along * 14.0) * 0.045 + sin(t * 1.73 - v_along * 9.0) * 0.025;
-	float spread = v_along * v_along;
-	VERTEX.x += wobble * spread * (0.4 + ab_level * 0.9);
-	VERTEX.z += cos(t * 1.19 + v_along * 11.0) * 0.04 * spread * (0.4 + ab_level * 0.9);
+	local_position = VERTEX;
+	local_eye = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 }
 
 void fragment() {
-	float t = TIME;
-	float flicker = 0.88 + 0.12 * sin(t * 53.0 + phase_offset) * cos(t * 31.0 - phase_offset * 0.7);
+	// The front face supplies the entry point. Find where the ray leaves the box.
+	vec3 ray = normalize(local_position - local_eye);
+	vec3 ray_sign = mix(vec3(-1.0), vec3(1.0), step(vec3(0.0), ray));
+	vec3 exit_distances = (PLUME_BOUNDS * ray_sign - local_position)
+			/ (ray_sign * max(abs(ray), vec3(0.00001)));
+	float travel = max(0.0, min(exit_distances.x, min(exit_distances.y, exit_distances.z)));
+	float step_length = travel / float(PLUME_STEPS);
+	vec3 sample_pos = local_position + ray * step_length * 0.5;
 
-	// Soft Fresnel edge fade so the plume never shows hard geometric cone edges.
-	float ndotv = abs(dot(normalize(NORMAL), normalize(VIEW)));
-	float edge_fade = pow(ndotv, 1.45);
+	float plume_length = mix(0.30, 1.0, ab_level);
+	float flicker = 0.94 + 0.06 * sin(TIME * 31.0 + phase_offset);
+	vec3 glow = vec3(0.0);
 
-	// Fade gently right out of the nozzle lip and taper softly to zero at the tail.
-	float start_fade = smoothstep(0.0, 0.08, v_along);
-	float end_fade = pow(1.0 - smoothstep(0.06, 1.0, v_along), 1.55);
-	float envelope = start_fade * end_fade * edge_fade;
+	for (int i = 0; i < PLUME_STEPS; i++) {
+		float distance_from_nozzle = sample_pos.z + PLUME_BOUNDS.z;
+		float along = clamp(distance_from_nozzle / plume_length, 0.0, 1.0);
+		// Keep the root on the nozzle, swell just outside it, then narrow into the wake.
+		float radius = 0.72 + 0.14 * smoothstep(0.0, 0.13, along);
+		radius -= 0.50 * smoothstep(0.13, 1.0, along);
+		float turbulence = along * along * 0.055;
+		float phase = TIME * 26.0 + phase_offset - along * 11.0;
+		vec2 center = vec2(sin(phase), cos(phase * 0.83)) * turbulence;
+		float radial = length(sample_pos.xy - center) / radius;
 
-	// Crisp Mach / shock diamond nodes repeating down the plume.
-	float diamond_wave = 0.5 + 0.5 * sin(v_along * 26.0 - t * 38.0 + phase_offset);
-	float diamonds = pow(diamond_wave, 4.5) * (1.0 - smoothstep(0.15, 0.85, v_along));
-	// Concentrate diamonds slightly closer to the nozzle exit.
-	float core_heat = exp(-v_along * 3.4) * pow(ndotv, 2.2);
+		float density = max(0.0, 1.0 - radial * radial);
+		density *= density;
+		density *= 1.0 - smoothstep(0.48, 1.0, along);
 
-	// Color transition: hot blue-white core -> white-amber shock diamonds -> orange outer sheath.
-	vec3 col = mix(outer_color, inner_color, clamp(core_heat * 1.35 + (1.0 - v_along) * 0.35, 0.0, 1.0));
-	col = mix(col, core_color, clamp(core_heat * 0.9 + diamonds * 0.95, 0.0, 1.0));
+		// Stationary shock cells brighten the core without breaking up the plume.
+		float cell = 1.0 - 2.0 * abs(fract(distance_from_nozzle * 4.2) - 0.5);
+		float cell_radius = mix(0.12, 0.73, cell);
+		float shock = (1.0 - smoothstep(cell_radius * 0.35, cell_radius, radial))
+				* cell * (1.0 - along);
+		float near_nozzle = 1.0 - smoothstep(0.02, 0.38, along);
+		vec3 outer = mix(vec3(1.0, 0.27, 0.05), vec3(0.50, 0.70, 1.0), near_nozzle);
+		vec3 hot = mix(vec3(1.0, 0.74, 0.42), vec3(0.86, 0.93, 1.0), near_nozzle);
+		glow += mix(outer, hot, shock) * density * (0.65 + 1.25 * shock);
+		sample_pos += ray * step_length;
+	}
 
-	float energy = (envelope * 1.1 + diamonds * envelope * 1.85 + core_heat * start_fade * 1.2) * intensity * flicker * ab_level;
-	ALBEDO = col * energy;
-	ALPHA = clamp(energy * 0.55, 0.0, 1.0);
+	vec3 radiance = glow * step_length * ab_level * flicker * 3.2;
+	if (max(radiance.r, max(radiance.g, radiance.b)) < 0.001) {
+		discard;
+	}
+	ALBEDO = radiance;
+	ALPHA = 1.0;
 }

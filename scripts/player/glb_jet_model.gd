@@ -52,10 +52,6 @@ var _surf_flap := 0.0
 
 # Afterburner FX
 var _flame_meshes: Array[MeshInstance3D] = []
-var _flame_base_lengths: Array[float] = []
-var _flame_is_inner: Array[bool] = []
-var _flame_anchor_z: Array[float] = []
-var _burner_materials: Array[ShaderMaterial] = []
 var _burner_lights: Array[OmniLight3D] = []
 var _core_materials: Array[StandardMaterial3D] = []
 var _core_base_energies: Array[float] = []
@@ -241,67 +237,25 @@ func _local_transform_to_self(node: Node3D) -> Transform3D:
 func _build_afterburners(exhaust_positions: Array[Vector3]) -> void:
 	var base_radius: float = float(aircraft_spec.get("exhaust_radius", 0.46))
 	var base_length: float = float(aircraft_spec.get("exhaust_length", 5.4))
+	var plume_bounds := BoxMesh.new()
+	plume_bounds.size = Vector3(2.0, 2.0, 1.0)
 
 	for i in exhaust_positions.size():
 		var origin := exhaust_positions[i]
 
-		# Outer volumetric shock-diamond plume sheath.
-		var outer_mat := ShaderMaterial.new()
-		outer_mat.shader = AFTERBURNER_SHADER
-		outer_mat.set_shader_parameter("phase_offset", float(i) * 2.1)
-		outer_mat.set_shader_parameter("intensity", 2.55)
-		_burner_materials.append(outer_mat)
+		var material := ShaderMaterial.new()
+		material.shader = AFTERBURNER_SHADER
+		material.set_shader_parameter("phase_offset", float(i) * 2.1)
 
-		var outer := MeshInstance3D.new()
-		var outer_cone := CylinderMesh.new()
-		outer_cone.top_radius = 0.03
-		outer_cone.bottom_radius = base_radius
-		outer_cone.height = base_length
-		outer_cone.radial_segments = 20
-		outer_cone.rings = 10
-		outer_cone.cap_top = false
-		outer_cone.cap_bottom = false
-		outer.mesh = outer_cone
-		outer.rotation_degrees.x = -90.0
-		outer.position = Vector3(origin.x, origin.y, origin.z + base_length * 0.5)
-		outer.material_override = outer_mat
-		outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(outer)
-		_flame_meshes.append(outer)
-		_flame_base_lengths.append(base_length)
-		_flame_is_inner.append(false)
-		_flame_anchor_z.append(origin.z)
-
-		# Hot blue-white inner core.
-		var inner_len := base_length * 0.60
-		var inner_mat := ShaderMaterial.new()
-		inner_mat.shader = AFTERBURNER_SHADER
-		inner_mat.set_shader_parameter("phase_offset", float(i) * 2.1 + 1.1)
-		inner_mat.set_shader_parameter("outer_color", Color(0.55, 0.78, 1.0))
-		inner_mat.set_shader_parameter("inner_color", Color(0.95, 0.96, 1.0))
-		inner_mat.set_shader_parameter("core_color", Color(1.0, 0.98, 0.90))
-		inner_mat.set_shader_parameter("intensity", 3.25)
-		_burner_materials.append(inner_mat)
-
-		var inner := MeshInstance3D.new()
-		var inner_cone := CylinderMesh.new()
-		inner_cone.top_radius = 0.015
-		inner_cone.bottom_radius = base_radius * 0.62
-		inner_cone.height = inner_len
-		inner_cone.radial_segments = 16
-		inner_cone.rings = 8
-		inner_cone.cap_top = false
-		inner_cone.cap_bottom = false
-		inner.mesh = inner_cone
-		inner.rotation_degrees.x = -90.0
-		inner.position = Vector3(origin.x, origin.y, origin.z + inner_len * 0.5)
-		inner.material_override = inner_mat
-		inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(inner)
-		_flame_meshes.append(inner)
-		_flame_base_lengths.append(inner_len)
-		_flame_is_inner.append(true)
-		_flame_anchor_z.append(origin.z)
+		# The shader draws the exhaust inside this volume, with local +Z aft.
+		var plume := MeshInstance3D.new()
+		plume.mesh = plume_bounds
+		plume.position = origin + Vector3(0.0, 0.0, base_length * 0.5)
+		plume.scale = Vector3(base_radius * 1.25, base_radius * 1.25, base_length)
+		plume.material_override = material
+		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(plume)
+		_flame_meshes.append(plume)
 
 		# Dynamic engine exhaust light.
 		var light := OmniLight3D.new()
@@ -317,16 +271,10 @@ func _build_afterburners(exhaust_positions: Array[Vector3]) -> void:
 func set_afterburner(level: float) -> void:
 	var lv := clampf(level, 0.0, 1.0)
 	var active := lv > 0.015
-	for i in _flame_meshes.size():
-		var flame := _flame_meshes[i]
+	for flame in _flame_meshes:
 		flame.visible = active
-		var base_len := _flame_base_lengths[i]
-		var len_scale := lerpf(0.28, 1.0, lv)
-		var width_scale := lerpf(0.75, 1.06, lv)
-		flame.scale = Vector3(width_scale, len_scale, width_scale)
-		flame.position.z = _flame_anchor_z[i] + (base_len * len_scale) * 0.5
-	for mat in _burner_materials:
-		mat.set_shader_parameter("ab_level", lv)
+		var material := flame.material_override as ShaderMaterial
+		material.set_shader_parameter("ab_level", lv)
 	for light in _burner_lights:
 		light.light_energy = lv * 4.2
 	for i in _core_materials.size():
