@@ -320,6 +320,11 @@ func _draw_radar(view: Vector2) -> void:
 		var bearing: float = rad_to_deg(atan2(to.x, -to.z)) - heading
 		var distance := Vector2(to.x, to.z).length()
 		var pos := c + Vector2(sin(deg_to_rad(bearing)), -cos(deg_to_rad(bearing))) * (distance / 6000.0) * radius
+		if node is CharacterBody3D:
+			var axis := Vector2.UP.rotated(deg_to_rad(node.get_heading_degrees() - heading))
+			var wing := axis.orthogonal() * 5.0
+			canvas.draw_colored_polygon(PackedVector2Array([pos + axis * 8.0, pos - axis * 5.0 + wing, pos - axis * 5.0 - wing]), RED)
+			continue
 		var blip := RED if node == targeting.tracked else AMBER
 		canvas.draw_rect(Rect2(pos - Vector2(3, 3), Vector2(6, 6)), blip)
 
@@ -346,6 +351,9 @@ func _draw_target(view: Vector2) -> void:
 		var alpha := clampf(1.0 - smoothstep(HUD_TARGET_RANGE * 0.82, HUD_TARGET_RANGE, dist), 0.35, 1.0)
 		var gcol := Color(GREEN.r, GREEN.g, GREEN.b, 0.88 * alpha)
 		var box_half := clampf(lerpf(22.0, 13.0, dist / HUD_TARGET_RANGE), 13.0, 22.0)
+		if node is CharacterBody3D:
+			gcol = RED
+			_text(pos + Vector2(-66, -box_half - 6), node.aircraft_spec.short_name, 11, RED, HORIZONTAL_ALIGNMENT_CENTER, 132)
 		canvas.draw_rect(Rect2(pos - Vector2(box_half, box_half), Vector2(box_half * 2.0, box_half * 2.0)), gcol, false, 1.4)
 		_text(pos + Vector2(-46.0, box_half + 13.0), "%d m" % int(dist), 10, gcol, HORIZONTAL_ALIGNMENT_CENTER, 92.0)
 
@@ -365,6 +373,9 @@ func _draw_target(view: Vector2) -> void:
 		canvas.draw_line(p, p - Vector2(0.0, corner.y * 12.0), color, 1.9)
 	var distance: float = tracked.global_position.distance_to(jet.global_position)
 	_text(pos + Vector2(-70.0, size + 16.0), "%d m" % int(distance), 11, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
+	if tracked is CharacterBody3D:
+		var status := "%s   %d%%" % [tracked.aircraft_spec.short_name, roundi(100.0 * tracked.health / tracked.MAX_HEALTH)]
+		_text(pos + Vector2(-90, size + 32), status, 12, RED, HORIZONTAL_ALIGNMENT_CENTER, 180)
 	if locked:
 		_text(pos + Vector2(-70.0, -size - 8.0), "LOCK", 12, RED, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
 	if targeting.lock_strength > 0.0:
@@ -375,6 +386,8 @@ func _draw_warnings(view: Vector2) -> void:
 	var flashing := 0.55 + 0.45 * sin(_flicker * 12.0)
 	var c := Vector2(view.x * 0.5, view.y * 0.62)
 	var warnings: Array[String] = []
+	if not jet.dead and jet.missile_inbound():
+		warnings.append("MISSILE INBOUND")
 	if jet.out_of_bounds:
 		warnings.append("OUT OF BOUNDS - TURN BACK")
 	if jet.too_high:
@@ -402,6 +415,9 @@ func _draw_score(view: Vector2) -> void:
 	_text(Vector2(42.0, 76.0), "SCORE %05d" % Global.score, 15, DIM)
 	_text(Vector2(42.0, 98.0), "GATES %d/%d" % [Global.rings_passed, Global.rings_total], 12, DIM)
 	_text(Vector2(42.0, 120.0), "ALT %.0f m   SPD %d km/h" % [jet.get_altitude_m(), int(jet.get_speed_kph())], 11, DIM)
+	if Global.enemy_difficulty > 0:
+		var integrity := roundi(100.0 * jet.health / jet.MAX_HEALTH)
+		_text(Vector2(42, 143), "HULL  %d%%" % integrity, 13, GREEN if integrity > 35 else RED)
 
 	var fps := Engine.get_frames_per_second()
 	var fps_color := GREEN if fps >= 50 else (AMBER if fps >= 30 else RED)
@@ -424,7 +440,8 @@ func _draw_help(view: Vector2) -> void:
 	if help_time <= 0.0:
 		return
 	var alpha := clampf(help_time * 0.6, 0.0, 1.0)
-	var panel := Rect2(34.0, view.y - 300.0, 310.0, 118.0)
+	# Leave the radar clear during the first pass.
+	var panel := Rect2(34.0, view.y - 366.0, 310.0, 118.0)
 	canvas.draw_rect(panel, Color(0.01, 0.05, 0.04, 0.55 * alpha))
 	canvas.draw_rect(panel, Color(0.4, 0.9, 0.6, 0.3 * alpha), false, 1.0)
 	var lines := [

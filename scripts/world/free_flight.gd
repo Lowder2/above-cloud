@@ -1,8 +1,9 @@
 extends Node3D
 ## Free flight world: archipelago, ocean, volumetric sky, gate route
-## and practice drones. No enemy AI.
+## and practice drones, with an optional one-on-one dogfight.
 
 const JET := preload("res://scenes/player/jet.tscn")
+const ENEMY_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const HUD := preload("res://scenes/ui/hud.tscn")
 const PAUSE := preload("res://scenes/ui/pause_menu.tscn")
 const TERRAIN := preload("res://scripts/world/terrain.gd")
@@ -14,6 +15,7 @@ const RING := preload("res://scripts/world/ring_gate.gd")
 const SPAWN := Vector3(0.0, 640.0, 5820.0)
 
 var jet: Node3D
+var enemy: CharacterBody3D
 var hud: CanvasLayer
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
@@ -34,6 +36,8 @@ func _ready() -> void:
 	_build_world()
 	_build_jet()
 	_build_ui()
+	if Global.enemy_difficulty != ENEMY_PILOT.Difficulty.OFF:
+		_build_enemy()
 	_build_audio()
 	on_quality_changed(Settings.quality)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -180,6 +184,29 @@ func _build_jet() -> void:
 	Global.registry = jet
 	if ocean:
 		ocean.set("jet", jet)
+
+
+func _build_enemy() -> void:
+	enemy = JET.instantiate()
+	enemy.name = "Opponent"
+	enemy.configure_enemy(Global.enemy_difficulty, Global.enemy_aircraft, terrain)
+	enemy.cloud_volume = clouds
+	enemy.position = Vector3(1050.0, 930.0, 2450.0)
+	enemy.basis = Basis.looking_at(SPAWN - enemy.position)
+	enemy.crashed.connect(_on_enemy_crashed)
+	add_child(enemy)
+	jet.targeting.track(enemy)
+	var level: String = ENEMY_PILOT.Difficulty.keys()[Global.enemy_difficulty]
+	hud.show_message("FREE FLIGHT\n%s  //  %s INBOUND" % [level, enemy.aircraft_spec.short_name], 4.0)
+
+
+func _on_enemy_crashed(_position: Vector3, _impact: float) -> void:
+	if enemy.health == 0:
+		Global.score += 500
+		hud.show_message("BANDIT DOWN  +500", 3.0)
+	else:
+		hud.show_message("BANDIT CRASHED", 3.0)
+	enemy.queue_free()
 
 
 func _build_ui() -> void:
