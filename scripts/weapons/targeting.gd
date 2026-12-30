@@ -1,6 +1,5 @@
 extends Node
-## Keeps the best target under the nose, builds lock strength and reports it
-## to the HUD. Purely a sensor: no enemy AI lives here.
+## Shared radar tracking and seeker lock. Only the player hears the lock tone.
 
 signal target_changed(target: Node3D)
 signal lock_acquired(target: Node3D)
@@ -48,11 +47,11 @@ func _physics_process(delta: float) -> void:
 		if tracked == null:
 			var found := _find_target()
 			if found:
-				tracked = found
-				target_changed.emit(tracked)
+				track(found)
 
 	if tracked == null:
 		lock_strength = 0.0
+		_locked = false
 		return
 
 	# Missile lock builds only while the tracked target is inside the seeker cone.
@@ -60,7 +59,7 @@ func _physics_process(delta: float) -> void:
 	if in_seeker:
 		lock_strength = minf(lock_strength + delta / lock_time, 1.0)
 		_beep_timer -= delta
-		if _beep_timer <= 0.0:
+		if not jet.pilot and _beep_timer <= 0.0:
 			_beep_timer = 0.1 if lock_strength < 1.0 else 0.34
 			_tone.pitch_scale = 0.8 + lock_strength * 0.9
 			_tone.play()
@@ -73,15 +72,24 @@ func _physics_process(delta: float) -> void:
 			_locked = false
 
 
+func has_firing_lock() -> bool:
+	return _locked and is_instance_valid(tracked) and _is_valid_target(tracked, cone_degrees * 1.4, max_range)
+
+
 func _find_target() -> Node3D:
 	var best: Node3D = null
 	var best_score := -1.0
 	var forward := -jet.global_basis.z
-	for node in get_tree().get_nodes_in_group("targets"):
-		if not is_instance_valid(node) or not _is_valid_target(node, cone_degrees, max_range):
+	# An AI pilot can select a radar contact just as the player can with Tab.
+	var cone := 180.0 if jet.pilot else cone_degrees
+	var reach := persist_range if jet.pilot else max_range
+	for node in get_tree().get_nodes_in_group(jet.target_group):
+		if not is_instance_valid(node) or not _is_valid_target(node, cone, reach):
 			continue
 		var to_target: Vector3 = node.global_position - jet.global_position
 		var score := forward.dot(to_target.normalized()) - to_target.length() / max_range * 0.35
+		if node is CharacterBody3D:
+			score += 1.0
 		if score > best_score:
 			best_score = score
 			best = node
@@ -97,8 +105,12 @@ func _is_valid_target(node: Node3D, cone: float, range_m: float) -> bool:
 		return false
 	if (-jet.global_basis.z).angle_to(to_target.normalized()) > deg_to_rad(cone):
 		return false
+	return has_line_of_sight(node)
+
+
+func has_line_of_sight(node: Node3D) -> bool:
 	var space: PhysicsDirectSpaceState3D = jet.get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(jet.global_position, node.global_position, 9, [jet.get_rid(), node.get_rid()])
+	var query := PhysicsRayQueryParameters3D.create(jet.global_position, node.global_position, jet.weapon_mask, [jet.get_rid(), node.get_rid()])
 	return space.intersect_ray(query).is_empty()
 
 
@@ -107,7 +119,7 @@ func select_target_in_view() -> Node3D:
 		return null
 	var forward := -jet.global_basis.z
 	var candidates: Array[Dictionary] = []
-	for node in get_tree().get_nodes_in_group("targets"):
+	for node in get_tree().get_nodes_in_group(jet.target_group):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
 		var to_target: Vector3 = node.global_position - jet.global_position
@@ -129,13 +141,17 @@ func select_target_in_view() -> Node3D:
 		chosen = candidates[1].node
 
 	if chosen != tracked:
-		tracked = chosen
-		lock_strength = 0.0
-		_locked = false
-		_beep_timer = 0.0
+		track(chosen)
 		AudioBank.play_ui("click", 0.04, -6.0)
-		target_changed.emit(tracked)
 	return tracked
+
+
+func track(contact: Node3D) -> void:
+	tracked = contact
+	lock_strength = 0.0
+	_locked = false
+	_beep_timer = 0.0
+	target_changed.emit(tracked)
 
 
 func _clear() -> void:

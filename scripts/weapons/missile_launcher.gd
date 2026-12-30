@@ -43,7 +43,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if jet.dead or _cooldown > 0.0:
 		return
-	if Input.is_action_just_pressed("fire_missile"):
+	if jet.fire_missile and (not jet.pilot or jet.targeting.has_firing_lock()):
 		_launch()
 
 
@@ -62,6 +62,9 @@ func _launch() -> void:
 	_point_index += 1
 
 	var missile: Area3D = MISSILE.instantiate()
+	missile.target_group = jet.target_group
+	missile.collision_mask = jet.weapon_mask
+	missile.add_to_group("missiles")
 	get_tree().current_scene.add_child(missile)
 	var spawn := point.global_transform
 	spawn.origin += -get_parent().global_basis.z * 2.4
@@ -69,6 +72,9 @@ func _launch() -> void:
 	missile.direction = -spawn.basis.z
 	var targeting := jet.get_node("Targeting")
 	missile.target = targeting.tracked if is_instance_valid(targeting.tracked) else null
+	# Either pilot needs a full lock for guidance against aircraft.
+	if missile.target is CharacterBody3D and not targeting.has_firing_lock():
+		missile.target = null
 	# Always launch faster than the firing aircraft so the missile streaks cleanly ahead.
 	missile.speed = maxf(jet.speed + 95.0, 320.0)
 

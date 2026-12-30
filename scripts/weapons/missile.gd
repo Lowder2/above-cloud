@@ -6,20 +6,20 @@ const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const MAX_SPEED := 920.0
 const ACCEL := 620.0
 const PROXIMITY_RADIUS := 15.0
+const AIR_COMBAT_TURN_RATE := 0.72
 
 var target: Node3D
+var target_group: StringName = &"targets"
 var direction := Vector3.FORWARD
 var speed := 340.0
 var life := 9.0
 var _armed := false
-var _turn_rate := 4.2
 var _flight_time := 0.0
 var _trail: GPUParticles3D
 
 
 func _ready() -> void:
 	collision_layer = 4
-	collision_mask = 11
 	_build_body()
 	body_entered.connect(_on_body_entered)
 	await get_tree().create_timer(0.14).timeout
@@ -169,9 +169,14 @@ func _physics_process(delta: float) -> void:
 		var desired := to_target.normalized()
 		# Slightly wider steering right after launch, full high-G homing once clear.
 		var turn_gain := 0.45 if _flight_time < 0.16 else 1.0
-		var max_turn := _turn_rate * turn_gain * delta
+		# A hard break can defeat a shot against either jet. Keep the existing
+		# practice seeker for balloons and drop a jet that passes the missile.
+		var turn_rate := AIR_COMBAT_TURN_RATE if target is CharacterBody3D else 4.2
+		var max_turn := turn_rate * turn_gain * delta
 		var angle := direction.angle_to(desired)
-		if angle > 0.0001:
+		if target is CharacterBody3D and angle > PI * 0.5:
+			target = null
+		elif angle > 0.0001:
 			direction = direction.slerp(desired, clampf(max_turn / angle, 0.0, 1.0)).normalized()
 	else:
 		target = null
@@ -190,7 +195,7 @@ func _physics_process(delta: float) -> void:
 
 	if _armed:
 		var space := get_world_3d().direct_space_state
-		var query := PhysicsRayQueryParameters3D.create(previous, global_position, 11, [get_rid()])
+		var query := PhysicsRayQueryParameters3D.create(previous, global_position, collision_mask, [get_rid()])
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
 			global_position = hit.position
@@ -203,7 +208,7 @@ func _on_body_entered(_body: Node3D) -> void:
 
 
 func _detonate() -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	set_physics_process(false)
 	_trail.emitting = false
@@ -212,7 +217,7 @@ func _detonate() -> void:
 	get_tree().current_scene.add_child(boom)
 	boom.global_position = global_position
 
-	for node in get_tree().get_nodes_in_group("targets"):
+	for node in get_tree().get_nodes_in_group(target_group):
 		if is_instance_valid(node) and node.global_position.distance_to(global_position) < 19.0:
 			if node.has_method("take_damage"):
 				node.take_damage(3)

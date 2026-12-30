@@ -94,7 +94,7 @@ func _physics_process(delta: float) -> void:
 
 	if jet.dead:
 		return
-	if Input.is_action_pressed("fire_gun") and _timer <= 0.0:
+	if jet.fire_gun and _timer <= 0.0:
 		_fire()
 
 
@@ -120,7 +120,7 @@ func _fire() -> void:
 	var end_pos := from + dir * MAX_RANGE
 
 	# Raycast terrain/world first so rounds don't pass through solid cover.
-	var query := PhysicsRayQueryParameters3D.create(from, end_pos, 9, [jet.get_rid()])
+	var query := PhysicsRayQueryParameters3D.create(from, end_pos, jet.weapon_mask, [jet.get_rid()])
 	var hit := space.intersect_ray(query)
 	var hit_target: Node3D = null
 	if not hit.is_empty():
@@ -131,7 +131,7 @@ func _fire() -> void:
 	# Generous arcade gun hitbox check along the firing segment against targets.
 	if hit_target == null:
 		var best_dist := from.distance_to(end_pos)
-		for node in get_tree().get_nodes_in_group("targets"):
+		for node in get_tree().get_nodes_in_group(jet.target_group):
 			if not is_instance_valid(node) or node.get("alive") == false:
 				continue
 			var target_pos: Vector3 = node.global_position

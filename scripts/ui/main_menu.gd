@@ -5,6 +5,7 @@ extends Control
 const FLIGHT_SCENE := "res://scenes/flight/free_flight.tscn"
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
+const ENEMY_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const CLOUDS := preload("res://scripts/world/cloud_field.gd")
 
 var _world: Node3D
@@ -355,9 +356,9 @@ func _build_hangar_panel() -> void:
 	_hangar_panel.add_theme_stylebox_override("panel", style)
 	_hangar_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_hangar_panel.offset_left = -496.0
-	_hangar_panel.offset_top = -316.0
+	_hangar_panel.offset_top = -372.0
 	_hangar_panel.offset_right = -64.0
-	_hangar_panel.offset_bottom = 316.0
+	_hangar_panel.offset_bottom = 372.0
 	_hangar_panel.visible = false
 	add_child(_hangar_panel)
 
@@ -485,6 +486,8 @@ func _build_hangar_panel() -> void:
 	_hangar_warning_label.visible = false
 	info_col.add_child(_hangar_warning_label)
 
+	_build_opponent_options(column)
+
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	column.add_child(actions)
@@ -507,6 +510,39 @@ func _build_hangar_panel() -> void:
 	back_hover.border_color = Color(0.95, 0.5, 0.2, 0.9)
 	back_btn.add_theme_stylebox_override("hover", back_hover)
 	back_btn.add_theme_stylebox_override("focus", back_hover)
+
+
+func _build_opponent_options(column: VBoxContainer) -> void:
+	var label := Label.new()
+	label.text = "OPPONENT   //   SKILL & AIRCRAFT"
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", Color(0.98, 0.56, 0.25))
+	column.add_child(label)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	column.add_child(row)
+	var skill := OptionButton.new()
+	var aircraft := OptionButton.new()
+	for selector: OptionButton in [skill, aircraft]:
+		selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		selector.custom_minimum_size.y = 38
+		selector.fit_to_longest_item = false
+		selector.clip_text = true
+		selector.add_theme_font_size_override("font_size", 14)
+		row.add_child(selector)
+	for level: String in ENEMY_PILOT.Difficulty.keys():
+		skill.add_item(level)
+	skill.select(Global.enemy_difficulty)
+	aircraft.disabled = Global.enemy_difficulty == ENEMY_PILOT.Difficulty.OFF
+	for entry: Dictionary in _aircraft_list:
+		aircraft.add_item(entry.short_name)
+		if entry.id == Global.enemy_aircraft:
+			aircraft.select(aircraft.item_count - 1)
+	skill.item_selected.connect(func(index: int):
+		Global.enemy_difficulty = index
+		aircraft.disabled = index == ENEMY_PILOT.Difficulty.OFF)
+	aircraft.item_selected.connect(func(index: int):
+		Global.enemy_aircraft = _aircraft_list[index].id)
 
 
 func _spawn_preview_jet(aircraft_id: String) -> void:

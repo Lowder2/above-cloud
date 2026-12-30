@@ -1,6 +1,6 @@
 extends CharacterBody3D
 ## Arcade flight model: bank-to-turn, energy bleed, afterburner, stall sink,
-## automatic recovery and generous respawns. No enemy AI involved.
+## automatic recovery and generous respawns. Both pilots fly this same model.
 
 signal crashed(position: Vector3, impact_speed: float)
 signal respawned
@@ -9,6 +9,8 @@ signal state_changed
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
+const ENEMY_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
+const MAX_HEALTH := 12
 const SPEED_MIN := 48.0
 const SPEED_IDLE := 166.67  # 600 km/h Ace Combat idle cruise speed.
 const STALL_SPEED := 88.0
@@ -29,7 +31,7 @@ const MAX_CLOUD_SPEED_LOSS := 0.03
 
 var model: Node3D
 var aircraft_spec: Dictionary = {}
-@onready var camera_rig: Camera3D = $CameraRig
+@onready var camera_rig: Camera3D = get_node_or_null("CameraRig")
 @onready var gun: Node3D = $Gun
 @onready var launcher: Node3D = $Launcher
 @onready var targeting: Node = $Targeting
@@ -66,6 +68,16 @@ var throttle := 0.68
 var afterburner_level := 0.0
 var g_load := 1.0
 var dead := false
+var alive: bool:
+	get: return not dead
+var health := MAX_HEALTH
+var pilot: ENEMY_PILOT
+var target_group: StringName = &"targets"
+var weapon_mask := 1 | 8
+var fire_gun := false
+var fire_missile := false
+var _thrust := 0.0
+var _brake := 0.0
 var invulnerable := 0.0
 var mouse_flight := false
 var spawn_transform := Transform3D.IDENTITY
@@ -92,18 +104,28 @@ var _wind: AudioStreamPlayer3D
 var _alarm: AudioStreamPlayer
 
 
+func configure_enemy(difficulty: int, aircraft_id: String, terrain: Node3D) -> void:
+	# Called before entering the tree, so only the player owns a camera and probe.
+	pilot = ENEMY_PILOT.new(difficulty, aircraft_id, terrain)
+	target_group = &"player_jet"
+	weapon_mask = 1 | 2
+	$CameraRig.free()
+	$ReflectionProbe.free()
+
+
 func _ready() -> void:
-	collision_layer = 2
+	collision_layer = 8 if pilot else 2
 	collision_mask = 1
 	motion_mode = MOTION_MODE_FLOATING
 	floor_snap_length = 0.0
 	up_direction = Vector3.UP
-	mouse_flight = Settings.mouse_flight
-	model = get_node_or_null("JetModel")
-	apply_aircraft(Settings.selected_aircraft)
+	add_to_group("targets" if pilot else "player_jet")
+	apply_aircraft(pilot.aircraft_id if pilot else Settings.selected_aircraft)
 	_build_audio()
-	Global.registry = self
-	set_process_unhandled_input(true)
+	set_process_unhandled_input(pilot == null)
+	if not pilot:
+		mouse_flight = Settings.mouse_flight
+		Global.registry = self
 
 
 func apply_aircraft(aircraft_id: String) -> void:
@@ -255,6 +277,8 @@ func _physics_process(delta: float) -> void:
 	invulnerable = maxf(invulnerable - delta, 0.0)
 
 	if dead:
+		if pilot:
+			return
 		_respawn_left -= delta
 		if _respawn_left <= 0.0 or Input.is_action_just_pressed("respawn"):
 			respawn()
@@ -262,6 +286,7 @@ func _physics_process(delta: float) -> void:
 
 	if is_instance_valid(cloud_volume):
 		cloud_density = move_toward(cloud_density, cloud_volume.density_at(global_position), delta * 2.5)
+	_read_controls(delta)
 	_handle_throttle(delta)
 	_handle_attitude(delta)
 	_handle_energy(delta)
@@ -287,10 +312,35 @@ func _physics_process(delta: float) -> void:
 	_update_effects(delta)
 
 
+func _read_controls(delta: float) -> void:
+	var stick: Vector3
+	if pilot:
+		pilot.update(self, delta)
+		stick = pilot.stick
+		_thrust = clampf(pilot.power, 0.0, 1.0)
+		_brake = clampf(-pilot.power, 0.0, 1.0)
+		fire_gun = pilot.fire_gun
+		fire_missile = pilot.fire_missile
+	else:
+		stick.x = Input.get_axis("pitch_down", "pitch_up") + _mouse_stick.y
+		stick.y = Input.get_axis("yaw_right", "yaw_left")
+		stick.z = Input.get_axis("roll_right", "roll_left") - _mouse_stick.x
+		if Settings.invert_pitch:
+			stick.x = -stick.x
+		_mouse_stick = _mouse_stick.move_toward(Vector2.ZERO, delta * 1.5)
+		_thrust = Input.get_action_strength("throttle_up")
+		_brake = Input.get_action_strength("throttle_down")
+		fire_gun = Input.is_action_pressed("fire_gun")
+		fire_missile = Input.is_action_just_pressed("fire_missile")
+	_pitch_cmd = clampf(stick.x, -1.0, 1.0)
+	_roll_cmd = clampf(stick.z, -1.0, 1.0)
+	_yaw_cmd = clampf(stick.y, -1.0, 1.0)
+
+
 func _handle_throttle(delta: float) -> void:
 	# Ace Combat throttle: release both triggers/keys to return to idle cruise.
-	var up := Input.get_action_strength("throttle_up")
-	var down := Input.get_action_strength("throttle_down")
+	var up := _thrust
+	var down := _brake
 	var idle_throttle := (_speed_idle - 42.0) / maxf(_speed_max - 42.0, 1.0)
 	if up > 0.05 and up >= down:
 		throttle = minf(throttle + delta * _throttle_up_rate * up, 1.0)
@@ -303,24 +353,6 @@ func _handle_throttle(delta: float) -> void:
 
 
 func _handle_attitude(delta: float) -> void:
-	var pitch_axis := Input.get_axis("pitch_up", "pitch_down")
-	var roll_axis := Input.get_axis("roll_left", "roll_right")
-	var yaw_axis := Input.get_axis("yaw_left", "yaw_right")
-	var pitch_cmd := -pitch_axis
-	var roll_cmd := -roll_axis
-	var yaw_cmd := -yaw_axis
-
-	pitch_cmd += _mouse_stick.y
-	roll_cmd -= _mouse_stick.x
-	if Settings.invert_pitch:
-		pitch_cmd = -pitch_cmd
-	pitch_cmd = clampf(pitch_cmd, -1.0, 1.0)
-	roll_cmd = clampf(roll_cmd, -1.0, 1.0)
-	_pitch_cmd = pitch_cmd
-	_roll_cmd = roll_cmd
-	_yaw_cmd = clampf(yaw_cmd, -1.0, 1.0)
-	_mouse_stick = _mouse_stick.move_toward(Vector2.ZERO, delta * 1.5)
-
 	# Stall state with hysteresis so recovery feels deliberate and crisp.
 	if not stalling and speed < _stall_speed:
 		stalling = true
@@ -333,8 +365,7 @@ func _handle_attitude(delta: float) -> void:
 	# - Holding airbrake while turning triggers a High-G Turn: sharper turn, heavy speed bleed.
 	# - High speed widens the turn and stiffens pitch slightly.
 	# - Near/in stall, controls turn heavy and mushy.
-	var brake_input := Input.get_action_strength("throttle_down")
-	var high_g_factor := brake_input * clampf(absf(pitch_cmd) * 1.25, 0.0, 1.0)
+	var high_g_factor := _brake * clampf(absf(_pitch_cmd) * 1.25, 0.0, 1.0)
 	if stalling:
 		high_g_factor = 0.0
 	var turn_curve := clampf(_turn_curve_max - maxf(speed - _corner_speed, 0.0) / 820.0, _turn_curve_min, _turn_curve_max)
@@ -348,9 +379,9 @@ func _handle_attitude(delta: float) -> void:
 		turn_curve *= lerpf(0.62, 1.0, low_t)
 		roll_curve *= lerpf(0.65, 1.0, low_t)
 
-	var pitch_target := pitch_cmd * _pitch_rate * turn_curve
-	var roll_target := roll_cmd * _roll_rate * roll_curve
-	var yaw_target := yaw_cmd * _yaw_rate * turn_curve
+	var pitch_target := _pitch_cmd * _pitch_rate * turn_curve
+	var roll_target := _roll_cmd * _roll_rate * roll_curve
+	var yaw_target := _yaw_cmd * _yaw_rate * turn_curve
 
 	_pitch_vel = move_toward(_pitch_vel, pitch_target, (_pitch_accel * 0.54 if stalling else _pitch_accel) * delta)
 	_roll_vel = move_toward(_roll_vel, roll_target, (_roll_accel * 0.49 if stalling else _roll_accel) * delta)
@@ -409,7 +440,7 @@ func _handle_energy(delta: float) -> void:
 
 	# Idle/airbrake can drop well below stall speed so stalls are reachable,
 	# while releasing both triggers settles smoothly to the aircraft's idle cruise.
-	var braking := Input.get_action_strength("throttle_down")
+	var braking := _brake
 	var target_speed := 42.0 + throttle * (_speed_max - 42.0) + afterburner_level * (_speed_ab - _speed_max)
 	target_speed *= 1.0 - cloud_density * MAX_CLOUD_SPEED_LOSS
 	if global_position.y > CEILING:
@@ -447,9 +478,8 @@ func _update_effects(delta: float) -> void:
 	_wind.volume_db = lerpf(-27.0, -9.0, speed_norm)
 	_wind.pitch_scale = 0.8 + clampf(speed / _speed_max, 0.0, 1.4) * 0.35
 	model.set_afterburner(afterburner_level)
-	var brake_strength := Input.get_action_strength("throttle_down")
 	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
-	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, brake_strength, slow_ratio, delta)
+	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, _brake, slow_ratio, delta)
 	# Wingtip vortices appear before the broader condensation over the wing roots.
 	var lex_vapor := smoothstep(BODY_VAPOR_SPEED_START, BODY_VAPOR_SPEED_FULL, speed) \
 		* smoothstep(BODY_VAPOR_G_START, BODY_VAPOR_G_FULL, g_load)
@@ -457,6 +487,8 @@ func _update_effects(delta: float) -> void:
 		* smoothstep(TIP_VAPOR_G_START, TIP_VAPOR_G_FULL, g_load)
 	var exhaust_level := lerpf(0.25, 1.0, afterburner_level)
 	model.update_trails(lex_vapor, tip_vapor, exhaust_level, delta)
+	if pilot:
+		return
 	if (out_of_bounds or too_high or stalling) and not _alarm.playing:
 		_alarm.play()
 	elif not out_of_bounds and not too_high and not stalling and _alarm.playing:
@@ -465,10 +497,29 @@ func _update_effects(delta: float) -> void:
 	add_camera_shake((g_load - 1.0) * 0.002 + afterburner_level * 0.02 + buffet)
 
 
+func missile_inbound() -> bool:
+	for missile in get_tree().get_nodes_in_group("missiles"):
+		if missile.target == self and not missile.is_queued_for_deletion():
+			return true
+	return false
+
+
+func take_damage(amount: int) -> void:
+	if dead or invulnerable > 0.0:
+		return
+	health = maxi(health - amount, 0)
+	add_camera_shake(0.35 * amount)
+	if health == 0:
+		_crash()
+
+
 func _crash() -> void:
 	if dead:
 		return
 	dead = true
+	fire_missile = false
+	fire_gun = false
+	set_deferred("collision_layer", 0)
 	var impact_speed := speed
 	speed = 0.0
 	velocity = Vector3.ZERO
@@ -485,15 +536,21 @@ func _crash() -> void:
 	boom.set("blast_scale", 1.7)
 	get_tree().current_scene.add_child(boom)
 	boom.global_position = global_position
-	camera_rig.shake(2.2)
+	add_camera_shake(2.2)
 	_alarm.stop()
 	_respawn_left = 3.4
-	AudioBank.play_ui("explosion", 0.05, -2.0)
+	if not pilot:
+		AudioBank.play_ui("explosion", 0.05, -2.0)
 	crashed.emit(global_position, impact_speed)
 
 
 func respawn() -> void:
 	dead = false
+	health = MAX_HEALTH
+	collision_layer = 2
+	_pitch_vel = 0.0
+	_roll_vel = 0.0
+	_yaw_vel = 0.0
 	stalling = false
 	cloud_density = 0.0
 	_cloud_buffet_time = 0.0
@@ -520,7 +577,8 @@ func respawn() -> void:
 
 
 func add_camera_shake(amount: float) -> void:
-	camera_rig.shake(amount)
+	if camera_rig:
+		camera_rig.shake(amount)
 
 
 func get_speed_ratio() -> float:

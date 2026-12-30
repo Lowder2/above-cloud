@@ -31,6 +31,7 @@ func _register_actions() -> void:
 	# LT/RT (L2/R2): analog airbrake / throttle & afterburner
 	# A (Cross): cannon, B (Circle): missile, R3 / Y: camera view
 	var bindings := {
+		"ui_accept": [_btn(JOY_BUTTON_A)],
 		"pitch_up": [_key(KEY_S), _key(KEY_DOWN), _axis(JOY_AXIS_LEFT_Y, 1.0), _btn(JOY_BUTTON_DPAD_DOWN)],
 		"pitch_down": [_key(KEY_W), _key(KEY_UP), _axis(JOY_AXIS_LEFT_Y, -1.0), _btn(JOY_BUTTON_DPAD_UP)],
 		"roll_left": [_key(KEY_A), _key(KEY_LEFT), _axis(JOY_AXIS_LEFT_X, -1.0), _btn(JOY_BUTTON_DPAD_LEFT)],
