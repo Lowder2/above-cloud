@@ -31,6 +31,7 @@ func _run() -> void:
 	player = world.jet
 	await _step(2)
 	_check("Solo practice by default", world.enemy == null and get_tree().get_nodes_in_group("targets").size() == 12)
+	await _missile_exhaust()
 	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
 		await _opening_pass(level)
 		await _gun_pass(level)
@@ -41,11 +42,40 @@ func _run() -> void:
 	await _lost_lock()
 	await _defensive_break()
 	await _player_attack()
+	await _player_damage()
+	await _salvo_warning()
 	world.queue_free()
 	await _step(2)
 	await _deployment()
 	print("ENEMY AI RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
+
+
+func _missile_exhaust() -> void:
+	player.set_physics_process(false)
+	player.position = Vector3(0, 3500, 3200)
+	player.targeting.track(null)
+	player.launcher._launch()
+	var missile := get_tree().get_first_node_in_group("missiles") as Area3D
+	var trail: MeshInstance3D = missile._trail
+	var motor: AudioStreamPlayer3D = missile._motor
+	var boost_length: float = missile._plume.scale.z
+	var nozzle: Vector3 = missile.global_position + missile.global_basis.z * missile.NOZZLE_Z
+	_check("Trail starts at launch nozzle", (trail.global_position + trail._samples[0].center).is_equal_approx(nozzle))
+	_check("Ignition and looping flight motor are separate", motor.stream != player.launcher._sfx.stream and motor.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD)
+	await _step(105)
+	var path: Array = trail._samples
+	var tail: Vector3 = trail.global_position + path.back().center
+	nozzle = missile.global_position + missile.global_basis.z * missile.NOZZLE_Z
+	_check("Trail follows nozzle at maximum speed", missile.speed == missile.MAX_SPEED and tail.is_equal_approx(nozzle))
+	_check("One continuous strip with bounded history", trail.mesh.get_surface_count() == 1 and path.size() > 2 and path.size() <= ceili(60 * trail.LIFETIME) + 1)
+	_check("Sustained flame and motor after boost", missile._plume.scale.z < boost_length and missile._plume.scale.z > 0.0 and motor.playing)
+	missile.life = 0.01
+	await _step(3)
+	_check("Smoke outlasts the motor and missile", not is_instance_valid(motor) and not is_instance_valid(missile) and is_instance_valid(trail))
+	await _step(90)
+	_check("Spent trail clears itself", not is_instance_valid(trail))
+	player.set_physics_process(true)
 
 
 func _spawn(level: int, aircraft: String) -> CharacterBody3D:
@@ -80,16 +110,16 @@ func _opening_pass(level: int) -> void:
 			launch_frame = frame
 			break
 	var wait_time := (launch_frame - lock_frame) / 60.0
-	var expected: float = [0.0, 4.5, 1.85, 0.4][level]
+	var expected: float = [0.0, 4.5, 1.85, 0.85][level]
 	_check("%s launch %.2fs after lock" % [name_of_level, wait_time], lock_frame >= 0 and absf(wait_time - expected) < 0.05)
 	_check("Warning and real missile", player.missile_inbound() and enemy.targeting.tracked == player)
 	# Isolate missile damage from any follow-up gun burst during the merge.
 	enemy.gun.set_physics_process(false)
 	await _step(155)
 	if level == PILOT.Difficulty.NOVICE:
-		_check("Late crossing shot misses", not player.missile_inbound() and player.health == player.MAX_HEALTH)
+		_check("Late crossing shot misses", not player.missile_inbound() and player.health == player.max_health)
 	else:
-		_check("Missile damages player once", player.health == player.MAX_HEALTH - 3)
+		_check("Missile damages player once", player.health == player.max_health - 3)
 	await _clear_fight()
 
 
@@ -101,9 +131,9 @@ func _gun_pass(level: int) -> void:
 	await _step(100)
 	var rounds: int = enemy.gun.MAX_AMMO - enemy.gun.ammo
 	var minimum: int = [0, 1, 5, 8][level]
-	var maximum: int = [0, 2, 7, 15][level]
+	var maximum: int = [0, 2, 7, 12][level]
 	_check("%s fired %d rounds" % [PILOT.Difficulty.keys()[level], rounds], rounds >= minimum and rounds <= maximum)
-	_check("Nose-aligned hits damage only the other jet", player.health < player.MAX_HEALTH and enemy.health == enemy.MAX_HEALTH)
+	_check("Nose-aligned hits damage only the other jet", player.health < player.max_health and enemy.health == enemy.max_health)
 	await _clear_fight()
 
 
@@ -164,7 +194,7 @@ func _defensive_break() -> void:
 	Input.action_release("fire_missile")
 	await _step(8)
 	_check("Ace reacts to the player's launch without mirroring input", enemy.pilot.mode == PILOT.Mode.EXTEND and enemy.launcher.ammo == enemy.launcher.max_ammo)
-	await _step(75)
+	await _step(98)
 	_check("Ace quickly resumes pursuit", enemy.pilot.mode == PILOT.Mode.PURSUE)
 	await _clear_fight()
 
@@ -181,16 +211,78 @@ func _player_attack() -> void:
 	player.launcher._launch()
 	_check("Opponent receives the same warning", enemy.missile_inbound())
 	await _step(95)
-	_check("Equal missile damage", enemy.health == enemy.MAX_HEALTH - 3)
+	_check("One missile leaves half enemy health", enemy.health == 3 and enemy.max_health == 6)
+	_check("First hit confirmed on HUD", world.hud._missile_hit and world.hud._result_time > 0.0)
 	var before := Global.score
-	for i in 9:
+	player.launcher._launch()
+	await _step(95)
+	# The sensor may already have picked up a nearby practice balloon.
+	_check("Second missile destroys enemy and scores once", not is_instance_valid(enemy) and Global.score == before + 500)
+	_check("Sensor releases destroyed jet", not is_instance_valid(player.targeting.tracked) or player.targeting.tracked is StaticBody3D)
+	player.launcher._launch()
+	var miss := get_tree().get_first_node_in_group("missiles")
+	miss.life = 0.01
+	await _step(3)
+	_check("Expiry without damage reports miss", not world.hud._missile_hit and world.hud._result_time > 0.0)
+	player.set_physics_process(true)
+	await _clear_fight()
+
+
+func _player_damage() -> void:
+	var enemy := _spawn(PILOT.Difficulty.ACE, "f35a")
+	player.set_physics_process(false)
+	enemy.set_physics_process(false)
+	player.position = Vector3(0, 1800, 1800)
+	enemy.position = player.position + Vector3.BACK * 550.0
+	enemy.basis = Basis.IDENTITY
+	await _step(55)
+	_check("Full player hull starts at zero damage", player.health == 18 and world.hud.damage_percent() == 0)
+	for hit in range(1, 7):
+		enemy.launcher._launch()
+		await _step(4)
+		_check("Inbound missile %d sounds warning" % hit, world.hud._missile_alarm.playing)
+		await _step(65)
+		_check("Alarm stops after impact", not world.hud._missile_alarm.playing)
+		_check("Damage gauge after hit %d" % hit, world.hud.damage_percent() == roundi(hit * 100.0 / 6))
+		_check("Sixth missile is lethal, hit %d" % hit, player.dead == (hit == 6) and player.health == 18 - hit * 3)
+	player.set_physics_process(true)
+	await _step(215)
+	_check("Combat death respawns with fresh hull", not player.dead and player.health == player.max_health and world.hud.damage_percent() == 0)
+	_check("Spawn protection rejects missile damage", not player.take_damage(3, true) and player.health == 18)
+	await _clear_fight()
+
+
+func _salvo_warning() -> void:
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	player.position = Vector3(0, 1800, 1800)
+	enemy.position = player.position + Vector3.BACK * 1300.0
+	enemy.basis = Basis.IDENTITY
+	enemy.set_physics_process(false)
+	player.set_physics_process(false)
+	await _step(55)
+	enemy.launcher._launch()
+	await _step(35)
+	enemy.launcher._launch()
+	await _step(2)
+	var missiles := get_tree().get_nodes_in_group("missiles")
+	var alarm: AudioStreamPlayer = world.hud._missile_alarm
+	_check("Overlapping threats share one looping alarm", missiles.size() == 2 and alarm.playing and alarm.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD)
+	missiles[0].target = null
+	await _step(2)
+	_check("Alarm continues while one missile tracks", alarm.playing)
+	missiles[1].target = null
+	await _step(2)
+	_check("Breaking both tracks silences alarm before expiry", not alarm.playing and not world.hud._inbound)
+	# Preserve cannon kill and scoring coverage independently of missile lethality.
+	var before := Global.score
+	enemy.position = player.position + Vector3.FORWARD * 350.0
+	await _step(2)
+	for i in 6:
 		player.gun._fire()
 	await _step(3)
-	_check("Gun kill is scored once and clears tracking", not is_instance_valid(enemy) and Global.score == before + 500 and not is_instance_valid(player.targeting.tracked))
+	_check("Gun kill still scores once", not is_instance_valid(enemy) and Global.score == before + 500)
 	player.set_physics_process(true)
-	player.take_damage(player.MAX_HEALTH)
-	await _step(215)
-	_check("Combat death respawns with fresh hull", not player.dead and player.health == player.MAX_HEALTH)
+	await _clear_fight()
 
 
 func _deployment() -> void:

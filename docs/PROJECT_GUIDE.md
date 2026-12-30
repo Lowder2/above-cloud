@@ -6,17 +6,23 @@ Above Cloud is a Godot 4.8 arcade flight prototype. Start at the main menu, ente
 
 Open **Deploy** from the main menu. In the hangar, pick your aircraft, change **Opponent** from **Off** to **Novice**, **Pilot** or **Ace**, and choose the opposing aircraft independently. Select **Deploy Free Flight**. The choices last for the session. Starting the flight scene directly defaults to solo practice.
 
-The opponent starts selected on radar. Look for the red triangle showing its heading, the aircraft name beside the target marker and the hull percentage under the range. **MISSILE INBOUND** means a missile is guiding on you. Make a hard break to try to shake it. Both jets need full seeker lock for guided shots against aircraft. An early player launch flies straight. The cannon fires along the nose, including while holding the target camera.
+The opponent starts selected on radar. Look for the red triangle showing its heading, the aircraft name beside the target marker and the remaining hull percentage under the range. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Make a hard break to try to shake it. The alarm stops when the last missile loses track or detonates.
+
+Both jets need full seeker lock for guided shots against aircraft. An early player launch flies straight. The cannon fires along the nose, including while holding the target camera. When your missile detonates, **MISSILE HIT** confirms actual damage with a loud blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
+
+Each missile leaves a [continuous smoke trail](../scripts/fx/missile_trail.gd) that follows its turns and disperses over 1.45 seconds. The animated exhaust shortens after the initial boost. Ignition plays at the launcher, while a separate 3D motor sound follows the missile and shifts pitch as it approaches or moves away.
 
 | Opponent | Pursuit and breakaway | Extra time holding full lock | Cannon bursts |
 | --- | --- | --- | --- |
 | Novice | Follows old sightings, retreats for 5.5 s and reacts late to the ground | 4.5 s | Rare, within 420 m |
 | Pilot | Leads turns, opens space for 2.8 s when outmaneuvered and anticipates terrain | 1.85 s | Regular, within 790 m |
-| Ace | Cuts across the flight path, breaks for 1.1 s and anticipates terrain | 0.4 s | Frequent, within 950 m |
+| Ace | Cuts across the flight path, breaks for 1.4 s and anticipates terrain | 0.85 s | Frequent, within 875 m |
 
 The [pilot](../scripts/ai/enemy_pilot.gd) supplies stick, throttle, brake and trigger inputs to the same jet scene as the player. Both jets use the selected aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker, ammunition, cooldowns and reload. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity. A missile warning can trigger a defensive break.
 
-Both aircraft have 12 hull points. A cannon hit costs one point and a missile hit costs three. Shooting down the opponent awards 500 points. A terrain crash awards none. The route and balloons stay active. Player respawns restore the hull and stores. Use **Restart Flight** for another duel with the same choices.
+The **DMG** gauge at lower right starts at 0% and reaches 100% at destruction. Each green segment represents one missile's worth of remaining hull. Damaged portions turn red. The player has 18 hull points and each opponent has six, regardless of difficulty. A cannon hit costs one point and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
+
+Shooting down the opponent awards 500 points. A terrain crash awards none. The route and balloons stay active. Player respawns restore the hull and stores. Use **Restart Flight** for another duel with the same choices.
 
 ## Run the project
 

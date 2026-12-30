@@ -19,10 +19,10 @@ const PROFILES := {
 		"gun_range": 790.0, "burst": 0.32, "gun_pause": 1.25,
 	},
 	Difficulty.ACE: {
-		"reaction": 0.10, "lead": 0.9, "authority": 1.0, "closure": 155.0,
-		"break_angle": 116.0, "break_time": 1.1, "commit": 8.0,
-		"missile_delay": 0.4, "salvo_gap": 3.5,
-		"gun_range": 950.0, "burst": 0.48, "gun_pause": 0.55,
+		"reaction": 0.16, "lead": 0.80, "authority": 1.0, "closure": 135.0,
+		"break_angle": 110.0, "break_time": 1.4, "commit": 8.0,
+		"missile_delay": 0.85, "salvo_gap": 4.8,
+		"gun_range": 875.0, "burst": 0.38, "gun_pause": 0.90,
 	},
 }
 
