@@ -99,7 +99,7 @@ func _draw_center(view: Vector2) -> void:
 
 func _get_nearest_gun_target(max_range: float) -> Node3D:
 	var targeting := jet.get_node("Targeting")
-	var tracked: Node3D = targeting.tracked
+	var tracked: Variant = targeting.tracked
 	if is_instance_valid(tracked) and tracked.get("alive") != false:
 		if tracked.global_position.distance_to(jet.global_position) <= max_range:
 			return tracked

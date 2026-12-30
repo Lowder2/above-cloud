@@ -100,19 +100,14 @@ func _physics_process(delta: float) -> void:
 
 func get_aim_ray() -> Dictionary:
 	var camera := jet.get_node_or_null("CameraRig")
-	var padlocked := false
-	var target: Node3D = null
 	if camera != null and camera.get("padlock_active") == true:
-		var pt: Node3D = camera.get("padlock_target")
-		if is_instance_valid(pt) and pt.get("alive") != false:
-			padlocked = true
-			target = pt
-
-	if padlocked and target != null:
-		var origin: Vector3 = jet.global_position
-		var to_target: Vector3 = target.global_position - origin
-		var dir: Vector3 = to_target.normalized() if to_target.length_squared() > 0.001 else -jet.global_basis.z
-		return {"origin": origin, "direction": dir, "padlocked": true, "target": target}
+		# The target can be freed before the camera clears its padlock state.
+		var target: Variant = camera.get("padlock_target")
+		if is_instance_valid(target) and target.get("alive") != false:
+			var origin: Vector3 = jet.global_position
+			var to_target: Vector3 = target.global_position - origin
+			var dir: Vector3 = to_target.normalized() if to_target.length_squared() > 0.001 else -jet.global_basis.z
+			return {"origin": origin, "direction": dir, "padlocked": true, "target": target}
 
 	var nose_dir: Vector3 = -jet.global_basis.z.normalized()
 	return {"origin": jet.global_position + nose_dir * 4.5, "direction": nose_dir, "padlocked": false, "target": null}
