@@ -55,6 +55,7 @@ func _draw_hud() -> void:
 	if view.x < 64.0 or view.y < 64.0:
 		return
 	_draw_center(view)
+	_draw_gun_reticle(view)
 	_draw_ladder(view)
 	_draw_heading(view)
 	_draw_speed(view)
@@ -95,9 +96,76 @@ func _draw_center(view: Vector2) -> void:
 		canvas.draw_line(c + Vector2(side * 24.0, 0.0), c + Vector2(side * 44.0, 0.0), color, 1.6)
 		canvas.draw_line(c + Vector2(side * 9.0, 24.0), c + Vector2(side * 17.0, 24.0), color, 1.6)
 
-	# Gun pipper.
-	canvas.draw_line(c + Vector2(0, 26), c + Vector2(0, 44), color, 1.1)
-	canvas.draw_arc(c + Vector2(0, 45), 7.0, 0.0, TAU, 18, color, 1.1)
+
+func _get_nearest_gun_target(max_range: float, forward: Vector3) -> Node3D:
+	var jet_pos := jet.global_position
+	var targeting := jet.get_node("Targeting")
+	var tracked: Variant = targeting.tracked
+	if is_instance_valid(tracked) and tracked.get("alive") != false:
+		var offset: Vector3 = tracked.global_position - jet_pos
+		if offset.dot(forward) > 0.0 and offset.length() <= max_range:
+			return tracked
+	var best: Node3D = null
+	var best_dist := max_range
+	for node in get_tree().get_nodes_in_group("targets"):
+		if not is_instance_valid(node) or node.get("alive") == false:
+			continue
+		var offset: Vector3 = node.global_position - jet_pos
+		if offset.dot(forward) <= 0.0:
+			continue
+		var d := offset.length()
+		if d < best_dist:
+			best_dist = d
+			best = node
+	return best
+
+
+func _draw_gun_reticle(view: Vector2) -> void:
+	var gun := jet.get_node("Gun")
+	var gun_range: float = float(gun.RETICLE_RANGE)
+	var aim: Dictionary = gun.get_aim_ray()
+	var origin: Vector3 = aim.origin
+	var dir: Vector3 = aim.direction
+
+	var gun_target := _get_nearest_gun_target(gun_range, dir)
+	var target_dist := gun_range
+	if gun_target != null:
+		target_dist = gun_target.global_position.distance_to(jet.global_position)
+
+	# Project the nose aim even when the camera is looking off-axis.
+	var aim_world := origin + dir * clampf(target_dist, 80.0, gun_range)
+	if camera.is_position_behind(aim_world):
+		return
+	var pipper := camera.unproject_position(aim_world)
+	if pipper.x < -30.0 or pipper.y < -30.0 or pipper.x > view.x + 30.0 or pipper.y > view.y + 30.0:
+		return
+
+	if gun_target == null:
+		var base_color := GREEN
+		var targeting := jet.get_node("Targeting")
+		if targeting.tracked != null and is_instance_valid(targeting.tracked):
+			base_color = RED if targeting.lock_strength >= 1.0 else AMBER
+		canvas.draw_line(pipper + Vector2(0, 26), pipper + Vector2(0, 44), base_color, 1.1)
+		canvas.draw_arc(pipper + Vector2(0, 45), 7.0, 0.0, TAU, 18, base_color, 1.1)
+		return
+
+	# Check whether the gun line is actually aligned on the target.
+	var to_target := (gun_target.global_position - origin).normalized()
+	var aligned := dir.dot(to_target) > cos(deg_to_rad(4.0))
+	var color := AMBER if aligned else GREEN
+	var r := 16.0 if aligned else 13.0
+	var range_frac := clampf(1.0 - (target_dist / gun_range), 0.05, 1.0)
+
+	# Concentric gun aiming ring + range arc + crosshair ticks + center dot.
+	canvas.draw_arc(pipper, r, 0.0, TAU, 28, Color(color.r, color.g, color.b, 0.35), 1.2)
+	canvas.draw_arc(pipper, r, -PI * 0.5, -PI * 0.5 + TAU * range_frac, 28, color, 2.0)
+	canvas.draw_circle(pipper, 2.2, color)
+	for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		canvas.draw_line(pipper + axis * (r - 4.0), pipper + axis * (r + 5.0), color, 1.4)
+
+	var label := "GUN"
+	canvas.draw_string_outline(font, pipper + Vector2(-36.0, -r - 7.0), label, HORIZONTAL_ALIGNMENT_CENTER, 72.0, 10, 3, Color(0.02, 0.08, 0.06, 0.72))
+	canvas.draw_string(font, pipper + Vector2(-36.0, -r - 7.0), label, HORIZONTAL_ALIGNMENT_CENTER, 72.0, 10, color)
 
 
 func _draw_ladder(view: Vector2) -> void:
