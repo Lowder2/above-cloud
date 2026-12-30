@@ -13,6 +13,7 @@ var mouse_flight: bool = false
 var volume: float = 0.85
 var invert_pitch: bool = false
 var fullscreen: bool = false
+var selected_aircraft: String = "fa18"
 
 
 func _ready() -> void:
@@ -118,6 +119,7 @@ func _load_settings() -> void:
 	volume = clampf(float(cfg.get_value("audio", "volume", volume)), 0.0, 1.0)
 	invert_pitch = bool(cfg.get_value("controls", "invert_pitch", invert_pitch))
 	fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
+	selected_aircraft = str(cfg.get_value("hangar", "selected_aircraft", selected_aircraft))
 
 
 func _save_settings() -> void:
@@ -127,4 +129,5 @@ func _save_settings() -> void:
 	cfg.set_value("controls", "mouse_flight", mouse_flight)
 	cfg.set_value("controls", "invert_pitch", invert_pitch)
 	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("hangar", "selected_aircraft", selected_aircraft)
 	cfg.save(CONFIG_PATH)

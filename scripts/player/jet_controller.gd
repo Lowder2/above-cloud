@@ -7,6 +7,9 @@ signal respawned
 signal state_changed
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
+const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
+const PROCEDURAL_JET_MODEL := preload("res://scripts/player/jet_model.gd")
+const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const SPEED_MIN := 48.0
 const SPEED_IDLE := 166.67  # 600 km/h Ace Combat idle cruise speed.
 const STALL_SPEED := 88.0
@@ -25,7 +28,8 @@ const TIP_VAPOR_G_START := 7.0
 const TIP_VAPOR_G_FULL := 12.0
 const MAX_CLOUD_SPEED_LOSS := 0.03
 
-@onready var model: MeshInstance3D = $JetModel
+var model: Node3D
+var aircraft_spec: Dictionary = {}
 @onready var camera_rig: Camera3D = $CameraRig
 @onready var gun: Node3D = $Gun
 @onready var launcher: Node3D = $Launcher
@@ -69,9 +73,79 @@ func _ready() -> void:
 	floor_snap_length = 0.0
 	up_direction = Vector3.UP
 	mouse_flight = Settings.mouse_flight
+	model = get_node_or_null("JetModel")
+	apply_aircraft(Settings.selected_aircraft)
 	_build_audio()
 	Global.registry = self
 	set_process_unhandled_input(true)
+
+
+func apply_aircraft(aircraft_id: String) -> void:
+	var spec := AIRCRAFT_CATALOG.get_by_id(aircraft_id)
+	aircraft_spec = spec
+	var is_procedural: bool = bool(spec.get("is_procedural", true))
+
+	var old_model := get_node_or_null("JetModel")
+	var child_idx := 1
+	if old_model != null:
+		child_idx = old_model.get_index()
+
+	var need_replace := true
+	if old_model != null:
+		if is_procedural and old_model.get_script() == PROCEDURAL_JET_MODEL:
+			need_replace = false
+		elif not is_procedural and old_model.get_script() == GLB_JET_MODEL:
+			var cur_spec: Variant = old_model.get("aircraft_spec")
+			if cur_spec is Dictionary and cur_spec.get("id", "") == spec.id:
+				need_replace = false
+
+	if need_replace:
+		if old_model != null:
+			remove_child(old_model)
+			old_model.queue_free()
+		var new_model: Node3D
+		if is_procedural:
+			new_model = PROCEDURAL_JET_MODEL.new()
+		else:
+			var glb_wrapper := GLB_JET_MODEL.new()
+			glb_wrapper.configure(spec)
+			new_model = glb_wrapper
+		new_model.name = "JetModel"
+		add_child(new_model)
+		move_child(new_model, clampi(child_idx, 0, get_child_count() - 1))
+		model = new_model
+	else:
+		model = old_model
+
+	# Sync collision hull bounds for the active airframe.
+	var col_node := get_node_or_null("Collision") as CollisionShape3D
+	if col_node != null and col_node.shape is BoxShape3D:
+		var box := col_node.shape.duplicate() as BoxShape3D
+		box.size = spec.get("collision_size", box.size)
+		col_node.shape = box
+		col_node.position = spec.get("collision_offset", Vector3.ZERO)
+
+	# Sync camera offsets so cockpit/chase views frame each airframe cleanly.
+	if camera_rig != null and camera_rig.has_method("apply_aircraft_offsets"):
+		camera_rig.apply_aircraft_offsets(
+			spec.get("cockpit_offset", Vector3(0.0, 0.95, -5.1)),
+			float(spec.get("chase_height", 3.6)),
+			float(spec.get("chase_distance", 16.5))
+		)
+
+	# Sync gun muzzles.
+	if gun != null:
+		var muzzles: Array = spec.get("muzzle_offsets", [])
+		var markers := gun.get_children().filter(func(c): return c is Marker3D)
+		for i in mini(markers.size(), muzzles.size()):
+			markers[i].position = muzzles[i]
+
+	# Sync missile hardpoints.
+	if launcher != null:
+		var hardpoints: Array = spec.get("hardpoint_offsets", [])
+		var points := launcher.get_children().filter(func(c): return c is Marker3D)
+		for i in mini(points.size(), hardpoints.size()):
+			points[i].position = hardpoints[i]
 
 
 func _build_audio() -> void:

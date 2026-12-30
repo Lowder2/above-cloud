@@ -1,0 +1,2 @@
+# Prevents Godot from trying to auto-import raw .blend source files.
+# Remove this file if you configure Blender in Godot Editor Settings and want direct .blend import.

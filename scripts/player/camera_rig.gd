@@ -5,6 +5,7 @@ extends Camera3D
 @export var jet: Node3D
 @export var chase_distance := 16.5
 @export var chase_height := 3.6
+@export var cockpit_offset := Vector3(0.0, 0.95, -5.1)
 
 var mode := 0
 var _shake := 0.0
@@ -37,6 +38,18 @@ func token_resolve() -> void:
 func toggle_mode() -> void:
 	mode = 1 - mode
 	shake(0.4)
+
+
+func apply_aircraft_offsets(new_cockpit_offset: Vector3, new_chase_height: float, new_chase_distance: float) -> void:
+	cockpit_offset = new_cockpit_offset
+	chase_height = new_chase_height
+	chase_distance = new_chase_distance
+	if mode == 0:
+		_cam_offset = Vector3(0.0, chase_height, chase_distance)
+		if jet != null and is_instance_valid(jet):
+			_cam_basis = jet.global_basis.orthonormalized()
+			_cam_pos = jet.global_position + _cam_basis * _cam_offset
+			global_transform = Transform3D(_cam_basis, _cam_pos)
 
 
 func shake(amount: float) -> void:
@@ -115,7 +128,7 @@ func _physics_process(delta: float) -> void:
 		target_fov = 64.0 + speed_ratio * 10.0 + ab * 6.0
 	else:
 		# Just ahead of the canopy glass, above the nose: lock directly to the jet.
-		_cam_offset = _cam_offset.lerp(Vector3(0.0, 0.95, -5.1), 1.0 - exp(-12.0 * delta))
+		_cam_offset = _cam_offset.lerp(cockpit_offset, 1.0 - exp(-12.0 * delta))
 		_cam_basis = target_basis
 		_cam_pos = jet.global_position + target_basis * _cam_offset
 		target_fov = 74.0 + speed_ratio * 6.0

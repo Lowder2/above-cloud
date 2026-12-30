@@ -4,18 +4,36 @@ extends Control
 
 const FLIGHT_SCENE := "res://scenes/flight/free_flight.tscn"
 const JET_MODEL := preload("res://scripts/player/jet_model.gd")
+const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
+const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const CLOUDS := preload("res://scripts/world/cloud_field.gd")
 
-var _jet: MeshInstance3D
+var _world: Node3D
+var _jet: Node3D
+var _jet_scale := 2.2
 var _camera: Camera3D
 var _sky_material: ShaderMaterial
 var _env: Environment
 var _sun: DirectionalLight3D
 var _time := 0.0
+var _hangar_cam_blend := 0.0
 var _controls_panel: PanelContainer
+var _hangar_panel: PanelContainer
+var _hangar_list: VBoxContainer
+var _hangar_buttons: Dictionary = {}
+var _hangar_role_label: Label
+var _hangar_propulsion_label: Label
+var _hangar_source_label: Label
+var _hangar_desc_label: Label
+var _hangar_warning_label: Label
+var _hangar_deploy_button: Button
+var _aircraft_button: Button
+var _badge_label: Label
 var _deploy_button: Button
 var _quality_label: Button
 var _music: AudioStreamPlayer
+var _aircraft_list: Array[Dictionary] = []
+var _selected_id: String = ""
 
 
 func _ready() -> void:
@@ -23,6 +41,8 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false
 	add_to_group("quality")
+	_aircraft_list = AIRCRAFT_CATALOG.get_all()
+	_selected_id = AIRCRAFT_CATALOG.get_by_id(Settings.selected_aircraft).id
 	_build_backdrop()
 	_build_ui()
 	_music = AudioStreamPlayer.new()
@@ -41,9 +61,10 @@ func _exit_tree() -> void:
 
 
 func _build_backdrop() -> void:
-	var world := Node3D.new()
-	add_child(world)
-	move_child(world, 0)
+	_world = Node3D.new()
+	add_child(_world)
+	move_child(_world, 0)
+	var world := _world
 
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
@@ -103,11 +124,7 @@ func _build_backdrop() -> void:
 	world.add_child(clouds)
 	clouds.set_sun(_sun.global_basis.z, Color(0.62, 0.72, 0.84))
 
-	_jet = JET_MODEL.new()
-	world.add_child(_jet)
-	_jet.scale = Vector3.ONE * 2.2
-	_jet.position = Vector3(180, 950, 0)
-	_jet.rotation_degrees = Vector3(0, 90, 0)
+	_spawn_preview_jet(_selected_id)
 
 	var probe := ReflectionProbe.new()
 	probe.size = Vector3(1700, 900, 1700)
@@ -192,11 +209,12 @@ func _build_ui() -> void:
 	menu.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	menu.offset_left = 64.0
 	menu.offset_bottom = -54.0
-	menu.offset_top = -276.0
+	menu.offset_top = -326.0
 	menu.add_theme_constant_override("separation", 9)
 	add_child(menu)
 
-	_deploy_button = _menu_button(menu, "DEPLOY", _start_flight, true)
+	_deploy_button = _menu_button(menu, "DEPLOY", _open_hangar, true)
+	_aircraft_button = _menu_button(menu, "AIRCRAFT: ...", _open_hangar)
 	_menu_button(menu, "CONTROLS", _toggle_controls)
 	_quality_label = _menu_button(menu, "QUALITY: HIGH", _cycle_quality)
 	_menu_button(menu, "QUIT", func(): get_tree().quit())
@@ -214,18 +232,20 @@ func _build_ui() -> void:
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(footer)
 
-	var badge := Label.new()
-	badge.text = "FREE FLIGHT SCENE\nMISSILES  //  CANNON  //  GATES"
-	badge.add_theme_font_size_override("font_size", 12)
-	badge.add_theme_color_override("font_color", Color(0.8, 0.9, 0.86))
-	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	badge.offset_left = -300.0
-	badge.offset_top = 44.0
-	badge.offset_right = -44.0
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(badge)
+	_badge_label = Label.new()
+	_badge_label.text = "FREE FLIGHT SCENE\nMISSILES  //  CANNON  //  GATES"
+	_badge_label.add_theme_font_size_override("font_size", 12)
+	_badge_label.add_theme_color_override("font_color", Color(0.8, 0.9, 0.86))
+	_badge_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_badge_label.offset_left = -360.0
+	_badge_label.offset_top = 44.0
+	_badge_label.offset_right = -44.0
+	_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	add_child(_badge_label)
 
 	_build_controls_panel()
+	_build_hangar_panel()
+	_refresh_aircraft_ui()
 
 
 func _build_controls_panel() -> void:
@@ -320,11 +340,257 @@ func _refresh_quality() -> void:
 	_quality_label.text = "QUALITY: %s" % Settings.QUALITY_NAMES[Settings.quality]
 
 
+func _build_hangar_panel() -> void:
+	_hangar_panel = PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.02, 0.045, 0.05, 0.94)
+	style.border_color = Color(0.95, 0.42, 0.14, 0.8)
+	style.set_border_width_all(1)
+	style.border_width_left = 3
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 26.0
+	style.content_margin_right = 26.0
+	style.content_margin_top = 22.0
+	style.content_margin_bottom = 22.0
+	_hangar_panel.add_theme_stylebox_override("panel", style)
+	_hangar_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_hangar_panel.offset_left = -496.0
+	_hangar_panel.offset_top = -238.0
+	_hangar_panel.offset_right = -64.0
+	_hangar_panel.offset_bottom = 238.0
+	_hangar_panel.visible = false
+	add_child(_hangar_panel)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	_hangar_panel.add_child(column)
+
+	var header := Label.new()
+	header.text = "SELECT AIRCRAFT"
+	header.add_theme_font_size_override("font_size", 24)
+	header.add_theme_color_override("font_color", Color(0.98, 0.5, 0.2))
+	column.add_child(header)
+
+	var sub := Label.new()
+	sub.text = "FREE FLIGHT DEPLOYMENT  //  CHOOSE YOUR AIRFRAME"
+	sub.add_theme_font_size_override("font_size", 11)
+	sub.add_theme_color_override("font_color", Color(0.58, 0.72, 0.68))
+	column.add_child(sub)
+
+	var sep1 := ColorRect.new()
+	sep1.color = Color(0.95, 0.42, 0.14, 0.35)
+	sep1.custom_minimum_size = Vector2(0, 1)
+	column.add_child(sep1)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 146)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(scroll)
+
+	_hangar_list = VBoxContainer.new()
+	_hangar_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hangar_list.add_theme_constant_override("separation", 8)
+	scroll.add_child(_hangar_list)
+
+	_hangar_buttons.clear()
+	for entry: Dictionary in _aircraft_list:
+		var id: String = entry.id
+		var card := Button.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.custom_minimum_size = Vector2(0, 62)
+		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		card.text = "%s\n%s" % [entry.name, entry.source_label]
+		card.add_theme_font_size_override("font_size", 14)
+		card.pressed.connect(func():
+			AudioBank.play_ui("click")
+			_select_aircraft(id))
+		_hangar_list.add_child(card)
+		_hangar_buttons[id] = card
+
+	var info_box := PanelContainer.new()
+	var info_style := StyleBoxFlat.new()
+	info_style.bg_color = Color(0.01, 0.025, 0.03, 0.8)
+	info_style.border_color = Color(0.25, 0.4, 0.38, 0.5)
+	info_style.set_border_width_all(1)
+	info_style.set_corner_radius_all(3)
+	info_style.content_margin_left = 14.0
+	info_style.content_margin_right = 14.0
+	info_style.content_margin_top = 10.0
+	info_style.content_margin_bottom = 10.0
+	info_box.add_theme_stylebox_override("panel", info_style)
+	column.add_child(info_box)
+
+	var info_col := VBoxContainer.new()
+	info_col.add_theme_constant_override("separation", 4)
+	info_box.add_child(info_col)
+
+	_hangar_role_label = Label.new()
+	_hangar_role_label.add_theme_font_size_override("font_size", 12)
+	_hangar_role_label.add_theme_color_override("font_color", Color(0.95, 0.98, 0.96))
+	info_col.add_child(_hangar_role_label)
+
+	_hangar_propulsion_label = Label.new()
+	_hangar_propulsion_label.add_theme_font_size_override("font_size", 11)
+	_hangar_propulsion_label.add_theme_color_override("font_color", Color(0.98, 0.56, 0.25))
+	info_col.add_child(_hangar_propulsion_label)
+
+	_hangar_source_label = Label.new()
+	_hangar_source_label.add_theme_font_size_override("font_size", 10)
+	_hangar_source_label.add_theme_color_override("font_color", Color(0.54, 0.69, 0.65))
+	info_col.add_child(_hangar_source_label)
+
+	_hangar_desc_label = Label.new()
+	_hangar_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hangar_desc_label.add_theme_font_size_override("font_size", 11)
+	_hangar_desc_label.add_theme_color_override("font_color", Color(0.75, 0.87, 0.83))
+	info_col.add_child(_hangar_desc_label)
+
+	_hangar_warning_label = Label.new()
+	_hangar_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hangar_warning_label.add_theme_font_size_override("font_size", 11)
+	_hangar_warning_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.25))
+	_hangar_warning_label.visible = false
+	info_col.add_child(_hangar_warning_label)
+
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	column.add_child(actions)
+
+	_hangar_deploy_button = _menu_button(actions, "DEPLOY FREE FLIGHT", _start_flight, true)
+	_hangar_deploy_button.custom_minimum_size = Vector2(240, 44)
+	_hangar_deploy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var back_btn := _menu_button(actions, "BACK", _close_hangar, false)
+	back_btn.custom_minimum_size = Vector2(105, 44)
+	back_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var back_normal := StyleBoxFlat.new()
+	back_normal.bg_color = Color(0.06, 0.1, 0.105, 0.9)
+	back_normal.border_color = Color(0.35, 0.5, 0.48, 0.7)
+	back_normal.set_border_width_all(1)
+	back_normal.set_corner_radius_all(3)
+	back_btn.add_theme_stylebox_override("normal", back_normal)
+	var back_hover := back_normal.duplicate() as StyleBoxFlat
+	back_hover.bg_color = Color(0.14, 0.22, 0.22, 0.96)
+	back_hover.border_color = Color(0.95, 0.5, 0.2, 0.9)
+	back_btn.add_theme_stylebox_override("hover", back_hover)
+	back_btn.add_theme_stylebox_override("focus", back_hover)
+
+
+func _spawn_preview_jet(aircraft_id: String) -> void:
+	if _world == null:
+		return
+	var spec := AIRCRAFT_CATALOG.get_by_id(aircraft_id)
+	var prev_pos := Vector3(180, 950, 0)
+	var prev_rot := Vector3(0, 90, 0)
+	if _jet != null and is_instance_valid(_jet):
+		prev_pos = _jet.position
+		prev_rot = _jet.rotation
+		_world.remove_child(_jet)
+		_jet.queue_free()
+		_jet = null
+
+	var is_procedural: bool = bool(spec.get("is_procedural", true))
+	if is_procedural:
+		_jet = JET_MODEL.new()
+	else:
+		var wrapper := GLB_JET_MODEL.new()
+		wrapper.configure(spec)
+		_jet = wrapper
+	_jet_scale = float(spec.get("menu_scale", 2.2))
+	_world.add_child(_jet)
+	_jet.scale = Vector3.ONE * _jet_scale
+	_jet.position = prev_pos
+	_jet.rotation = prev_rot
+	_jet.set_afterburner(1.0)
+
+
+func _select_aircraft(aircraft_id: String) -> void:
+	var spec := AIRCRAFT_CATALOG.get_by_id(aircraft_id)
+	if _selected_id != spec.id:
+		_selected_id = spec.id
+		Settings.selected_aircraft = _selected_id
+		Settings._save_settings()
+		_spawn_preview_jet(_selected_id)
+	_refresh_aircraft_ui()
+
+
+func _refresh_aircraft_ui() -> void:
+	var spec := AIRCRAFT_CATALOG.get_by_id(_selected_id)
+	if _aircraft_button:
+		_aircraft_button.text = "AIRCRAFT: %s" % spec.get("short_name", "F/A-18")
+	if _badge_label:
+		_badge_label.text = "FREE FLIGHT SCENE\nAIRCRAFT: %s\nMISSILES  //  CANNON  //  GATES" % spec.get("name", "F/A-18 HORNET")
+
+	for id: String in _hangar_buttons:
+		var card: Button = _hangar_buttons[id]
+		var selected := (id == _selected_id)
+		var entry := AIRCRAFT_CATALOG.get_by_id(id)
+		var prefix := "▶  " if selected else "    "
+		card.text = "%s%s\n    %s" % [prefix, entry.name, entry.source_label]
+		card.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0) if selected else Color(0.75, 0.86, 0.82))
+		card.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+		card.add_theme_color_override("font_focus_color", Color(1.0, 1.0, 1.0))
+
+		var normal := StyleBoxFlat.new()
+		normal.bg_color = Color(0.22, 0.11, 0.06, 0.92) if selected else Color(0.03, 0.06, 0.065, 0.85)
+		normal.border_color = Color(1.0, 0.48, 0.16, 1.0) if selected else Color(0.24, 0.36, 0.35, 0.55)
+		normal.set_border_width_all(1)
+		normal.border_width_left = 5 if selected else 2
+		normal.set_corner_radius_all(3)
+		normal.content_margin_left = 12.0
+		normal.content_margin_right = 12.0
+		normal.content_margin_top = 8.0
+		normal.content_margin_bottom = 8.0
+		card.add_theme_stylebox_override("normal", normal)
+
+		var hover := normal.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(0.32, 0.16, 0.08, 0.96) if selected else Color(0.10, 0.17, 0.17, 0.92)
+		hover.border_color = Color(1.0, 0.65, 0.3, 0.95)
+		card.add_theme_stylebox_override("hover", hover)
+
+		var focus := hover.duplicate() as StyleBoxFlat
+		focus.border_color = Color(1.0, 0.82, 0.45, 1.0)
+		card.add_theme_stylebox_override("focus", focus)
+
+	if _hangar_role_label:
+		_hangar_role_label.text = "%s  //  %s" % [spec.get("name", ""), spec.get("role", "")]
+	if _hangar_propulsion_label:
+		_hangar_propulsion_label.text = str(spec.get("propulsion", ""))
+	if _hangar_source_label:
+		_hangar_source_label.text = "SOURCE: %s" % str(spec.get("source_label", ""))
+	if _hangar_desc_label:
+		_hangar_desc_label.text = str(spec.get("description", ""))
+	if _hangar_warning_label:
+		var failed_glb: bool = (not bool(spec.get("is_procedural", true))) and (_jet != null and _jet.has_method("is_loaded") and not bool(_jet.is_loaded()))
+		_hangar_warning_label.visible = failed_glb
+		if failed_glb:
+			_hangar_warning_label.text = "Model not imported yet. Open the project once in Godot Editor to import %s." % spec.get("model_path", "")
+
+
+func _open_hangar() -> void:
+	_controls_panel.visible = false
+	_hangar_panel.visible = true
+	_refresh_aircraft_ui()
+	if _hangar_deploy_button:
+		_hangar_deploy_button.call_deferred("grab_focus")
+
+
+func _close_hangar() -> void:
+	_hangar_panel.visible = false
+	if _deploy_button:
+		_deploy_button.call_deferred("grab_focus")
+
+
 func _toggle_controls() -> void:
-	_controls_panel.visible = not _controls_panel.visible
+	var show := not _controls_panel.visible
+	_hangar_panel.visible = false
+	_controls_panel.visible = show
 
 
 func _start_flight() -> void:
+	Settings.selected_aircraft = _selected_id
+	Settings._save_settings()
 	get_tree().change_scene_to_file(FLIGHT_SCENE)
 
 
@@ -335,8 +601,11 @@ func _intro_animation() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause") and _controls_panel.visible:
-		_controls_panel.visible = false
+	if event.is_action_pressed("pause"):
+		if _hangar_panel.visible:
+			_close_hangar()
+		elif _controls_panel.visible:
+			_controls_panel.visible = false
 
 
 func _process(delta: float) -> void:
@@ -352,10 +621,24 @@ func _process(delta: float) -> void:
 	_jet.look_at(jet_pos + tangent, Vector3.UP)
 	_jet.rotate_object_local(Vector3.BACK, deg_to_rad(-38.0))
 	_jet.set_afterburner(1.0)
+	if _jet.has_method("set_control_surfaces"):
+		_jet.set_control_surfaces(0.24, -0.16, 0.0, 0.0, 0.0, delta)
+
+	var target_blend := 1.0 if _hangar_panel != null and _hangar_panel.visible else 0.0
+	_hangar_cam_blend = move_toward(_hangar_cam_blend, target_blend, delta * 2.4)
+	var b := smoothstep(0.0, 1.0, _hangar_cam_blend)
 
 	var cam_angle := angle - 1.1
-	_camera.position = Vector3(cos(cam_angle) * 170.0, 1000.0 + sin(_time * 0.21) * 18.0, sin(cam_angle) * 170.0)
-	_camera.look_at(jet_pos, Vector3.UP)
+	var orbit_cam := Vector3(cos(cam_angle) * 170.0, 1000.0 + sin(_time * 0.21) * 18.0, sin(cam_angle) * 170.0)
+	# Hero showcase angle when picking an aircraft: elevated top-3/4 framing offset so the jet sits clear of the right panel.
+	var side_dir := tangent.cross(Vector3.UP).normalized()
+	var showcase_cam := jet_pos + tangent * 34.0 + side_dir * 42.0 + Vector3.UP * 36.0
+	var cam_right := (jet_pos - showcase_cam).cross(Vector3.UP).normalized()
+	var look_target := jet_pos.lerp(jet_pos + cam_right * 14.0, b)
+
+	_camera.position = orbit_cam.lerp(showcase_cam, b)
+	_camera.fov = lerpf(58.0, 48.0, b)
+	_camera.look_at(look_target, Vector3.UP)
 
 
 func on_quality_changed(level: int) -> void:

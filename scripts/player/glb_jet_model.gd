@@ -1,0 +1,446 @@
+extends Node3D
+## Wrapper for imported .glb/.gltf aircraft models (e.g. assets/models/F35A.glb).
+## Exposes the same interface as scripts/player/jet_model.gd:
+##   set_afterburner(level)
+##   set_control_surfaces(pitch_in, roll_in, yaw_in, brake_in, slow_ratio, delta)
+##   update_trails(body_level, tip_level, exhaust_level, delta)
+##   clear_trails()
+
+const AFTERBURNER_SHADER := preload("res://shaders/afterburner.gdshader")
+const VAPOR_TRAIL_SHADER := preload("res://shaders/vapor_trail.gdshader")
+const TRAIL_HISTORY := 0.28
+
+var aircraft_spec: Dictionary = {}
+
+var _model_root: Node3D
+var _loaded_ok := false
+
+# Rest bases and references for animated control surfaces discovered in the GLB.
+var _flaperon_l: Node3D
+var _flaperon_r: Node3D
+var _flaperon_l_rest := Basis.IDENTITY
+var _flaperon_r_rest := Basis.IDENTITY
+
+var _stab_l: Node3D
+var _stab_r: Node3D
+var _stab_l_rest := Basis.IDENTITY
+var _stab_r_rest := Basis.IDENTITY
+
+var _rudder_l: Node3D
+var _rudder_r: Node3D
+var _rudder_l_rest := Basis.IDENTITY
+var _rudder_r_rest := Basis.IDENTITY
+
+var _surf_pitch := 0.0
+var _surf_roll := 0.0
+var _surf_yaw := 0.0
+var _surf_brake := 0.0
+var _surf_flap := 0.0
+
+# Afterburner FX
+var _flame_meshes: Array[MeshInstance3D] = []
+var _flame_base_lengths: Array[float] = []
+var _flame_is_inner: Array[bool] = []
+var _flame_anchor_z: Array[float] = []
+var _burner_materials: Array[ShaderMaterial] = []
+var _burner_lights: Array[OmniLight3D] = []
+var _core_materials: Array[StandardMaterial3D] = []
+var _core_base_energies: Array[float] = []
+
+# Vapor & exhaust trails
+class TrailSample:
+	var pose: Transform3D
+	var strength: Vector3
+	var age := 0.0
+
+var _trail_samples: Array[TrailSample] = []
+var _trail_mesh := ImmediateMesh.new()
+var _trail_styles: Array[Dictionary] = []
+
+
+func configure(spec: Dictionary) -> void:
+	aircraft_spec = spec
+
+
+func _ready() -> void:
+	_load_model()
+	var exhaust_positions := _resolve_exhaust_positions()
+	_build_afterburners(exhaust_positions)
+	_build_trails(exhaust_positions)
+	set_afterburner(0.0)
+
+
+func is_loaded() -> bool:
+	return _loaded_ok
+
+
+func _load_model() -> void:
+	var model_path: String = aircraft_spec.get("model_path", "")
+	if model_path.is_empty():
+		push_warning("glb_jet_model: missing model_path in aircraft_spec")
+		return
+	var packed := ResourceLoader.load(model_path) as PackedScene
+	if packed == null:
+		push_warning("glb_jet_model: failed to load '%s'. Open the project in Godot to import the .glb file." % model_path)
+		return
+	_model_root = packed.instantiate() as Node3D
+	if _model_root == null:
+		push_warning("glb_jet_model: root of '%s' is not a Node3D." % model_path)
+		return
+	_model_root.name = "ModelRoot"
+	add_child(_model_root)
+	_loaded_ok = true
+	_inspect_nodes(_model_root)
+
+
+func _inspect_nodes(root: Node) -> void:
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		for child in node.get_children():
+			stack.append(child)
+
+		if node is Node3D:
+			var lname := node.name.to_lower()
+			if _flaperon_l == null and (lname == "flaperon_l" or lname == "aileron_l"):
+				_flaperon_l = node
+				_flaperon_l_rest = node.basis
+			elif _flaperon_r == null and (lname == "flaperon_r" or lname == "aileron_r"):
+				_flaperon_r = node
+				_flaperon_r_rest = node.basis
+			elif _stab_l == null and (lname == "stabilator_l" or lname == "elevator_l"):
+				_stab_l = node
+				_stab_l_rest = node.basis
+			elif _stab_r == null and (lname == "stabilator_r" or lname == "elevator_r"):
+				_stab_r = node
+				_stab_r_rest = node.basis
+			elif _rudder_l == null and lname == "rudder_l":
+				_rudder_l = node
+				_rudder_l_rest = node.basis
+			elif _rudder_r == null and lname == "rudder_r":
+				_rudder_r = node
+				_rudder_r_rest = node.basis
+
+		if node is MeshInstance3D:
+			var mi := node as MeshInstance3D
+			_polish_mesh_instance(mi)
+
+
+func _polish_mesh_instance(mi: MeshInstance3D) -> void:
+	var lname := mi.name.to_lower()
+	var is_canopy := lname.contains("canopy") or lname.contains("glass")
+	if is_canopy:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	else:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+	if mi.mesh == null:
+		return
+	for surf_idx in mi.mesh.get_surface_count():
+		var mat := mi.get_active_material(surf_idx)
+		if mat is StandardMaterial3D:
+			var mname := mat.resource_name.to_lower()
+			if mname.contains("core") or (lname.contains("nozzle") and mat.emission_enabled):
+				var unique := mat.duplicate() as StandardMaterial3D
+				mi.set_surface_override_material(surf_idx, unique)
+				_core_materials.append(unique)
+				_core_base_energies.append(maxf(unique.emission_energy_multiplier, 0.8))
+			elif mname.contains("smoke") or mname.contains("glass") or is_canopy:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _compute_model_aabb() -> AABB:
+	var has_box := false
+	var combined := AABB()
+	if _model_root == null:
+		return AABB(Vector3(-5.35, -0.9, -8.15), Vector3(10.7, 3.6, 15.7))
+	var stack: Array[Node] = [_model_root]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		for child in node.get_children():
+			stack.append(child)
+		if node is MeshInstance3D and node.mesh != null:
+			var local_xform := _local_transform_to_self(node)
+			var aabb: AABB = local_xform * node.mesh.get_aabb()
+			if not has_box:
+				combined = aabb
+				has_box = true
+			else:
+				combined = combined.merge(aabb)
+	if not has_box:
+		return AABB(Vector3(-5.35, -0.9, -8.15), Vector3(10.7, 3.6, 15.7))
+	return combined
+
+
+func _resolve_exhaust_positions() -> Array[Vector3]:
+	var positions: Array[Vector3] = []
+	# Prefer explicit marker node(s) inside the imported GLB (e.g. Exhaust_FX).
+	if _model_root != null:
+		var stack: Array[Node] = [_model_root]
+		while not stack.is_empty():
+			var node: Node = stack.pop_back()
+			for child in node.get_children():
+				stack.append(child)
+			if node is Node3D and node.name.to_lower().begins_with("exhaust_fx"):
+				positions.append(_local_transform_to_self(node).origin)
+	if not positions.is_empty():
+		return positions
+
+	# Fall back to catalog spec if provided.
+	var spec_exhausts: Array = aircraft_spec.get("exhaust_offsets", [])
+	for p in spec_exhausts:
+		if p is Vector3:
+			positions.append(p)
+	if not positions.is_empty():
+		return positions
+
+	# Last resort: rear center of AABB.
+	var box := _compute_model_aabb()
+	positions.append(Vector3(0.0, box.get_center().y * 0.2, box.end.z))
+	return positions
+
+
+func _local_transform_to_self(node: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = node
+	while cur != null and cur != self:
+		if cur is Node3D:
+			xf = cur.transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
+func _build_afterburners(exhaust_positions: Array[Vector3]) -> void:
+	var base_radius: float = float(aircraft_spec.get("exhaust_radius", 0.46))
+	var base_length: float = float(aircraft_spec.get("exhaust_length", 5.4))
+
+	for i in exhaust_positions.size():
+		var origin := exhaust_positions[i]
+
+		# Outer volumetric shock-diamond plume sheath.
+		var outer_mat := ShaderMaterial.new()
+		outer_mat.shader = AFTERBURNER_SHADER
+		outer_mat.set_shader_parameter("phase_offset", float(i) * 2.1)
+		outer_mat.set_shader_parameter("intensity", 2.55)
+		_burner_materials.append(outer_mat)
+
+		var outer := MeshInstance3D.new()
+		var outer_cone := CylinderMesh.new()
+		outer_cone.top_radius = 0.03
+		outer_cone.bottom_radius = base_radius
+		outer_cone.height = base_length
+		outer_cone.radial_segments = 20
+		outer_cone.rings = 10
+		outer_cone.cap_top = false
+		outer_cone.cap_bottom = false
+		outer.mesh = outer_cone
+		outer.rotation_degrees.x = -90.0
+		outer.position = Vector3(origin.x, origin.y, origin.z + base_length * 0.5)
+		outer.material_override = outer_mat
+		outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(outer)
+		_flame_meshes.append(outer)
+		_flame_base_lengths.append(base_length)
+		_flame_is_inner.append(false)
+		_flame_anchor_z.append(origin.z)
+
+		# Hot blue-white inner core.
+		var inner_len := base_length * 0.60
+		var inner_mat := ShaderMaterial.new()
+		inner_mat.shader = AFTERBURNER_SHADER
+		inner_mat.set_shader_parameter("phase_offset", float(i) * 2.1 + 1.1)
+		inner_mat.set_shader_parameter("outer_color", Color(0.55, 0.78, 1.0))
+		inner_mat.set_shader_parameter("inner_color", Color(0.95, 0.96, 1.0))
+		inner_mat.set_shader_parameter("core_color", Color(1.0, 0.98, 0.90))
+		inner_mat.set_shader_parameter("intensity", 3.25)
+		_burner_materials.append(inner_mat)
+
+		var inner := MeshInstance3D.new()
+		var inner_cone := CylinderMesh.new()
+		inner_cone.top_radius = 0.015
+		inner_cone.bottom_radius = base_radius * 0.62
+		inner_cone.height = inner_len
+		inner_cone.radial_segments = 16
+		inner_cone.rings = 8
+		inner_cone.cap_top = false
+		inner_cone.cap_bottom = false
+		inner.mesh = inner_cone
+		inner.rotation_degrees.x = -90.0
+		inner.position = Vector3(origin.x, origin.y, origin.z + inner_len * 0.5)
+		inner.material_override = inner_mat
+		inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(inner)
+		_flame_meshes.append(inner)
+		_flame_base_lengths.append(inner_len)
+		_flame_is_inner.append(true)
+		_flame_anchor_z.append(origin.z)
+
+		# Dynamic engine exhaust light.
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.54, 0.22)
+		light.omni_range = 10.5
+		light.light_energy = 0.0
+		light.position = Vector3(origin.x, origin.y, origin.z + 1.1)
+		light.shadow_enabled = false
+		add_child(light)
+		_burner_lights.append(light)
+
+
+func set_afterburner(level: float) -> void:
+	var lv := clampf(level, 0.0, 1.0)
+	var active := lv > 0.015
+	for i in _flame_meshes.size():
+		var flame := _flame_meshes[i]
+		flame.visible = active
+		var base_len := _flame_base_lengths[i]
+		var len_scale := lerpf(0.28, 1.0, lv)
+		var width_scale := lerpf(0.75, 1.06, lv)
+		flame.scale = Vector3(width_scale, len_scale, width_scale)
+		flame.position.z = _flame_anchor_z[i] + (base_len * len_scale) * 0.5
+	for mat in _burner_materials:
+		mat.set_shader_parameter("ab_level", lv)
+	for light in _burner_lights:
+		light.light_energy = lv * 4.2
+	for i in _core_materials.size():
+		var mat := _core_materials[i]
+		var base_e := _core_base_energies[i]
+		mat.emission_energy_multiplier = lerpf(base_e * 0.65, base_e * 4.2, lv)
+		mat.emission = Color(1.0, lerpf(0.22, 0.56, lv), lerpf(0.04, 0.24, lv))
+
+
+func set_control_surfaces(pitch_in: float, roll_in: float, yaw_in: float, brake_in: float, slow_ratio: float, delta: float) -> void:
+	var rate := 1.0 - exp(-12.0 * delta)
+	_surf_pitch = lerpf(_surf_pitch, clampf(pitch_in, -1.0, 1.0), rate)
+	_surf_roll = lerpf(_surf_roll, clampf(roll_in, -1.0, 1.0), rate)
+	_surf_yaw = lerpf(_surf_yaw, clampf(yaw_in, -1.0, 1.0), rate)
+	_surf_brake = lerpf(_surf_brake, clampf(brake_in, 0.0, 1.0), 1.0 - exp(-6.0 * delta))
+	var target_flap := clampf(slow_ratio * 0.85 + _surf_brake * 0.55 + maxf(_surf_pitch, 0.0) * 0.25, 0.0, 1.0)
+	_surf_flap = lerpf(_surf_flap, target_flap, 1.0 - exp(-5.0 * delta))
+
+	# Flaperons: roll right (_surf_roll < 0) -> right UP (-X), left DOWN (+X), plus downward flap droop (+X).
+	if _flaperon_r:
+		_flaperon_r.basis = _flaperon_r_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_roll * 22.0 + _surf_flap * 22.0))
+	if _flaperon_l:
+		_flaperon_l.basis = _flaperon_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_roll * 22.0 + _surf_flap * 22.0))
+
+	# All-moving horizontal stabilators: pitch up -> trailing edge UP (-X), plus differential taileron roll.
+	if _stab_r:
+		_stab_r.basis = _stab_r_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_pitch * 22.0 + _surf_roll * 8.0))
+	if _stab_l:
+		_stab_l.basis = _stab_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_pitch * 22.0 - _surf_roll * 8.0))
+
+	# Twin canted rudders: local X is the exact swept canted hinge axis pointing up-out-aft.
+	# Positive rotation around +Y swings the trailing edge toward +X (right).
+	# Yaw left (_surf_yaw > 0) swings trailing edges LEFT (-angle); airbrake toes them INWARD.
+	var toe := _surf_brake * 12.0
+	if _rudder_l:
+		_rudder_l.basis = _rudder_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_yaw * 24.0 + toe))
+	if _rudder_r:
+		_rudder_r.basis = _rudder_r_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_yaw * 24.0 - toe))
+
+
+func _build_trails(exhaust_positions: Array[Vector3]) -> void:
+	var box := _compute_model_aabb()
+	var body_anchor: Vector3 = aircraft_spec.get("body_vapor_anchor", Vector3.ZERO)
+	if body_anchor == Vector3.ZERO:
+		body_anchor = Vector3(box.size.x * 0.14, 0.32, box.position.z + box.size.z * 0.45)
+	var tip_anchor: Vector3 = aircraft_spec.get("tip_vapor_anchor", Vector3.ZERO)
+	if tip_anchor == Vector3.ZERO:
+		tip_anchor = Vector3(absf(box.end.x) * 0.99, 0.08, box.position.z + box.size.z * 0.68)
+	var exhaust_anchor: Vector3 = aircraft_spec.get("exhaust_vapor_anchor", Vector3.ZERO)
+	if exhaust_anchor == Vector3.ZERO:
+		if not exhaust_positions.is_empty():
+			exhaust_anchor = exhaust_positions[0]
+		else:
+			exhaust_anchor = Vector3(0.0, 0.0, box.end.z)
+
+	_trail_styles = [
+		{ "anchor": body_anchor, "mirrored": true, "lifetime": 0.11, "width": Vector2(0.44, 1.25), "color": Color(0.95, 0.98, 1.0, 0.22) },
+		{ "anchor": tip_anchor, "mirrored": true, "lifetime": TRAIL_HISTORY, "width": Vector2(0.14, 0.44), "color": Color(0.95, 0.98, 1.0, 0.28) },
+		{ "anchor": exhaust_anchor, "mirrored": absf(exhaust_anchor.x) > 0.08, "lifetime": 0.14, "width": Vector2(0.28, 0.72), "color": Color(0.83, 0.87, 0.94, 0.16) },
+	]
+
+	var trails := MeshInstance3D.new()
+	trails.mesh = _trail_mesh
+	trails.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var vapor_mat := ShaderMaterial.new()
+	vapor_mat.shader = VAPOR_TRAIL_SHADER
+	trails.material_override = vapor_mat
+	add_child(trails)
+
+
+func update_trails(body_level: float, tip_level: float, exhaust_level: float, delta: float) -> void:
+	for sample in _trail_samples:
+		sample.age += delta
+	while not _trail_samples.is_empty() and _trail_samples.back().age >= TRAIL_HISTORY:
+		_trail_samples.pop_back()
+
+	var sample := TrailSample.new()
+	sample.pose = global_transform
+	sample.strength = Vector3(body_level, tip_level, exhaust_level)
+	_trail_samples.push_front(sample)
+
+	_trail_mesh.clear_surfaces()
+	var camera := get_viewport().get_camera_3d()
+	if _trail_samples.size() < 2 or camera == null:
+		return
+
+	var to_local_space := global_transform.affine_inverse()
+	var eye := to_local_space * camera.global_position
+	for channel in _trail_styles.size():
+		var style: Dictionary = _trail_styles[channel]
+		var lifetime: float = style.lifetime
+		if _trail_samples[1].age < lifetime and _has_visible_trail(channel, lifetime):
+			if style.mirrored:
+				_draw_trail(channel, -1.0, eye, to_local_space)
+				_draw_trail(channel, 1.0, eye, to_local_space)
+			else:
+				_draw_trail(channel, 1.0, eye, to_local_space)
+
+
+func _has_visible_trail(channel: int, lifetime: float) -> bool:
+	for sample in _trail_samples:
+		if sample.age >= lifetime:
+			break
+		if sample.strength[channel] > 0.0:
+			return true
+	return false
+
+
+func _draw_trail(channel: int, side: float, eye: Vector3, to_local_space: Transform3D) -> void:
+	var style: Dictionary = _trail_styles[channel]
+	var lifetime: float = style.lifetime
+	var anchor: Vector3 = style.anchor
+	anchor.x *= side
+	var width_range: Vector2 = style.width
+	var tint: Color = style.color
+
+	_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var previous_across := Vector3.ZERO
+	for sample in _trail_samples:
+		if sample.age >= lifetime:
+			break
+		var progress := sample.age / lifetime
+		var pose := to_local_space * sample.pose
+		var center := pose * anchor
+		var across := pose.basis.z.cross(eye - center)
+		if across.length_squared() < 0.0001:
+			across = pose.basis.x
+		across = across.normalized()
+		if across.dot(previous_across) < 0.0:
+			across = -across
+		previous_across = across
+		var width := lerpf(width_range.x, width_range.y, progress)
+		var offset := across * width
+		var opacity := sample.strength[channel] * (1.0 - smoothstep(0.0, 1.0, progress)) * tint.a
+		_trail_mesh.surface_set_color(Color(tint, opacity))
+		_trail_mesh.surface_set_uv(Vector2(0.0, 0.0))
+		_trail_mesh.surface_add_vertex(center - offset)
+		_trail_mesh.surface_set_uv(Vector2(1.0, 0.0))
+		_trail_mesh.surface_add_vertex(center + offset)
+	_trail_mesh.surface_end()
+
+
+func clear_trails() -> void:
+	_trail_samples.clear()
+	_trail_mesh.clear_surfaces()
