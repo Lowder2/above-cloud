@@ -99,18 +99,8 @@ func _physics_process(delta: float) -> void:
 
 
 func get_aim_ray() -> Dictionary:
-	var camera := jet.get_node_or_null("CameraRig")
-	if camera != null and camera.get("padlock_active") == true:
-		# The target can be freed before the camera clears its padlock state.
-		var target: Variant = camera.get("padlock_target")
-		if is_instance_valid(target) and target.get("alive") != false:
-			var origin: Vector3 = jet.global_position
-			var to_target: Vector3 = target.global_position - origin
-			var dir: Vector3 = to_target.normalized() if to_target.length_squared() > 0.001 else -jet.global_basis.z
-			return {"origin": origin, "direction": dir, "padlocked": true, "target": target}
-
 	var nose_dir: Vector3 = -jet.global_basis.z.normalized()
-	return {"origin": jet.global_position + nose_dir * 4.5, "direction": nose_dir, "padlocked": false, "target": null}
+	return {"origin": jet.global_position + nose_dir * 4.5, "direction": nose_dir}
 
 
 func _fire() -> void:
@@ -144,8 +134,12 @@ func _fire() -> void:
 		for node in get_tree().get_nodes_in_group("targets"):
 			if not is_instance_valid(node) or node.get("alive") == false:
 				continue
-			var closest := Geometry3D.get_closest_point_to_segment(node.global_position, from, end_pos)
-			if closest.distance_to(node.global_position) <= TARGET_HIT_RADIUS:
+			var target_pos: Vector3 = node.global_position
+			# The segment's start cap can otherwise count targets behind the gun.
+			if (target_pos - from).dot(forward) <= 0.0:
+				continue
+			var closest := Geometry3D.get_closest_point_to_segment(target_pos, from, end_pos)
+			if closest.distance_to(target_pos) <= TARGET_HIT_RADIUS:
 				var d := from.distance_to(closest)
 				if d < best_dist:
 					best_dist = d

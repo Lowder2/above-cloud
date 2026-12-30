@@ -97,18 +97,23 @@ func _draw_center(view: Vector2) -> void:
 		canvas.draw_line(c + Vector2(side * 9.0, 24.0), c + Vector2(side * 17.0, 24.0), color, 1.6)
 
 
-func _get_nearest_gun_target(max_range: float) -> Node3D:
+func _get_nearest_gun_target(max_range: float, forward: Vector3) -> Node3D:
+	var jet_pos := jet.global_position
 	var targeting := jet.get_node("Targeting")
 	var tracked: Variant = targeting.tracked
 	if is_instance_valid(tracked) and tracked.get("alive") != false:
-		if tracked.global_position.distance_to(jet.global_position) <= max_range:
+		var offset: Vector3 = tracked.global_position - jet_pos
+		if offset.dot(forward) > 0.0 and offset.length() <= max_range:
 			return tracked
 	var best: Node3D = null
 	var best_dist := max_range
 	for node in get_tree().get_nodes_in_group("targets"):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
-		var d: float = node.global_position.distance_to(jet.global_position)
+		var offset: Vector3 = node.global_position - jet_pos
+		if offset.dot(forward) <= 0.0:
+			continue
+		var d := offset.length()
 		if d < best_dist:
 			best_dist = d
 			best = node
@@ -121,41 +126,33 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	var aim: Dictionary = gun.get_aim_ray()
 	var origin: Vector3 = aim.origin
 	var dir: Vector3 = aim.direction
-	var padlocked: bool = bool(aim.padlocked)
-	var padlock_target: Node3D = aim.target
 
-	var gun_target: Node3D = padlock_target if (padlocked and is_instance_valid(padlock_target)) else _get_nearest_gun_target(gun_range)
-	var in_gun_range := false
+	var gun_target := _get_nearest_gun_target(gun_range, dir)
 	var target_dist := gun_range
-	if is_instance_valid(gun_target) and gun_target.get("alive") != false:
+	if gun_target != null:
 		target_dist = gun_target.global_position.distance_to(jet.global_position)
-		in_gun_range = target_dist <= gun_range
 
-	var c := view * 0.5
-	if not in_gun_range:
-		# Classic integrated gun pipper below center reticle when no target is inside gun range.
-		var base_color := GREEN
-		var targeting := jet.get_node("Targeting")
-		if targeting.tracked != null and is_instance_valid(targeting.tracked):
-			base_color = RED if targeting.lock_strength >= 1.0 else AMBER
-		canvas.draw_line(c + Vector2(0, 26), c + Vector2(0, 44), base_color, 1.1)
-		canvas.draw_arc(c + Vector2(0, 45), 7.0, 0.0, TAU, 18, base_color, 1.1)
-		return
-
-	# Separate 3D-projected machine gun reticle when inside gun range.
+	# Project the nose aim even when the camera is looking off-axis.
 	var aim_world := origin + dir * clampf(target_dist, 80.0, gun_range)
-	if padlocked and is_instance_valid(padlock_target):
-		aim_world = padlock_target.global_position
 	if camera.is_position_behind(aim_world):
 		return
 	var pipper := camera.unproject_position(aim_world)
 	if pipper.x < -30.0 or pipper.y < -30.0 or pipper.x > view.x + 30.0 or pipper.y > view.y + 30.0:
 		return
 
+	if gun_target == null:
+		var base_color := GREEN
+		var targeting := jet.get_node("Targeting")
+		if targeting.tracked != null and is_instance_valid(targeting.tracked):
+			base_color = RED if targeting.lock_strength >= 1.0 else AMBER
+		canvas.draw_line(pipper + Vector2(0, 26), pipper + Vector2(0, 44), base_color, 1.1)
+		canvas.draw_arc(pipper + Vector2(0, 45), 7.0, 0.0, TAU, 18, base_color, 1.1)
+		return
+
 	# Check whether the gun line is actually aligned on the target.
 	var to_target := (gun_target.global_position - origin).normalized()
-	var aligned := padlocked or dir.dot(to_target) > cos(deg_to_rad(4.0))
-	var color := RED if (aligned and padlocked) else (AMBER if aligned else GREEN)
+	var aligned := dir.dot(to_target) > cos(deg_to_rad(4.0))
+	var color := AMBER if aligned else GREEN
 	var r := 16.0 if aligned else 13.0
 	var range_frac := clampf(1.0 - (target_dist / gun_range), 0.05, 1.0)
 
@@ -166,7 +163,7 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		canvas.draw_line(pipper + axis * (r - 4.0), pipper + axis * (r + 5.0), color, 1.4)
 
-	var label := "GUN *" if padlocked else "GUN"
+	var label := "GUN"
 	canvas.draw_string_outline(font, pipper + Vector2(-36.0, -r - 7.0), label, HORIZONTAL_ALIGNMENT_CENTER, 72.0, 10, 3, Color(0.02, 0.08, 0.06, 0.72))
 	canvas.draw_string(font, pipper + Vector2(-36.0, -r - 7.0), label, HORIZONTAL_ALIGNMENT_CENTER, 72.0, 10, color)
 

@@ -1,5 +1,5 @@
 extends Node
-## Integration smoke test that drives the flight scene without any input.
+## Integration smoke test that drives the flight scene with scripted input.
 ## To run: temporarily add `Smoke="*res://tests/smoke.gd"` to [autoload] in
 ## project.godot, then:
 ##   godot --path . --quit-after 1500 res://scenes/flight/free_flight.tscn
@@ -85,4 +85,48 @@ func _run() -> void:
 	await _step(240)
 	_check("auto respawn", not jet.dead, "y %.0f" % jet.global_position.y)
 
+	await _check_gun_during_target_cam(jet, gun, targeting)
 	print("SMOKE RESULT fail=", _fail)
+
+
+func _check_gun_during_target_cam(jet: Node3D, gun: Node3D, targeting: Node) -> void:
+	var camera: Camera3D = jet.get_node("CameraRig")
+	var saved_transform := jet.global_transform
+	jet.set_physics_process(false)
+	targeting.set_physics_process(false)
+	jet.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 3200.0, 0.0))
+
+	var drone := preload("res://scripts/world/target_drone.gd").new()
+	drone.max_health = 10
+	drone.position = jet.global_position + Vector3(50.0, 0.0, 320.0)
+	get_tree().current_scene.add_child(drone)
+	drone.set_physics_process(false)
+	targeting.tracked = drone
+
+	Input.action_press("target_cam")
+	await _step(30)
+	var camera_to_target := camera.global_position.direction_to(drone.global_position)
+	_check("target camera turns toward a rear target", (-camera.global_basis.z).dot(camera_to_target) > 0.99)
+	var aim: Dictionary = gun.get_aim_ray()
+	_check("cannon stays nose-aligned during target camera hold", aim.direction.is_equal_approx(-jet.global_basis.z))
+	gun._fire()
+	_check("cannon misses the padlocked target behind the jet", drone.health == drone.max_health)
+
+	drone.global_position = jet.global_position + Vector3(0.0, 0.0, 2.0)
+	await _step(2)
+	var health_before: int = drone.health
+	gun._fire()
+	_check("cannon hit radius excludes a target just behind the jet", drone.health == health_before)
+
+	drone.global_position = jet.global_position + Vector3(0.0, 0.0, -320.0)
+	await _step(2)
+	health_before = drone.health
+	gun._fire()
+	_check("cannon hits a target ahead during target camera hold", drone.health == health_before - 1)
+
+	Input.action_release("target_cam")
+	targeting.tracked = null
+	drone.queue_free()
+	jet.global_transform = saved_transform
+	targeting.set_physics_process(true)
+	jet.set_physics_process(true)
