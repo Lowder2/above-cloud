@@ -1,0 +1,85 @@
+extends RefCounted
+## Merges an imported aircraft into one light mesh for distant drawing. It uses the
+## LODs Godot already generated on import, so any model in the catalog works.
+
+const MAX_ERROR := 1.3 # Metres of LOD deviation. Under two pixels from 1 km away.
+const SKIPPED := ["cockpit", "chase_target"]
+
+
+static func build(spec: Dictionary) -> ArrayMesh:
+	var root: Node3D = load(spec.model_path).instantiate()
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var paint: StandardMaterial3D
+	var most_triangles := 0
+	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var label := part.name.to_lower()
+		if part.mesh == null or SKIPPED.any(func(skip): return label.contains(skip)):
+			continue
+		var pose := part.transform
+		var parent := part.get_parent()
+		while parent != root and parent is Node3D:
+			pose = parent.transform * pose
+			parent = parent.get_parent()
+		if parent == root:
+			pose = root.transform * pose
+		for surface in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_arrays(surface)
+			var lod := _lod_indices(part.mesh, surface, source)
+			var material := part.mesh.surface_get_material(surface) as StandardMaterial3D
+			if material != null and material.albedo_texture != null and lod.size() > most_triangles:
+				most_triangles = lod.size()
+				paint = material
+			# A negative U marks parts the shader fills with dark glass.
+			var glass := label.contains("canopy") or label.contains("glass")
+			var remap := {}
+			for index in lod:
+				if not remap.has(index):
+					remap[index] = vertices.size()
+					vertices.append(pose * source[Mesh.ARRAY_VERTEX][index])
+					normals.append((pose.basis * source[Mesh.ARRAY_NORMAL][index]).normalized())
+					var mapped: bool = source[Mesh.ARRAY_TEX_UV] != null and not glass
+					uvs.append(source[Mesh.ARRAY_TEX_UV][index] if mapped else Vector2(-10.0, 0.0))
+				indices.append(remap[index])
+	root.free()
+
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var body := ShaderMaterial.new()
+	body.shader = preload("res://shaders/far_jet.gdshader")
+	if paint != null:
+		body.set_shader_parameter("paint", paint.albedo_texture)
+		body.set_shader_parameter("tint", paint.albedo_color)
+	mesh.surface_set_material(0, body)
+
+	# The team marker shares the instance data, so it costs no extra updates.
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, QuadMesh.new().get_mesh_arrays())
+	var marker := ShaderMaterial.new()
+	marker.shader = preload("res://shaders/far_marker.gdshader")
+	marker.render_priority = 120
+	mesh.surface_set_material(1, marker)
+	return mesh
+
+
+static func _lod_indices(mesh: Mesh, surface: int, source: Array) -> PackedInt32Array:
+	var data := RenderingServer.mesh_get_surface(mesh.get_rid(), surface)
+	var best: PackedByteArray
+	for lod: Dictionary in data.get("lods", []):
+		if lod.edge_length <= MAX_ERROR:
+			best = lod.index_data
+	if best.is_empty():
+		return source[Mesh.ARRAY_INDEX]
+	if data.vertex_count > 65536:
+		return best.to_int32_array()
+	var indices := PackedInt32Array()
+	for i in best.size() / 2:
+		indices.append(best.decode_u16(i * 2))
+	return indices

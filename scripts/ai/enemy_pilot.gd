@@ -186,12 +186,14 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 	var radius: float = jet.speed / rate
 	var arc_drop := radius * (1.0 - sqrt(maxf(0.0, 1.0 - descent * descent)))
 	var buffer: float = 105.0 + jet.speed * (0.35 + descent * (0.5 + 1.2 / profile.roll_rate))
+	if mode == Mode.RECOVER:
+		buffer += 90.0
+	if pos.y >= _terrain.summit + buffer + arc_drop:
+		return false
 	var floor_y := 0.0
 	for i in 7:
 		var point: Vector3 = pos + forward * jet.speed * 0.5 * i
 		floor_y = maxf(floor_y, _terrain.sample_height(point.x, point.z))
-	if mode == Mode.RECOVER:
-		buffer += 90.0
 	return pos.y < floor_y + buffer + arc_drop
 
 

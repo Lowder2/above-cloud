@@ -16,7 +16,14 @@ const ACCEL := 620.0
 const PROXIMITY_RADIUS := 15.0
 const AIR_COMBAT_TURN_RATE := 0.72
 
-var target: Node3D
+var target: Node3D:
+	set(value):
+		# Let each jet know what is chasing it without searching every missile.
+		if is_instance_valid(target) and target is CharacterBody3D:
+			target.inbound.erase(self)
+		target = value
+		if is_instance_valid(target) and target is CharacterBody3D:
+			target.inbound[self] = true
 var target_group: StringName = &"targets"
 var direction := Vector3.FORWARD
 var speed := 340.0
@@ -35,6 +42,10 @@ func _ready() -> void:
 	body_entered.connect(_on_body_entered)
 	await get_tree().create_timer(0.14).timeout
 	_armed = true
+
+
+func _exit_tree() -> void:
+	target = null
 
 
 func _build_body() -> void:
@@ -229,4 +240,5 @@ func _detonate() -> void:
 	boom.position = scene.to_local(global_position) if scene is Node3D else global_position
 	scene.add_child(boom)
 	resolved.emit(hit)
+	target = null
 	queue_free()

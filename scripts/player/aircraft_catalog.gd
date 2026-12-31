@@ -166,12 +166,19 @@ const KNOWN_MODELS := {
 }
 
 
+# Scanning the folder takes over a millisecond, too slow to repeat for every jet.
+static var _entries: Array[Dictionary] = []
+
+
 static func get_all() -> Array[Dictionary]:
+	if not _entries.is_empty():
+		return _entries
 	var list: Array[Dictionary] = []
 	var files := _list_model_files()
 	files.sort()
 	for file_name: String in files:
 		list.append(_entry_for_file(file_name))
+	_entries = list
 	return list
 
 

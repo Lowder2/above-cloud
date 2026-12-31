@@ -5,6 +5,7 @@ const SETUP := preload("res://scripts/world/endless_setup.gd")
 const WAVE_BREAK := 3.5
 const SERVICE_INTERVAL := 20
 const INGRESS_DISTANCE := 3100.0
+const ARRIVALS_PER_TICK := 24 # Spread large waves out so they do not stall a frame.
 # Distance from the player to each squad's leader.
 const ENEMY_RANGE := Vector2(2600.0, 4200.0)
 const ALLY_RANGE := Vector2(450.0, 1400.0)
@@ -17,6 +18,7 @@ var allies: Array[CharacterBody3D] = []
 var _setup: Dictionary
 var _allied_slots: Array[Dictionary]
 var _next_wave_in := 0.0
+var _arrivals: Array[Callable] = []
 
 
 func _start_mode() -> void:
@@ -28,6 +30,8 @@ func _start_mode() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	for i in mini(_arrivals.size(), ARRIVALS_PER_TICK):
+		_arrivals.pop_front().call()
 	if enemies_remaining > 0 or jet.dead:
 		return
 	_next_wave_in -= delta
@@ -50,7 +54,14 @@ func _reinforce_allies(origin: Vector2, forward: Vector2, center: Vector2) -> vo
 	var poses := _squad_poses(missing.size(), origin, forward, PI, ALLY_RANGE, ahead)
 	for i in missing.size():
 		var slot := _allied_slots[missing[i]]
-		allies[missing[i]] = _spawn_ally(slot.level, slot.aircraft, poses[i])
+		_arrive(func(): allies[missing[i]] = _spawn_ally(slot.level, slot.aircraft, poses[i]), i)
+
+
+func _arrive(spawn: Callable, index: int) -> void:
+	if index < ARRIVALS_PER_TICK:
+		spawn.call()
+	else:
+		_arrivals.append(spawn)
 
 
 ## Scatter squads around origin, with each jet in formation on its leader and facing aim.
@@ -82,7 +93,7 @@ func _open_airspace(leaders: Array[Vector2], origin: Vector2, forward: Vector2, 
 	var limit: float = jet.WORLD_RADIUS - 900.0
 	var best := (origin + forward * distance.y).limit_length(limit)
 	var best_gap := -1.0
-	for attempt in 24:
+	for attempt in 24 if leaders.size() < 32 else 8:
 		var bearing := forward.rotated(randf_range(-spread, spread))
 		var point: Vector2 = (origin + bearing * randf_range(distance.x, distance.y)).limit_length(limit)
 		if point.distance_to(origin) < distance.x:
@@ -114,13 +125,9 @@ func _spawn_wave() -> void:
 	var center := (origin + forward * INGRESS_DISTANCE).limit_length(ingress_limit)
 	_reinforce_allies(origin, forward, center)
 	var poses := _squad_poses(roster.size(), origin, forward, deg_to_rad(60.0), ENEMY_RANGE, player_position)
-	var lead: CharacterBody3D
 	for i in roster.size():
-		var bandit := _spawn_enemy(roster[i].level, roster[i].aircraft, poses[i])
-		if i == 0:
-			lead = bandit
-
-	jet.targeting.track(lead)
+		_arrive(_spawn_enemy.bind(roster[i].level, roster[i].aircraft, poses[i]), i)
+	jet.targeting.track(get_tree().get_first_node_in_group("targets"))
 	_update_round_status()
 	var contact := "HOSTILE" if enemies_remaining == 1 else "HOSTILES"
 	hud.show_message("ROUND %d\n%d %s INBOUND" % [round_number, enemies_remaining, contact], 3.0)

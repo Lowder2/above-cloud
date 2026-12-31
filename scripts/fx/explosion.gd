@@ -2,6 +2,10 @@ extends Node3D
 ## Reusable one-shot explosion: fireball, smoke, debris, flash light and boom.
 
 const BLAST_SHADER := preload("res://shaders/blast.gdshader")
+# Each one lights the scene and runs several particle systems.
+const MAX_ACTIVE_IN_LARGE_BATTLE := 10
+
+static var _active := 0
 
 @export var blast_scale := 1.0
 var missile_hit := false
@@ -9,7 +13,20 @@ var wreck_blast := false
 var _key_light: OmniLight3D
 
 
+func _enter_tree() -> void:
+	_active += 1
+
+
+func _exit_tree() -> void:
+	_active -= 1
+
+
 func _ready() -> void:
+	var battle: Node3D = get_tree().current_scene.get("battle")
+	if battle and battle.is_large() and _active > MAX_ACTIVE_IN_LARGE_BATTLE:
+		battle.add_blast(global_position, blast_scale)
+		queue_free()
+		return
 	_build_particles(true, 0.70, 49.0, 2.8, 9.0)
 	_build_particles(false, 2.8, 16.0, 6.0, 12.0)
 	_build_debris()

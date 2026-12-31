@@ -276,6 +276,7 @@ func set_afterburner(level: float) -> void:
 		var material := flame.material_override as ShaderMaterial
 		material.set_shader_parameter("ab_level", lv)
 	for light in _burner_lights:
+		light.visible = active
 		light.light_energy = lv * 4.2
 	for i in _core_materials.size():
 		var mat := _core_materials[i]
@@ -431,5 +432,7 @@ func _draw_trail(channel: int, side: float, eye: Vector3, to_local_space: Transf
 
 
 func clear_trails() -> void:
+	if _trail_samples.is_empty():
+		return
 	_trail_samples.clear()
 	_trail_mesh.clear_surfaces()

@@ -1,0 +1,475 @@
+extends Node3D
+## Lets one sky hold a thousand AI jets.
+##
+## The jets nearest the player stay complete: model, audio, trails and a physics
+## body at 60 Hz. The rest run the same pilot and flight model through far_step()
+## at a lower rate and are drawn in one batch per aircraft type. The GPU moves
+## them between steps. Battles of up to DETAILED jets never use the distant path.
+
+const MODEL := preload("res://scripts/player/glb_jet_model.gd")
+const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
+const FAR_MESH := preload("res://scripts/world/far_jet_mesh.gd")
+const MISSILE := preload("res://scripts/weapons/missile.gd")
+
+const DETAILED := 24
+const DETAIL_SLACK := 8 # Stops jets at the boundary from switching back and forth.
+const SWAPS_PER_TICK := 1
+const SORT_TICKS := 12
+const STEP_TICKS := 3 # Distant jets think at 20 Hz until MAX_STEPS stretches that.
+const MAX_STEPS := 160
+const MISSILE_STEP_TICKS := 3
+const MAX_FULL_MISSILES := 10
+const VAPOR_RANGE := 500.0 # Wing vapor is thinner than a pixel beyond this.
+const PLAYER_HUNTERS := 12
+const WRECK_TIME := 2.6
+const MAX_BLASTS := 256
+const MISSILE_SLOTS := 1024
+const STRIDE := 20 # 12 transform, 4 color and 4 custom floats per instance.
+
+var player: CharacterBody3D
+var terrain: Node3D
+var summit: float
+var now := 0.0
+var jets: Array[CharacterBody3D] = []
+var near: Array[CharacterBody3D] = []
+var far: Array[CharacterBody3D] = []
+## Radar strokes for distant jets, two world XZ points each.
+var hostile_blips := PackedVector2Array()
+var allied_blips := PackedVector2Array()
+
+var _cursor := 0
+var _tick := 0
+var _hunters := 0
+var _swaps: Array[CharacterBody3D] = []
+var _flocks := {} # Aircraft ID to Batch.
+var _models := {} # Spare full models by aircraft ID.
+var _missiles: Array[FarMissile] = []
+var _missile_batch: Batch
+var _blasts: Batch
+var _next_blast := 0
+var _wrecks: Array[Dictionary] = [] # Batch slots to reuse once each wreck has exploded.
+
+
+## A MultiMesh with reusable slots. Writes go to one buffer, uploaded once per tick.
+class Batch:
+	var node := MultiMeshInstance3D.new()
+	var materials: Array[ShaderMaterial] = []
+	var _data := PackedFloat32Array()
+	var _free: Array[int] = []
+	var _dirty := false
+
+	func _init(mesh: Mesh, slots: int) -> void:
+		for surface in mesh.get_surface_count():
+			materials.append(mesh.surface_get_material(surface))
+		node.multimesh = MultiMesh.new()
+		node.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		node.multimesh.use_colors = true
+		node.multimesh.use_custom_data = true
+		node.multimesh.mesh = mesh
+		# Instances move in the shader, so the engine cannot cull by their bounds.
+		node.custom_aabb = AABB(Vector3.ONE * -20000.0, Vector3.ONE * 40000.0)
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_grow(slots)
+
+	func _grow(slots: int) -> void:
+		var used := node.multimesh.instance_count
+		node.multimesh.instance_count = slots
+		_data.resize(slots * STRIDE)
+		for i in range(slots - 1, used - 1, -1):
+			_free.append(i)
+		_dirty = true
+
+	func take() -> int:
+		if _free.is_empty():
+			_grow(node.multimesh.instance_count * 2)
+		return _free.pop_back()
+
+	func release(slot: int) -> void:
+		write(slot, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO), Color(), Color())
+		_free.append(slot)
+
+	func write(slot: int, pose: Transform3D, color: Color, custom: Color) -> void:
+		var i := slot * STRIDE
+		var b := pose.basis
+		_data[i] = b.x.x
+		_data[i + 1] = b.y.x
+		_data[i + 2] = b.z.x
+		_data[i + 3] = pose.origin.x
+		_data[i + 4] = b.x.y
+		_data[i + 5] = b.y.y
+		_data[i + 6] = b.z.y
+		_data[i + 7] = pose.origin.y
+		_data[i + 8] = b.x.z
+		_data[i + 9] = b.y.z
+		_data[i + 10] = b.z.z
+		_data[i + 11] = pose.origin.z
+		_data[i + 12] = color.r
+		_data[i + 13] = color.g
+		_data[i + 14] = color.b
+		_data[i + 15] = color.a
+		_data[i + 16] = custom.r
+		_data[i + 17] = custom.g
+		_data[i + 18] = custom.b
+		_data[i + 19] = custom.a
+		_dirty = true
+
+	func upload(time: float) -> void:
+		for material in materials:
+			material.set_shader_parameter("battle_time", time)
+		if _dirty:
+			node.multimesh.buffer = _data
+			_dirty = false
+
+
+## Same guidance, fuse and damage as missile.gd, without nodes.
+class FarMissile:
+	var target: Node3D:
+		set(value):
+			if is_instance_valid(target) and target is CharacterBody3D:
+				target.inbound.erase(self)
+			target = value
+			if is_instance_valid(target) and target is CharacterBody3D:
+				target.inbound[self] = true
+	var position: Vector3
+	var direction: Vector3
+	var speed: float
+	var life := 9.0
+	var flight_time := 0.0
+	var slot: int
+
+
+func _ready() -> void:
+	process_physics_priority = 2 # After detailed jets and missiles have moved.
+	summit = terrain.summit
+	_missile_batch = Batch.new(_streak_mesh(), MISSILE_SLOTS)
+	add_child(_missile_batch.node)
+	_blasts = Batch.new(_blast_mesh(), MAX_BLASTS)
+	add_child(_blasts.node)
+
+
+func is_large() -> bool:
+	return not far.is_empty()
+
+
+## Call before the jet enters the tree, so a distant jet never builds its model.
+func enlist(jet: CharacterBody3D) -> void:
+	jet.battle = self
+	jet.detailed = jets.size() < DETAILED
+	jets.append(jet)
+	jet.tree_exiting.connect(retire.bind(jet))
+	if jet.detailed:
+		near.append(jet)
+	else:
+		jet.ready.connect(_send_far.bind(jet), CONNECT_ONE_SHOT)
+
+
+func retire(jet: CharacterBody3D) -> void:
+	jets.erase(jet)
+	near.erase(jet)
+	_leave_far(jet)
+
+
+func _send_far(jet: CharacterBody3D) -> void:
+	if jet.velocity.is_zero_approx():
+		jet._update_velocity()
+	jet.far_time = now
+	jet.far_slot = _flock(jet.aircraft_spec).take()
+	far.append(jet)
+	_draw(jet)
+
+
+func _leave_far(jet: CharacterBody3D) -> void:
+	if jet.far_slot < 0:
+		return
+	_flock(jet.aircraft_spec).release(jet.far_slot)
+	jet.far_slot = -1
+	far.erase(jet)
+
+
+func _flock(spec: Dictionary) -> Batch:
+	if not _flocks.has(spec.id):
+		var batch := Batch.new(FAR_MESH.build(spec), 128)
+		_flocks[spec.id] = batch
+		add_child(batch.node)
+	return _flocks[spec.id]
+
+
+func _physics_process(delta: float) -> void:
+	now += delta
+	_tick += 1
+	if not far.is_empty():
+		_step_far()
+		if _tick % SORT_TICKS == 0:
+			_sort_by_distance()
+		for i in mini(SWAPS_PER_TICK, _swaps.size()):
+			_swap(_swaps.pop_back())
+		if _tick % 3 == 0:
+			_update_blips()
+	elif not hostile_blips.is_empty() or not allied_blips.is_empty():
+		hostile_blips.clear()
+		allied_blips.clear()
+	_step_missiles()
+	for i in range(_wrecks.size() - 1, -1, -1):
+		if now >= _wrecks[i].until:
+			_wrecks[i].batch.release(_wrecks[i].slot)
+			_wrecks.remove_at(i)
+	for batch: Batch in _flocks.values():
+		batch.upload(now)
+	_missile_batch.upload(now)
+	_blasts.upload(now)
+
+
+func _step_far() -> void:
+	for i in mini(ceili(far.size() / float(STEP_TICKS)), MAX_STEPS):
+		if far.is_empty():
+			return
+		_cursor = (_cursor + 1) % far.size()
+		var jet := far[_cursor]
+		var delta: float = now - jet.far_time
+		if delta <= 0.0:
+			continue
+		jet.far_time = now
+		jet.far_step(delta)
+		if jet.far_slot >= 0:
+			_draw(jet)
+
+
+func _draw(jet: CharacterBody3D) -> void:
+	var rates: Vector3 = jet.turn_rates()
+	var motion: Vector3 = jet.velocity
+	_flocks[jet.aircraft_spec.id].write(jet.far_slot, jet.global_transform,
+		Color(rates.x, rates.y, rates.z, 1.0 if jet.is_enemy else 0.0),
+		Color(motion.x, motion.y, motion.z, jet.far_time))
+
+
+## Keep the nearest jets complete, along with any the player is fighting.
+func _sort_by_distance() -> void:
+	var eye := player.global_position
+	var engaged := {}
+	if is_instance_valid(player.targeting.tracked):
+		engaged[player.targeting.tracked] = true
+	for missile in get_tree().get_nodes_in_group("missiles"):
+		if is_instance_valid(missile.target):
+			engaged[missile.target] = true
+	_hunters = 0
+	# Distance in the high bits and index in the low bits lets a native sort rank them.
+	var ranks := PackedInt64Array()
+	for i in jets.size():
+		var jet := jets[i]
+		if jet.targeting.tracked == player:
+			_hunters += 1
+		var distance := 0 if engaged.has(jet) else int(jet.global_position.distance_squared_to(eye)) + 1
+		ranks.append((distance << 16) | i)
+	ranks.sort()
+	var promotions: Array[CharacterBody3D] = []
+	var demotions: Array[CharacterBody3D] = []
+	for rank in ranks.size():
+		var jet := jets[ranks[rank] & 0xffff]
+		if rank < DETAILED and not jet.detailed:
+			promotions.append(jet)
+		elif rank >= DETAILED + DETAIL_SLACK and jet.detailed:
+			demotions.append(jet)
+	# Nearest first. _swaps is consumed from the back.
+	promotions.reverse()
+	_swaps = promotions
+	for jet in demotions:
+		_swap(jet)
+
+
+func _swap(jet: CharacterBody3D) -> void:
+	if not is_instance_valid(jet) or jet.dead:
+		return
+	if jet.detailed:
+		jet.set_detailed(false)
+		near.erase(jet)
+		_send_far(jet)
+	else:
+		jet.global_transform = Transform3D(jet._turned_basis(now - jet.far_time), jet.current_position())
+		_leave_far(jet)
+		jet.set_detailed(true)
+		near.append(jet)
+
+
+func _update_blips() -> void:
+	hostile_blips.clear()
+	allied_blips.clear()
+	for jet in far:
+		var motion := jet.velocity
+		var at: Vector3 = jet.global_position + motion * (now - jet.far_time)
+		var point := Vector2(at.x, at.z)
+		var blips := hostile_blips if jet.is_enemy else allied_blips
+		blips.append(point)
+		blips.append(point + Vector2(motion.x, motion.z) * 0.4)
+
+
+## The player attracts a limited number of pursuers in a large battle. Without this,
+## half of a 300-jet enemy side would chase one aircraft.
+func can_hunt_player() -> bool:
+	if far.is_empty():
+		return true
+	if _hunters >= PLAYER_HUNTERS:
+		return false
+	_hunters += 1
+	return true
+
+
+func shows_vapor(jet: CharacterBody3D) -> bool:
+	return far.is_empty() or jet.global_position.distance_squared_to(player.global_position) < VAPOR_RANGE * VAPOR_RANGE
+
+
+func take_model(id: String) -> Node3D:
+	var spares: Array = _models.get(id, [])
+	return spares.pop_back() if not spares.is_empty() else null
+
+
+func return_model(id: String, model: Node3D) -> void:
+	_models.get_or_add(id, []).append(model)
+
+
+func _exit_tree() -> void:
+	for spares: Array in _models.values():
+		for model: Node3D in spares:
+			model.free()
+	_models.clear()
+
+
+func shoot_down(jet: CharacterBody3D) -> void:
+	if jet.health > 0:
+		add_blast(jet.global_position, 1.7)
+		retire(jet)
+		return
+	# Leave the airframe tumbling on its last course until it explodes.
+	var batch := _flock(jet.aircraft_spec)
+	var slot := batch.take()
+	var motion: Vector3 = jet.velocity
+	var fall := _fall_time(jet.global_position, motion)
+	batch.write(slot, jet.global_transform,
+		Color(-0.12, 0.0, [-1.0, 1.0].pick_random() * randf_range(0.75, 1.8), 2.0 + fall),
+		Color(motion.x, motion.y, motion.z, now))
+	add_blast(jet.global_position, 0.6)
+	add_blast(_falling(jet.global_position, motion, fall), 2.1, fall)
+	_wrecks.append({"batch": batch, "slot": slot, "until": now + fall + 0.1})
+	retire(jet)
+
+
+## Matches battle_motion.gdshaderinc.
+func _falling(from: Vector3, motion: Vector3, time: float) -> Vector3:
+	return from + motion * ((1.0 - exp(-0.16 * time)) / 0.16) + Vector3.DOWN * 4.905 * time * time
+
+
+func _fall_time(from: Vector3, motion: Vector3) -> float:
+	var time := 0.0
+	while time < WRECK_TIME:
+		var point := _falling(from, motion, time + 0.2)
+		if point.y < 0.0 or (point.y < summit and point.y < terrain.sample_height(point.x, point.z)):
+			break
+		time += 0.2
+	return minf(time, WRECK_TIME)
+
+
+## A fireball drawn entirely by the GPU. The oldest is replaced when all are in use.
+func add_blast(at: Vector3, size: float, delay := 0.0) -> void:
+	_next_blast = (_next_blast + 1) % MAX_BLASTS
+	_blasts.write(_next_blast, Transform3D(Basis.IDENTITY, at), Color(), Color(now + delay, size, 0.0, randf()))
+
+
+func add_flash(at: Vector3, size: float) -> void:
+	_next_blast = (_next_blast + 1) % MAX_BLASTS
+	_blasts.write(_next_blast, Transform3D(Basis.IDENTITY, at), Color(), Color(now, size, 1.0, randf()))
+
+
+## Shots at the player always use a complete missile. So do nearby jets, up to a limit.
+func wants_light_missile(jet: CharacterBody3D, target: Node3D) -> bool:
+	if far.is_empty() or target == player or not is_instance_valid(target):
+		return false
+	return not jet.detailed or get_tree().get_node_count_in_group("missiles") >= MAX_FULL_MISSILES
+
+
+func launch(from: Transform3D, speed: float, target: Node3D) -> void:
+	var missile := FarMissile.new()
+	missile.position = from.origin
+	missile.direction = -from.basis.z
+	missile.speed = speed
+	missile.target = target
+	missile.slot = _missile_batch.take()
+	_missiles.append(missile)
+	_draw_missile(missile)
+
+
+func _draw_missile(missile: FarMissile) -> void:
+	var motion := missile.direction * missile.speed
+	_missile_batch.write(missile.slot, Transform3D(Basis.IDENTITY, missile.position),
+		Color(missile.flight_time, minf(missile.life, 1.0), 0.0, 1.0), Color(motion.x, motion.y, motion.z, now))
+
+
+func _step_missiles() -> void:
+	var delta := MISSILE_STEP_TICKS * get_physics_process_delta_time()
+	var i := _tick % MISSILE_STEP_TICKS
+	while i < _missiles.size():
+		var missile := _missiles[i]
+		if _step_missile(missile, delta):
+			_draw_missile(missile)
+			i += MISSILE_STEP_TICKS
+		else:
+			missile.target = null
+			_missile_batch.release(missile.slot)
+			var last: FarMissile = _missiles.pop_back()
+			if last != missile:
+				_missiles[i] = last
+				# Its next turn is close enough. Motion follows the drawn path either way.
+				i += MISSILE_STEP_TICKS
+
+
+func _step_missile(missile: FarMissile, delta: float) -> bool:
+	missile.life -= delta
+	missile.flight_time += delta
+	if missile.life <= 0.0:
+		return false
+	var previous := missile.position
+	missile.position += missile.direction * missile.speed * delta
+	if missile.position.y < 0.0 or (missile.position.y < summit \
+			and missile.position.y < terrain.sample_height(missile.position.x, missile.position.z)):
+		add_blast(missile.position, 0.85)
+		return false
+	missile.speed = minf(missile.speed + MISSILE.ACCEL * (1.25 if missile.flight_time < MISSILE.BOOST_TIME else 0.7) * delta, MISSILE.MAX_SPEED)
+	if not is_instance_valid(missile.target) or not missile.target.alive:
+		missile.target = null
+		missile.life = minf(missile.life, 1.5)
+		return true
+	var target := missile.target
+	var point: Vector3 = target.current_position() if target is CharacterBody3D else target.global_position
+	var closest := Geometry3D.get_closest_point_to_segment(point, previous, missile.position)
+	if closest.distance_to(point) < MISSILE.PROXIMITY_RADIUS:
+		var hit: bool = target is CharacterBody3D and target.take_damage(MISSILE.DAMAGE, true)
+		add_blast(closest, 1.6 if hit else 0.85)
+		return false
+	var desired := (point - missile.position).normalized()
+	var angle := missile.direction.angle_to(desired)
+	if angle > PI * 0.5:
+		missile.target = null
+	elif angle > 0.0001:
+		missile.direction = missile.direction.slerp(desired, minf(MISSILE.AIR_COMBAT_TURN_RATE * delta / angle, 1.0)).normalized()
+	return true
+
+
+func _material(shader: Shader, priority: int) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.render_priority = priority
+	return material
+
+
+func _streak_mesh() -> Mesh:
+	var strip := PlaneMesh.new()
+	strip.size = Vector2(2.0, 1.0)
+	strip.subdivide_depth = 6
+	strip.center_offset = Vector3(0.0, 0.0, 0.5)
+	strip.material = _material(preload("res://shaders/far_missile.gdshader"), 101)
+	return strip
+
+
+func _blast_mesh() -> Mesh:
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * 2.0
+	quad.material = _material(preload("res://shaders/far_blast.gdshader"), 102)
+	return quad

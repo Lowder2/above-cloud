@@ -33,6 +33,14 @@ var _muzzle_flashes: Array[MeshInstance3D] = []
 func _ready() -> void:
 	if jet == null:
 		jet = get_parent() as Node3D
+	if jet.detailed:
+		build_effects()
+
+
+## Distant jets skip these nodes until they come close to the player.
+func build_effects() -> void:
+	if _sfx != null:
+		return
 	_sfx = AudioStreamPlayer3D.new()
 	_sfx.stream = AudioBank.stream("gun")
 	_sfx.unit_size = 14.0
@@ -87,6 +95,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	_flash_time = maxf(_flash_time - delta, 0.0)
 	var flash_on := _flash_time > 0.0
+	_flash.visible = flash_on
 	_flash.light_energy = 18.0 if flash_on else 0.0
 	for mf in _muzzle_flashes:
 		mf.visible = flash_on
@@ -96,6 +105,31 @@ func _physics_process(delta: float) -> void:
 		return
 	if jet.fire_gun and _timer <= 0.0:
 		_fire()
+
+
+func hide_flash() -> void:
+	_flash_time = 0.0
+	_flash.visible = false
+	for mf in _muzzle_flashes:
+		mf.visible = false
+
+
+## Resolve a distant jet's burst against its target without raycasts or tracers.
+func far_fire(delta: float) -> void:
+	_timer -= delta
+	if not jet.fire_gun or ammo <= 0:
+		_timer = maxf(_timer, 0.0)
+		return
+	var target: Variant = jet.targeting.tracked
+	while _timer <= 0.0 and ammo > 0:
+		_timer += FIRE_INTERVAL
+		ammo -= 1
+		if not is_instance_valid(target) or target.dead:
+			return
+		var offset: Vector3 = target.current_position() - jet.global_position
+		var forward: Vector3 = -jet.global_basis.z
+		if offset.dot(forward) > 0.0 and offset.cross(forward).length() < TARGET_HIT_RADIUS:
+			target.take_damage(1)
 
 
 func get_aim_ray() -> Dictionary:
@@ -134,7 +168,7 @@ func _fire() -> void:
 		for node in get_tree().get_nodes_in_group(jet.target_group):
 			if not is_instance_valid(node) or node.get("alive") == false:
 				continue
-			var target_pos: Vector3 = node.global_position
+			var target_pos: Vector3 = node.current_position() if node is CharacterBody3D else node.global_position
 			# The segment's start cap can otherwise count targets behind the gun.
 			if (target_pos - from).dot(forward) <= 0.0:
 				continue

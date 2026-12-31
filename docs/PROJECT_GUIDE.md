@@ -6,8 +6,8 @@ Above Cloud is a Godot 4.8 arcade flight prototype. Open **Deploy** from the mai
 
 Choose **Deploy → Endless Dogfight → Set Up Dogfight** in the hangar. The aircraft you picked is yours. The two lists control AI jets only. The default is one Pilot F-35A ally against four Novice MiG-21bis enemies in round 1.
 
-- Use **+** and **-** to change a flight's size. Pick its aircraft and pilot skill. **Add Flight** lets you mix models and skills on the same team. Use **×** to remove a flight. There is no upper limit on either side. You need at least one enemy.
-- The line above **Deploy** compares both sides for round 1 using jet count, pilot skill and aircraft stats, and counts you as a Pilot. It warns when enemies are at least 1.5 times stronger, or when your side is at least twice as strong. A separate note appears at 50 or more jets, where the frame rate can drop sharply. Neither blocks deployment.
+- Type a flight's size, or use **+** and **-**. Hold a button to change it faster. Pick its aircraft and pilot skill. **Add Flight** lets you mix models and skills on the same team. Use **×** to remove a flight. There is no upper limit on either side. You need at least one enemy.
+- The line above **Deploy** compares both sides for round 1 using jet count, pilot skill and aircraft stats, and counts you as a Pilot. It warns when enemies are at least 1.5 times stronger, or when your side is at least twice as strong. A separate note appears above 1000 AI jets. Neither blocks deployment.
 - **Add 1 enemy every 5 rounds** increases the enemy count in rounds 6, 11, 16 and so on. Reinforcements cycle through the original enemy slots in list order.
 - **Progressive** enemy flights start at Novice. Pilot enters the mix in round 11 and Ace in round 31. Named skill choices stay fixed. To repeat the same matchup, choose a named skill for each flight and turn off enemy growth.
 - **Deploy** saves the setup for restarts and later sessions. **Reset Defaults** restores the original matchup in the editor. **Cancel**, Esc or gamepad B returns to the hangar and discards changes.
@@ -47,6 +47,18 @@ The kill counts and radar releases the aircraft at the moment of defeat. The wre
 | Ace | Cuts across the flight path, breaks for 1.4 s and anticipates terrain | 0.85 s | Frequent, within 875 m |
 
 Allied and enemy aircraft share the [pilot profiles](../scripts/ai/enemy_pilot.gd). They supply stick, throttle, brake and trigger inputs to the same jet scene as the player. Each jet uses its aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker, ammunition, cooldowns and reload. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity. A missile warning can trigger a defensive break.
+
+### Large battles
+
+Battles of up to 24 AI jets run every aircraft in full. Beyond that, [air battle](../scripts/world/air_battle.gd) keeps the nearest 24 to 32 complete, plus your target and anything chased by a complete missile. The rest are distant jets:
+
+- **Same pilot and flight model.** `far_step()` in the [jet controller](../scripts/player/jet_controller.gd) runs them at 20 Hz for up to 480 distant jets. The rate falls gradually to about 10 Hz at 1000.
+- **Drawn in batches.** Each aircraft type is one MultiMesh, using a [simplified mesh](../scripts/world/far_jet_mesh.gd) merged from the LODs Godot creates on import. Shaders move jets between steps, so motion stays smooth.
+- **Lighter effects.** Distant jets have no audio, tracers, vapor or physics body. Their missiles follow the same guidance and damage rules without nodes. Missiles aimed at you are always complete.
+- **Limited pursuit of the player.** About 12 enemies chase you at once while they have allied targets to choose from. Smaller battles have no such limit.
+- **Radar.** Distant contacts appear as short strokes and are not pinned to the edge of the scope.
+
+Measured on an RTX 4060 laptop with an i7-13620H at 1440p Ultra, 300 v 300 ran at 76 to 92 fps, and 100 v 500 and 500 v 500 at 67 to 76 fps. The CPU sets the limit. `DETAILED`, `MAX_STEPS` and `PLAYER_HUNTERS` are the main settings to adjust.
 
 ### Extending the setup menu
 
@@ -115,10 +127,11 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`, and check both logs for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
+godot --headless --path . --fixed-fps 60 res://tests/large_battle.tscn
 ```
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:

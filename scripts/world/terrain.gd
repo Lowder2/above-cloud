@@ -19,6 +19,8 @@ var _macro := FastNoiseLite.new()
 var _ridge := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 var _coast := FastNoiseLite.new()
+## No ground rises above this height, so higher aircraft can skip terrain checks.
+var summit := 0.0
 
 
 func _ready() -> void:
@@ -89,6 +91,8 @@ func _build() -> void:
 	for zi in stride:
 		for xi in stride:
 			heights[zi * stride + xi] = sample_height(-half + xi * step, -half + zi * step)
+			summit = maxf(summit, heights[zi * stride + xi])
+	summit += 25.0 # Allow for peaks between samples.
 
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/terrain.gdshader")

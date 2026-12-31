@@ -30,6 +30,9 @@ var _result_time := 0.0
 var _missile_hit := false
 var _damage_flash := 0.0
 var _last_health: int
+var _far_radar := Control.new()
+var _far_allies: PackedVector2Array
+var _far_hostiles: PackedVector2Array
 
 # Half profiles from nose to nozzle, mirrored about the aircraft centerline.
 var _lightning := _mirror([
@@ -58,6 +61,10 @@ func _ready() -> void:
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(canvas)
 	canvas.draw.connect(_draw_hud)
+	_far_radar.clip_contents = true
+	_far_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_far_radar.draw.connect(_draw_far_radar)
+	canvas.add_child(_far_radar)
 	get_tree().root.size_changed.connect(_redraw)
 	camera = jet.get_node("CameraRig")
 	_missile_alarm = AudioStreamPlayer.new()
@@ -102,6 +109,7 @@ func _process(delta: float) -> void:
 	_result_time = maxf(_result_time - delta, 0.0)
 	_damage_flash = maxf(_damage_flash - delta, 0.0)
 	_flicker += delta
+	_far_radar.visible = not jet.dead and jet.battle.is_large()
 	canvas.queue_redraw()
 
 
@@ -175,7 +183,7 @@ func _get_nearest_gun_target(max_range: float, forward: Vector3) -> Node3D:
 			return tracked
 	var best: Node3D = null
 	var best_dist := max_range
-	for node in get_tree().get_nodes_in_group("targets"):
+	for node in _contacts("targets"):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
 		var offset: Vector3 = node.global_position - jet_pos
@@ -364,9 +372,11 @@ func _draw_radar(view: Vector2) -> void:
 	_text(scope.position + Vector2(0, -9), "RADAR   6 KM", 14, GREEN)
 	var ownship := PackedVector2Array([c + Vector2(0, -10), c + Vector2(7, 8), c + Vector2(0, 5), c + Vector2(-7, 8)])
 	canvas.draw_colored_polygon(ownship, GREEN)
+	if _far_radar.visible:
+		_place_far_blips(scope, c, heading)
 	var tracked: Node3D = jet.targeting.tracked
-	var contacts := get_tree().get_nodes_in_group("targets")
-	contacts.append_array(get_tree().get_nodes_in_group("allies"))
+	var contacts := _contacts("targets")
+	contacts.append_array(_contacts("allies"))
 	for node in contacts:
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
@@ -393,6 +403,33 @@ func _draw_radar(view: Vector2) -> void:
 			_arc(pos, 8, 0, TAU, 32, WHITE, 1.4)
 
 
+## Contacts to draw one by one. In a large battle that is only the detailed jets.
+## The rest use far_marker.gdshader in the view and _draw_far_radar on the scope.
+func _contacts(group: StringName) -> Array:
+	if not jet.battle.is_large():
+		return get_tree().get_nodes_in_group(group)
+	return jet.battle.near.filter(func(node): return node.is_in_group(group))
+
+
+func _place_far_blips(scope: Rect2, center: Vector2, heading: float) -> void:
+	var battle: Node3D = jet.battle
+	# Transform every contact natively and let the scope's own canvas clip them.
+	var scale_px := RADAR_PX_PER_KM / 1000.0
+	var here := Vector2(jet.global_position.x, jet.global_position.z)
+	var to_scope := Transform2D(-heading, Vector2.ONE * scale_px, 0.0, center - scope.position) * Transform2D(0.0, -here)
+	_far_radar.position = scope.position
+	_far_radar.size = scope.size
+	_far_allies = to_scope * battle.allied_blips
+	_far_hostiles = to_scope * battle.hostile_blips
+	_far_radar.queue_redraw()
+
+
+func _draw_far_radar() -> void:
+	for blips in [[_far_allies, CYAN], [_far_hostiles, RED]]:
+		if not blips[0].is_empty():
+			_far_radar.draw_multiline(blips[0], blips[1], 2.0)
+
+
 func _radar_position(center: Vector2, scope: Rect2, offset: Vector2) -> Vector2:
 	# Fit distant contacts to the bezel without changing their bearing.
 	var bounds := scope.grow(-12)
@@ -407,7 +444,7 @@ func _draw_target(view: Vector2) -> void:
 	var targeting := jet.get_node("Targeting")
 	var tracked = targeting.tracked
 
-	for ally in get_tree().get_nodes_in_group("allies"):
+	for ally in _contacts("allies"):
 		if ally.dead or camera.is_position_behind(ally.global_position):
 			continue
 		var distance := jet.global_position.distance_to(ally.global_position)
@@ -422,7 +459,7 @@ func _draw_target(view: Vector2) -> void:
 	var fighter_pos := Vector2.INF
 	if fighting and not camera.is_position_behind(tracked.global_position):
 		fighter_pos = camera.unproject_position(tracked.global_position)
-	for node in get_tree().get_nodes_in_group("targets"):
+	for node in _contacts("targets"):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
 		if node == tracked:
