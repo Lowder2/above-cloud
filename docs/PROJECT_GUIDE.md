@@ -91,16 +91,18 @@ The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../
 
 ## Aircraft handling
 
-The [aircraft profiles](../scripts/player/aircraft_catalog.gd) follow a [community data sheet](https://docs.google.com/spreadsheets/d/1BKWbxQ8D6JemnWy4QNVH3Kn1WwUVxyXw7yZbXjsaCow/htmlview) of Ace Combat 7's F-35C and MiG-21bis, scaled to this map. AI pilots fly the same numbers.
+The [aircraft profiles](../scripts/player/aircraft_catalog.gd) follow a [community data sheet](https://docs.google.com/spreadsheets/d/1BKWbxQ8D6JemnWy4QNVH3Kn1WwUVxyXw7yZbXjsaCow/htmlview) of Ace Combat 7, scaled to this map. AI pilots fly the same numbers. The F-35A uses its F-35C. The others have an exact match.
 
-| | F-35A | MiG-21bis |
-| --- | --- | --- |
-| Best pitch rate, normal / High-G | 32 / 48 deg/s | 28 / 40 deg/s |
-| Roll / yaw rate | 80 / 8.6 deg/s | 69 / 6.6 deg/s |
-| Best turning speed, up to | 720 km/h | 612 km/h |
-| Top speed, normal / afterburner | 1339 / 1818 km/h | 1210 / 1688 km/h |
+| | F-35A | MiG-21bis | F-14A | F-15C | MiG-29A | Typhoon |
+| --- | --- | --- | --- | --- | --- | --- |
+| Best pitch rate, normal / High-G, deg/s | 32 / 48 | 28 / 40 | 30 / 45 | 30 / 46 | 30 / 43 | 31 / 47 |
+| Roll / yaw rate, deg/s | 80 / 8.6 | 69 / 6.6 | 73 / 7.3 | 77 / 7.0 | 76 / 7.6 | 78 / 7.6 |
+| Best turning speed, up to, km/h | 720 | 612 | 742 | 824 | 742 | 742 |
+| Top speed, normal / afterburner, km/h | 1339 / 1818 | 1210 / 1688 | 1339 / 1850 | 1548 / 2077 | 1314 / 1818 | 1393 / 1915 |
 
-Two things differ from Ace Combat 7 on purpose. Its MiG pitches 8% faster than its F-35C, while here the F-35A keeps an edge. Its jets also roll much faster.
+Two things differ from Ace Combat 7 on purpose. Its MiG-21bis pitches 8% and rolls 28% faster than its F-35C, while here the F-35A keeps an edge. All of its jets also roll much faster.
+
+The sheet has no match for control weight, throttle response, energy bleed in turns and stall behavior. Those values are tuned by feel, between the F-35A and the MiG-21bis for most of the newer jets.
 
 Gravity and air resistance matter moderately. The constants sit at the top of the [flight controller](../scripts/player/jet_controller.gd):
 
@@ -108,6 +110,19 @@ Gravity and air resistance matter moderately. The constants sit at the top of th
 - **Climbs** cost speed. On afterburner even a near-vertical climb holds more than 90% of top speed. At idle throttle, steep climbs approach the stall.
 - **Thin air** weakens acceleration from 1500 m upward, by 45% at the ceiling.
 - **Top speed** is approached gradually, because thrust fades over the last 400 km/h.
+
+### Swing wings
+
+The F-14A sweeps its wings from 20 to 68 degrees by itself. They start to move at 190 m/s (684 km/h) and are fully back at 400 m/s (1440 km/h). Sweep changes the look only. Its handling profile already covers both ends.
+
+- The [aircraft model](../scripts/player/glb_jet_model.gd) turns the wings at up to 15 degrees per second, about twice the real rate, and eases in and out. The `WingSweep` animation in the model file is not used.
+- As the wings go back, the flaps lock first, the spoilers lock at 62 degrees, and the tail loses travel. At 68 degrees the tail lies under the wing and would cut into it at full deflection. The `FLAP_LOCK`, `SPOILER_LOCK`, `TAIL_LIMIT` and `TAIL_TRAVEL` constants set this.
+- Wingtip trails and wing vapor follow the wingtips. The damage display on the HUD sweeps too.
+- Distant jets in large battles do the same in the [far_jet shader](../shaders/far_jet.gdshader), directly from airspeed.
+
+### Adding an aircraft
+
+Put the `.glb` in `assets/models/` and describe it in `KNOWN_MODELS` in the catalog. A second paint scheme only needs `variant_of`, an ID, names and a description. Moving parts are found by node name, listed in `PARTS` in the aircraft model, and must have their hinge along local X. Draw its damage display in [airframe_icon.gd](../scripts/ui/airframe_icon.gd). Without one it uses the F-35A's.
 
 ## Reading the flight HUD
 
@@ -119,7 +134,7 @@ The lower-right **GUN** and **MSL** counters show remaining ammunition. **MSL** 
 
 Within 2 km of a target ahead, the **GUN** reticle shows where rounds fired now will pass relative to it, allowing for its speed and current turn. Put the reticle on the target rather than the nose. It turns amber when a round would hit. With no target in range, a small marker shows the nose line.
 
-**DMG** starts at 0% and reaches 100% at destruction. Red fills the F-35A or MiG-21 silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. A cannon hit costs one point, or 0.75 from an enemy, and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
+**DMG** starts at 0% and reaches 100% at destruction. Red fills your aircraft's silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. A cannon hit costs one point, or 0.75 from an enemy, and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
 
 ### Taking hits
 
@@ -163,7 +178,7 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | --- | --- |
 | App and preferences | [Main menu](../scripts/ui/main_menu.gd) builds an animated 3D backdrop and deploys the selected flight mode scene. [Pause menu](../scripts/ui/pause_menu.gd) handles continuing, restarting, returning to the menu, and editing settings. `Settings` registers input actions at startup and saves preferences to `user://settings.cfg`. Nodes in the `quality` group respond to preset changes. |
 | Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the shared map, player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. Future mission scenes can extend the flight world, set up objectives in `_start_mode()`, and listen to `enemy_lost`. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. |
-| Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to both jets and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, afterburners, and vapor. |
+| Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to every jet and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, swing wings, afterburners, and vapor. |
 | Weapons and targets | [Targeting](../scripts/weapons/targeting.gd) selects and tracks contacts, tests line of sight, and accumulates seeker lock separately from tracking. [Cannon](../scripts/weapons/gun_system.gd) fires along the nose and draws tracers from alternating muzzle markers. Player rounds travel with their tracers, and `predict_impact()` places the HUD reticle. AI rounds hit instantly. [Launcher](../scripts/weapons/missile_launcher.gd) owns hardpoints, ammo, cooldown and reload. [Missile](../scripts/weapons/missile.gd) advances each physics tick and checks collision along its travel segment plus target proximity. `aim_point()` and `fuse_radius()` give jets their exhaust and a six-meter fuse, and every other target its center and 15 meters. `PLAYER_HIT_SCALE` and `ENEMY_HIT_SCALE` adjust both, along with the blast. [Balloons](../scripts/world/target_drone.gd) are bobbing practice targets with three hit points by default. |
 | Terrain and rendering | [Terrain](../scripts/world/terrain.gd) uses seeded height sampling, 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player in grid-sized steps. Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
 | Feedback | [HUD](../scripts/ui/hud.gd) draws flight instruments, radar, target markers and lock, weapons, messages, and score. [AudioBank](../scripts/autoload/audio_bank.gd) caches and plays sounds. See [Sound](#sound). [Explosion](../scripts/fx/explosion.gd) and [spark](../scripts/fx/spark.gd) build transient effects. |
@@ -214,7 +229,7 @@ Complete jets use the [hull shader](../shaders/jet_hull.gdshader) and distant on
 
 Effects must not call the global random functions while a fight is running. Gameplay rolls such as flare diversion share that stream, so use a separate `RandomNumberGenerator`.
 
-[Effect check](../tests/effects.gd) captures each effect from fixed viewpoints and needs a graphical renderer. `--only=launch,guns_side` limits the views. The `hit` view also prints `PASS` or `FAIL` for whether a hit on the player ever whites out the screen:
+[Effect check](../tests/effects.gd) captures each effect from fixed viewpoints and needs a graphical renderer. `--only=launch,guns_side` limits the views. `surfaces` shows the moving parts of every airframe. `sweep` and `sweep_batch` show the F-14A at three airspeeds, complete and as a distant jet. The `hit` view also prints `PASS` or `FAIL` for whether a hit on the player ever whites out the screen:
 
 ```powershell
 godot --path . res://tests/effects.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
@@ -241,14 +256,14 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`, and check both logs for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`, and check both logs for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
 godot --headless --path . --fixed-fps 60 res://tests/large_battle.tscn
 ```
 
-Both accept a part to run on its own, so the parts can run side by side: `-- --part=combat`, `teams` or `modes` for the first, `skies` or `waves` for the second.
+Both accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

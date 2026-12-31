@@ -647,6 +647,9 @@ func _open_hangar() -> void:
 	_refresh_aircraft_ui()
 	if _hangar_deploy_button:
 		_hangar_deploy_button.call_deferred("grab_focus")
+	# The list is longer than its box, and has no size until the panel has been laid out.
+	await get_tree().process_frame
+	(_hangar_list.get_parent() as ScrollContainer).ensure_control_visible(_hangar_buttons[_selected_id])
 
 
 func _close_hangar() -> void:
@@ -696,6 +699,8 @@ func _process(delta: float) -> void:
 	_jet.set_afterburner(1.0)
 	if _jet.has_method("set_control_surfaces"):
 		_jet.set_control_surfaces(0.24, -0.16, 0.0, 0.0, 0.0, delta)
+		# Show swing wings through their whole range.
+		_jet.set_airspeed(lerpf(150.0, 450.0, 0.5 - 0.5 * cos(_time * 0.4)), delta)
 
 	var target_blend := 1.0 if _hangar_panel.visible or _endless_menu.visible else 0.0
 	_hangar_cam_blend = move_toward(_hangar_cam_blend, target_blend, delta * 2.4)

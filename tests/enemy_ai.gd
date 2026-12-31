@@ -1,7 +1,10 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/enemy_ai.tscn.
-## Add -- --part=combat, --part=teams, --part=acts or --part=modes to run one part.
+## Add -- --part=airframes, combat, teams, acts or modes to run one part.
+## The preset moves of newer jets have a part each: acts_f14a, acts_f15c, acts_mig29a and acts_typhoon.
 
+const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
+const ICON := preload("res://scripts/ui/airframe_icon.gd")
 const SETUP := preload("res://scripts/world/endless_setup.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
@@ -40,12 +43,17 @@ func _run() -> void:
 	var original_setup := Settings.endless_setup
 	Settings.selected_aircraft = "f35a"
 	Settings.endless_setup = SETUP.normalize({})
+	if _wants("airframes"):
+		await _free_flight(_airframes)
 	if _wants("combat"):
 		await _free_flight(_combat)
 	if _wants("teams"):
 		await _free_flight(_teams)
 	if _wants("acts"):
 		await _free_flight(_acts)
+	for id: String in ["f14a", "f15c", "mig29a", "typhoon"]:
+		if _wants("acts_" + id):
+			await _free_flight(_twin_acts.bind(id))
 	if _wants("modes"):
 		# Keep the runner under the root while the deployment buttons replace the active scene.
 		get_tree().current_scene = null
@@ -66,6 +74,122 @@ func _free_flight(checks: Callable) -> void:
 	await checks.call()
 	world.queue_free()
 	await _step(2)
+
+
+## Every aircraft in the hangar, and the moving parts of the newer ones.
+func _airframes() -> void:
+	player.set_physics_process(false)
+	var ids := CATALOG.get_all().map(func(model): return model.id)
+	_check("The hangar offers eleven aircraft with unique IDs", ids.size() == 11 and ids.all(func(id): return ids.count(id) == 1))
+	for id: String in ids:
+		player.apply_aircraft(id)
+		var spec: Dictionary = player.aircraft_spec
+		var nozzles: Array = player.model._resolve_exhaust_positions()
+		var matched: bool = nozzles.size() == spec.exhaust_offsets.size() \
+			and nozzles.all(func(at): return spec.exhaust_offsets.any(func(offset): return offset.distance_to(at) < 0.01))
+		_check("%s loads with its nozzles where the catalog says" % id, player.model.is_loaded() and matched)
+		var icon := ICON.new(id)
+		var drawable := true
+		for step in 13:
+			var shape: PackedVector2Array = icon.outline(deg_to_rad(step * 4.0))
+			drawable = drawable and not Geometry2D.triangulate_polygon(shape).is_empty()
+			for damage in [0.05, 0.3, 0.55, 0.8, 0.95]:
+				for part in world.hud._filled_region(shape, icon.height, damage):
+					drawable = drawable and not Geometry2D.triangulate_polygon(part).is_empty()
+		_check("%s has a damage display that always draws" % id, drawable)
+	for id: String in ["f14a_sundown", "f15c_redline", "mig29a_splinter", "typhoon_kestrel"]:
+		var painted := CATALOG.get_by_id(id)
+		var plain := CATALOG.get_by_id(id.get_slice("_", 0))
+		_check("%s differs from its base only in paint" % id, painted.model_path != plain.model_path
+			and painted.flight_profile == plain.flight_profile and painted.collision_size == plain.collision_size and painted.role == plain.role)
+	_moving_parts()
+	await _swing_wings()
+	player.apply_aircraft("f35a")
+	player.set_physics_process(true)
+
+
+## How far a part has turned from rest around its hinge, in degrees. Positive lowers the trailing edge.
+func _turned(part: String) -> float:
+	var turn: Basis = player.model._rests[part].basis.inverse() * player.model._parts[part].basis
+	return rad_to_deg(atan2(turn.y.z, turn.y.y))
+
+
+func _moving_parts() -> void:
+	player.apply_aircraft("typhoon")
+	player.model.set_control_surfaces(1.0, 0.0, 0.0, 1.0, 0.0, 10.0)
+	_check("Typhoon foreplanes and elevons work together to pitch up", _turned("canard_l") > 10.0 and _turned("canard_r") > 10.0 and _turned("elevoninner_l") < -10.0 and _turned("elevonouter_r") < -8.0)
+	player.model.set_control_surfaces(0.0, 1.0, 0.0, 0.0, 0.0, 10.0)
+	_check("Rolling left lowers the right elevons and raises the left ones", _turned("elevonouter_r") > 10.0 and _turned("elevonouter_l") < -10.0 and absf(_turned("canard_l")) < 0.1)
+	for id in ["f14a", "f15c", "typhoon"]:
+		player.apply_aircraft(id)
+		player.model.set_control_surfaces(0.0, 0.0, 0.0, 1.0, 0.0, 10.0)
+		_check("%s opens its airbrake upward from the front hinge" % id, _turned("airbrake") < -40.0)
+
+
+func _swing_wings() -> void:
+	player.apply_aircraft("f14a")
+	var model: Node3D = player.model
+	var full := deg_to_rad(48.0)
+	model.set_airspeed(170.0)
+	_check("Wings are spread at cruise speed", model.sweep() == 0.0)
+	model.set_control_surfaces(0.0, 1.0, 0.0, 0.0, 1.0, 10.0)
+	_check("Spread wings use flaps, and spoilers on the dropping wing only", _turned("flap_l") > 20.0 and _turned("spoiler_l") < -35.0 and absf(_turned("spoiler_r")) < 0.1)
+	model.set_control_surfaces(1.0, 0.0, 0.0, 0.0, 0.0, 10.0)
+	_check("The tail has its full travel", _turned("stabilator_l") < -21.0)
+	var spread_tip: Vector3 = model._tip_anchor
+
+	# Accelerate at once to full speed and watch the wings follow.
+	var fastest := 0.0
+	var furthest := 0.0
+	var steady := true
+	var seconds := 0.0
+	while absf(model.sweep() - full) > 0.001 and seconds < 10.0:
+		var before: float = model.sweep()
+		model.set_airspeed(500.0, 1.0 / 60.0)
+		seconds += 1.0 / 60.0
+		steady = steady and model.sweep() > before
+		fastest = maxf(fastest, (model.sweep() - before) * 60.0)
+	for i in 120:
+		model.set_airspeed(500.0, 1.0 / 60.0)
+		furthest = maxf(furthest, model.sweep())
+	_check("Wings sweep back smoothly in %.1f s without overshooting" % seconds, steady and seconds > 3.0 and seconds < 6.0 and fastest <= model.SWEEP_RATE + 0.001 and furthest < full + 0.002)
+	var tip: Vector3 = model._tip_anchor
+	_check("Wingtip vapor follows the wing: %s to %s" % [spread_tip, tip], tip.x < spread_tip.x - 3.0 and tip.z > spread_tip.z + 3.0
+		and (model._wing_vapor.material_override as ShaderMaterial).get_shader_parameter("tip") == tip)
+	var left: Node3D = model._parts.wing_l
+	var right: Node3D = model._parts.wing_r
+	_check("Both wings mirror each other", (left.basis * Vector3.LEFT).is_equal_approx((right.basis * Vector3.RIGHT) * Vector3(-1, 1, 1)) and (right.basis * Vector3.RIGHT).z > 0.7)
+	model.set_control_surfaces(1.0, 1.0, 0.0, 1.0, 1.0, 10.0)
+	_check("Swept wings lock flaps and spoilers and limit the tail", absf(_turned("flap_l")) < 0.1 and absf(_turned("spoiler_l")) < 0.1 and absf(_turned("stabilator_l")) < 9.1 and absf(_turned("stabilator_r")) < 9.1)
+
+	# The real flight loop drives them too.
+	player.respawn()
+	_check("A respawned jet has its wings set for its speed", is_equal_approx(player.model.sweep(), CATALOG.wing_sweep(player.aircraft_spec, player.speed)))
+	player.position = Vector3(0, 3000, 1800)
+	player.set_physics_process(true)
+	Input.action_press("throttle_up")
+	await _step(60 * 9)
+	Input.action_release("throttle_up")
+	var fast: float = player.model.sweep()
+	Input.action_press("throttle_down")
+	await _step(60 * 7)
+	Input.action_release("throttle_down")
+	_check("In flight they go back at full power and forward under the airbrake: %d then %d deg" % [rad_to_deg(fast), rad_to_deg(player.model.sweep())], fast > full * 0.9 and player.model.sweep() < full * 0.1)
+	player.set_physics_process(false)
+
+	# Distant jets bend the same mesh in a shader.
+	var mesh: ArrayMesh = world.battle.FAR_MESH.build(player.aircraft_spec)
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var sides: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var marked := sides.size() == points.size()
+	var widest := 0.0
+	for i in sides.size():
+		marked = marked and (sides[i].x == 0.0 or signf(points[i].x) == sides[i].x)
+		if sides[i].x == 0.0:
+			widest = maxf(widest, absf(points[i].x))
+	var hinge: Vector3 = (mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter("wing_hinge")
+	_check("Distant jets sweep only their wings, around the same hinge", marked and sides.has(Vector2(1, 0)) and sides.has(Vector2(-1, 0)) and widest < 5.2 and hinge.is_equal_approx(right.position))
 
 
 func _combat() -> void:
@@ -124,7 +248,7 @@ func _hold(altitude: float, start_speed: float, climb: float, pitch: float, boos
 func _handling() -> void:
 	var pose := player.global_transform
 	var turns := {}
-	for id in ["mig21bis", "f35a"]:
+	for id in ["mig21bis", "f35a", "f14a", "f15c", "mig29a", "typhoon"]:
 		player.apply_aircraft(id)
 		_hold(1000.0, 200.0, 0.0, 1.0, 0.6, 0.7)
 		turns[id] = rad_to_deg(player._pitch_vel)
@@ -136,6 +260,8 @@ func _handling() -> void:
 		_check("%s climbs slower and dives faster than level: %d, %d, %d" % [id, climb, dive, level], climb < level * 0.96 and climb > level * 0.85 and dive > level * 1.08 and dive < level * 1.13)
 		_check("%s accelerates slower in thin air" % id, _hold(4000.0, 200.0, 0.0, 0.0, 1.0, 2.5) < _hold(1000.0, 200.0, 0.0, 0.0, 1.0, 2.5) - 50.0)
 	_check("Turn rates stay near Ace Combat 7: %d and %d deg/s" % [turns.f35a, turns.mig21bis], absf(turns.f35a - 32.0) < 2.0 and absf(turns.mig21bis - 28.0) < 2.0)
+	_check("Newer jets turn between the MiG-21 and the F-35A: %s" % turns, ["mig29a", "f15c", "f14a", "typhoon"].all(func(id): return turns[id] > turns.mig21bis and turns[id] < turns.f35a))
+	player.apply_aircraft("f35a")
 	player.global_transform = pose
 	player.respawn()
 
@@ -903,18 +1029,32 @@ func _hunter_limit() -> void:
 	await _step(2)
 
 
-## Every rank flies every preset move, in both aircraft families.
 func _acts() -> void:
 	seed(1717)
 	player.set_physics_process(false)
-	for id in ["f35a", "mig21bis"]:
+	await _fly_acts(["f35a", "mig21bis"])
+	await _act_timing()
+	await _braking()
+	player.set_physics_process(true)
+
+
+## Faster jets need more room to pull out of a dive.
+func _twin_acts(id: String) -> void:
+	seed(1717)
+	await _dive(id, PILOT.Difficulty.PILOT)
+	await _dive(id, PILOT.Difficulty.ACE)
+	player.set_physics_process(false)
+	await _fly_acts([id])
+	player.set_physics_process(true)
+
+
+## Every rank flies every preset move in each of these aircraft.
+func _fly_acts(ids: Array) -> void:
+	for id: String in ids:
 		for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
 			for act: int in PILOT.Act.values():
 				if act != PILOT.Act.NONE:
 					await _fly_act(id, level, act)
-	await _act_timing()
-	await _braking()
-	player.set_physics_process(true)
 
 
 func _fly_act(id: String, level: int, act: int) -> void:

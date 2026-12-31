@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## Heading-up flight instruments, targeting, stores and airframe status.
 
+const AIRFRAME_ICON := preload("res://scripts/ui/airframe_icon.gd")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const GREEN := Color("86ff9a")
 const DIM := Color("b0e7c1")
@@ -49,19 +50,10 @@ var _far_radar := Control.new()
 var _far_allies: PackedVector2Array
 var _far_hostiles: PackedVector2Array
 
-# Half profiles from nose to nozzle, mirrored about the aircraft centerline.
-var _lightning := _mirror([
-	Vector2(0, 0), Vector2(5, 13), Vector2(8, 32), Vector2(14, 38),
-	Vector2(15, 51), Vector2(53, 84), Vector2(53, 96), Vector2(49, 98),
-	Vector2(16, 94), Vector2(15, 105), Vector2(31, 125), Vector2(31, 140),
-	Vector2(12, 132), Vector2(9, 124), Vector2(7, 127), Vector2(6, 136), Vector2(0, 136)
-])
-var _fishbed := _mirror([
-	Vector2(0, 0), Vector2(2, 6), Vector2(5, 6), Vector2(7, 26), Vector2(7, 46),
-	Vector2(38, 96), Vector2(38, 103), Vector2(7, 96), Vector2(6, 111),
-	Vector2(20, 131), Vector2(20, 137), Vector2(5, 132), Vector2(4, 144), Vector2(0, 144)
-])
-var _missile_shape := _mirror([
+var _icon: AIRFRAME_ICON
+var _icon_id := ""
+var _icon_sweep := 0.0
+var _missile_shape := AIRFRAME_ICON.mirror([
 	Vector2(0, 0), Vector2(3, 8), Vector2(3, 31), Vector2(7, 38), Vector2(7, 42),
 	Vector2(3, 42), Vector2(3, 71), Vector2(9, 81), Vector2(9, 88),
 	Vector2(3, 87), Vector2(3, 91), Vector2(0, 91)
@@ -590,7 +582,7 @@ func _draw_stores(view: Vector2) -> void:
 		_text(origin + Vector2(70, 0), "RLD", 16, AMBER)
 
 	var nose := origin + Vector2(88, 94)
-	_draw_airframe(nose, jet.aircraft_spec.id.begins_with("mig21"), damage)
+	_draw_airframe(nose, damage)
 	for i in launcher.hardpoints.size():
 		var side := signf(launcher.hardpoints[i].position.x)
 		var mount := nose + Vector2(side * 80, 42)
@@ -613,49 +605,38 @@ func _draw_counter(pos: Vector2, label: String, value: String, color: Color) -> 
 	_text(pos, value, 25, color, HORIZONTAL_ALIGNMENT_RIGHT, 178)
 
 
-func _mirror(profile: Array) -> PackedVector2Array:
-	var outline := PackedVector2Array(profile)
-	for i in range(profile.size() - 2, -1, -1):
-		outline.append(Vector2(-profile[i].x, profile[i].y))
-	return outline
-
-
 func _filled_region(shape: PackedVector2Array, height: float, level: float) -> Array[PackedVector2Array]:
 	if level <= 0.0:
 		return []
 	if level >= 1.0:
 		return [shape]
 	var y := height * (1.0 - level)
-	var mask := PackedVector2Array([Vector2(-60, y), Vector2(60, y), Vector2(60, height), Vector2(-60, height)])
+	var mask := PackedVector2Array([Vector2(-80, y), Vector2(80, y), Vector2(80, height), Vector2(-80, height)])
 	return Geometry2D.intersect_polygons(shape, mask)
 
 
-func _draw_airframe(nose: Vector2, delta_wing: bool, damage: int) -> void:
+func _draw_airframe(nose: Vector2, damage: int) -> void:
+	if _icon_id != jet.aircraft_spec.id:
+		_icon_id = jet.aircraft_spec.id
+		_icon = AIRFRAME_ICON.new(_icon_id)
+	if is_instance_valid(jet.model): # A wreck takes the model with it.
+		_icon_sweep = jet.model.sweep()
 	canvas.draw_set_transform(nose)
-	var shape := _fishbed if delta_wing else _lightning
-	var height := 144.0 if delta_wing else 140.0
+	var shape := _icon.outline(_icon_sweep)
 	canvas.draw_colored_polygon(shape, Color(INK, 0.76))
 	canvas.draw_colored_polygon(shape, Color(GREEN, 0.25))
-	for part in _filled_region(shape, height, damage * 0.01):
+	for part in _filled_region(shape, _icon.height, damage * 0.01):
 		canvas.draw_colored_polygon(part, Color(RED, 0.94))
 	var pen := WHITE if damage > 0 else GREEN
 	_stroke(shape, RED if damage == 100 else GREEN, 1.9)
 	# Canopy, spine, control surfaces and exhaust.
-	var canopy := _mirror([Vector2(0, 20), Vector2(3, 29), Vector2(3, 39), Vector2(0, 46)])
-	canvas.draw_polyline(canopy, pen, 1.4, true)
-	canvas.draw_line(Vector2(0, 46), Vector2(0, 126), pen, 1.2, true)
+	canvas.draw_polyline(_icon.canopy, pen, 1.4, true)
+	canvas.draw_line(_icon.canopy[_icon.canopy.size() / 2], Vector2(0, _icon.spine), pen, 1.2, true)
 	for side in [-1, 1]:
 		canvas.draw_set_transform(nose, 0, Vector2(side, 1))
-		if delta_wing:
-			canvas.draw_polyline(PackedVector2Array([Vector2(7, 46), Vector2(7, 96), Vector2(4, 132)]), pen, 1.2, true)
-			canvas.draw_line(Vector2(7, 89), Vector2(36, 96), pen, 1.2, true)
-			canvas.draw_line(Vector2(5, 123), Vector2(20, 132), pen, 1.2, true)
-		else:
-			canvas.draw_polyline(PackedVector2Array([Vector2(7, 31), Vector2(10, 63), Vector2(8, 103), Vector2(5, 124)]), pen, 1.2, true)
-			canvas.draw_line(Vector2(15, 51), Vector2(16, 94), pen, 1.2, true)
-			canvas.draw_line(Vector2(16, 86), Vector2(53, 91), pen, 1.2, true)
-			canvas.draw_polyline(PackedVector2Array([Vector2(11, 94), Vector2(23, 119), Vector2(15, 114), Vector2(11, 94)]), pen, 1.2, true)
-	canvas.draw_line(Vector2(-5, height - 10), Vector2(5, height - 10), pen, 1.4, true)
+		for line in _icon.details:
+			canvas.draw_polyline(line, pen, 1.2, true)
+	canvas.draw_line(Vector2(-5, _icon.height - 10), Vector2(5, _icon.height - 10), pen, 1.4, true)
 
 
 func _draw_warnings(view: Vector2) -> void:

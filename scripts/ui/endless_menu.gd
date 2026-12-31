@@ -125,7 +125,7 @@ func _build_team(parent: Control, side: String, title: String, accent: Color) ->
 	tally.size_flags_horizontal = SIZE_EXPAND_FILL
 	var labels := _line(column)
 	_label(labels, "COUNT", 14, MUTED).custom_minimum_size.x = 120
-	_label(labels, "AIRCRAFT", 14, MUTED).custom_minimum_size.x = 202
+	_label(labels, "AIRCRAFT", 14, MUTED).custom_minimum_size.x = 228
 	_label(labels, "PILOT SKILL", 14, MUTED)
 	var scroll := ScrollContainer.new()
 	scroll.follow_focus = true
@@ -173,7 +173,7 @@ func _rebuild(side: String, focus_index := -1) -> void:
 		var minus := _repeat_button(quantity, "-", _adjust.bind(side, i, -1))
 		var number := _count_field(quantity, side, i)
 		var plus := _repeat_button(quantity, "+", _adjust.bind(side, i, 1))
-		var aircraft := _choice(row, _models, flight, "aircraft", 202)
+		var aircraft := _choice(row, _models, flight, "aircraft", 228)
 		var skill := _choice(row, SETUP.skills(hostile), flight, "skill", 146)
 		var remove := _button(row, "×", _remove_flight.bind(side, i), 38)
 		remove.tooltip_text = "Remove flight"
