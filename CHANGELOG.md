@@ -21,6 +21,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 - Novice pilots with nobody to fight no longer fly into the ground. ([#21])
 - Novices no longer crash when the edge of the map cuts a stunt dive short. ([#22])
+- The main menu shows your saved quality level when it opens, instead of always "HIGH". ([#24])
 
 ## Campaign foundation: December 31, 2026
 
@@ -106,3 +107,4 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 [#21]: https://github.com/Lowder2/above-cloud/pull/21
 [#22]: https://github.com/Lowder2/above-cloud/pull/22
 [#23]: https://github.com/Lowder2/above-cloud/pull/23
+[#24]: https://github.com/Lowder2/above-cloud/pull/24

@@ -285,10 +285,16 @@ func _progress() -> void:
 	await _step(2)
 	_check("Such a rehearsal does not count as flown", world.state == world.State.COMPLETE and Campaign.completed.is_empty())
 
+	var saved_quality := Settings.quality
+	Settings.quality = 0
 	get_tree().change_scene_to_file(MENU)
 	await get_tree().scene_changed
 	await _step(2)
 	var menu := get_tree().current_scene
+	_check("The menu opens with the saved quality", menu._quality_button.text == "QUALITY: LOW")
+	Settings.quality = saved_quality
+	Settings._notify_quality()
+	_check("It follows a change of quality", menu._quality_button.text == "QUALITY: %s" % Settings.QUALITY_NAMES[saved_quality])
 	Campaign.clear_checkpoint()
 	Campaign.complete("shakedown", 1500, 130.0)
 	menu._open_hangar()
