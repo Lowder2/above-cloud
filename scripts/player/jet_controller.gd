@@ -12,6 +12,7 @@ const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
+const FLYBY := preload("res://scripts/fx/flyby.gd")
 const FLARE_COOLDOWN := 4.0
 const FLARE_DIVERSION_CHANCE := 0.90
 const PLAYER_HEALTH := 18
@@ -121,6 +122,7 @@ var _afterburner: AudioStreamPlayer3D
 var _wind: AudioStreamPlayer3D
 var _alarm: AudioStreamPlayer
 var _flare_sound: AudioStreamPlayer3D
+var _flyby: FLYBY
 
 
 func configure_ai(difficulty: int, aircraft_id: String, terrain: Node3D, hostile: bool) -> void:
@@ -272,9 +274,10 @@ func set_detailed(value: bool) -> void:
 		gun.build_effects()
 		_build_audio()
 		return
-	for player in [_engine, _turbine, _afterburner, _wind, _alarm, _flare_sound]:
-		player.queue_free()
-	gun.hide_flash()
+	for sound in [_engine, _turbine, _afterburner, _wind, _alarm, _flare_sound, _flyby]:
+		if sound:
+			sound.queue_free()
+	gun.cease_fire()
 	model.clear_trails()
 	model.set_afterburner(0.0)
 	remove_child(model)
@@ -285,9 +288,11 @@ func set_detailed(value: bool) -> void:
 func _build_audio() -> void:
 	_engine = AudioStreamPlayer3D.new()
 	_engine.stream = AudioBank.stream("engine")
-	_engine.unit_size = 32.0
-	_engine.max_distance = 1400.0
-	_engine.volume_db = -5.0
+	# Other aircraft need to carry over the player's own engine.
+	_engine.unit_size = 80.0 if pilot else 32.0
+	_engine.max_distance = 2200.0
+	_engine.volume_db = -11.0
+	_engine.max_db = 3.0 if pilot else -1.0
 	add_child(_engine)
 	_engine.play()
 
@@ -301,9 +306,10 @@ func _build_audio() -> void:
 
 	_afterburner = AudioStreamPlayer3D.new()
 	_afterburner.stream = AudioBank.stream("afterburner")
-	_afterburner.unit_size = 40.0
-	_afterburner.max_distance = 1800.0
+	_afterburner.unit_size = 100.0 if pilot else 40.0
+	_afterburner.max_distance = 2600.0
 	_afterburner.volume_db = -60.0
+	_afterburner.max_db = 3.0 if pilot else 0.0
 	add_child(_afterburner)
 	_afterburner.play()
 
@@ -311,7 +317,7 @@ func _build_audio() -> void:
 	_wind.stream = AudioBank.stream("wind")
 	_wind.unit_size = 40.0
 	_wind.max_distance = 500.0
-	_wind.volume_db = -20.0
+	_wind.volume_db = -28.0
 	add_child(_wind)
 	_wind.play()
 
@@ -322,9 +328,13 @@ func _build_audio() -> void:
 
 	_flare_sound = AudioStreamPlayer3D.new()
 	_flare_sound.stream = AudioBank.stream("flares")
-	_flare_sound.unit_size = 20.0
-	_flare_sound.max_distance = 550.0
+	_flare_sound.unit_size = 30.0
+	_flare_sound.max_distance = 900.0
 	add_child(_flare_sound)
+
+	if pilot:
+		_flyby = FLYBY.new("jet_flyby", 0.55, 220.0, 140.0)
+		add_child(_flyby)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -579,13 +589,18 @@ func _handle_energy(delta: float) -> void:
 
 func _update_effects(delta: float) -> void:
 	var speed_norm := clampf(speed / _speed_ab, 0.0, 1.0)
-	_engine.pitch_scale = 0.68 + throttle * 0.52 + afterburner_level * 0.18
-	_engine.volume_db = lerpf(-11.0, -3.0, clampf(throttle * 0.8 + afterburner_level * 0.25, 0.0, 1.0))
-	_turbine.pitch_scale = 0.62 + throttle * 0.72 + speed_norm * 0.22
-	_turbine.volume_db = lerpf(-26.0, -13.5, clampf(throttle, 0.0, 1.0))
-	_afterburner.pitch_scale = 0.85 + afterburner_level * 0.28
-	_afterburner.volume_db = lerpf(-60.0, -2.5, clampf(afterburner_level, 0.0, 1.0))
-	_wind.volume_db = lerpf(-27.0, -9.0, speed_norm)
+	var doppler := 1.0
+	if _flyby:
+		_flyby.update(velocity, delta)
+		doppler = _flyby.doppler
+	_engine.pitch_scale = doppler * (0.68 + throttle * 0.52 + afterburner_level * 0.18)
+	var engine_gain := 5.0 if pilot else 0.0
+	_engine.volume_db = engine_gain + lerpf(-17.0, -9.0, clampf(throttle * 0.8 + afterburner_level * 0.25, 0.0, 1.0))
+	_turbine.pitch_scale = doppler * (0.62 + throttle * 0.72 + speed_norm * 0.22)
+	_turbine.volume_db = lerpf(-27.0, -15.0, clampf(throttle, 0.0, 1.0))
+	_afterburner.pitch_scale = doppler * (0.85 + afterburner_level * 0.28)
+	_afterburner.volume_db = lerpf(-60.0, -8.0, clampf(afterburner_level, 0.0, 1.0))
+	_wind.volume_db = lerpf(-36.0, -18.0, speed_norm)
 	_wind.pitch_scale = 0.8 + clampf(speed / _speed_max, 0.0, 1.4) * 0.35
 	model.set_afterburner(afterburner_level)
 	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
@@ -637,11 +652,13 @@ func missile_inbound() -> bool:
 	return not inbound.is_empty()
 
 
-func take_damage(amount: int, _missile_hit := false) -> bool:
+func take_damage(amount: int, missile_hit := false) -> bool:
 	if dead or invulnerable > 0.0 or amount <= 0:
 		return false
 	health = maxi(health - amount, 0)
 	add_camera_shake(0.35 * amount)
+	if detailed and not missile_hit and health > 0:
+		AudioBank.play_at("hull_hit", global_position, 60.0, 0.0, self)
 	if health == 0:
 		_crash()
 	return true
@@ -677,10 +694,10 @@ func _crash() -> void:
 		model.visible = false
 		var boom := EXPLOSION.new()
 		boom.blast_scale = 1.7
+		boom.surface = EXPLOSION.Surface.GROUND if global_position.y >= 2.2 else EXPLOSION.Surface.WATER
+		# The blast picks its sound position on entering the tree.
+		boom.position = global_position
 		get_tree().current_scene.add_child(boom)
-		boom.global_position = global_position
-		if not pilot:
-			AudioBank.play_ui("explosion", 0.05, -2.0)
 	speed = 0.0
 	velocity = Vector3.ZERO
 	add_camera_shake(2.2)

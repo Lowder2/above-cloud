@@ -184,12 +184,14 @@ func _build_ui() -> void:
 
 
 func _build_audio() -> void:
-	# Sounds are synthesized on first use, which would stall the first shot or explosion.
-	for sound in ["gun", "hit", "beep", "flares", "missile_launch", "missile_motor", "missile_warning", "missile_impact", "explosion"]:
+	# Load every combat sound now, since loading one mid-flight could stall the first shot or explosion.
+	for sound in ["gun", "gun_tail", "bullet_pass", "bullet_ground", "hull_hit", "hit", "beep", "flares",
+			"missile_launch", "missile_motor", "missile_flyby", "missile_warning", "jet_flyby", "wreck_fall",
+			"airframe_kill", "missile_impact", "explosion", "ground_impact", "water_impact"]:
 		AudioBank.stream(sound)
 	_ambience = AudioStreamPlayer.new()
 	_ambience.stream = AudioBank.stream("wind")
-	_ambience.volume_db = -25.0
+	_ambience.volume_db = -33.0
 	add_child(_ambience)
 	_ambience.play()
 

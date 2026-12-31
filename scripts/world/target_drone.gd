@@ -162,8 +162,8 @@ func _die(missile_hit: bool) -> void:
 	if not missile_hit:
 		var boom := EXPLOSION.new()
 		boom.blast_scale = 1.55
+		boom.position = global_position + Vector3(0.0, 1.4, 0.0)
 		get_tree().current_scene.add_child(boom)
-		boom.global_position = global_position + Vector3(0.0, 1.4, 0.0)
 		AudioBank.play_ui("hit", 0.1, -6.0)
 	destroyed.emit(global_position)
 	queue_free()

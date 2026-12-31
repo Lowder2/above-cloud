@@ -23,6 +23,7 @@ const VAPOR_RANGE := 500.0 # Wing vapor is thinner than a pixel beyond this.
 const PLAYER_HUNTERS := 12
 const WRECK_TIME := 2.6
 const MAX_BLASTS := 256
+const BLAST_REACH := 240.0 # Distant blasts are a rumble under the nearby fight.
 const MISSILE_SLOTS := 1024
 const STRIDE := 20 # 12 transform, 4 color and 4 custom floats per instance.
 
@@ -212,6 +213,7 @@ func _physics_process(delta: float) -> void:
 	for i in range(_wrecks.size() - 1, -1, -1):
 		if now >= _wrecks[i].until:
 			_wrecks[i].batch.release(_wrecks[i].slot)
+			AudioBank.play_at("explosion", _wrecks[i].end, BLAST_REACH)
 			_wrecks.remove_at(i)
 	for batch: Batch in _flocks.values():
 		batch.upload(now)
@@ -335,7 +337,7 @@ func _exit_tree() -> void:
 
 func shoot_down(jet: CharacterBody3D) -> void:
 	if jet.health > 0:
-		add_blast(jet.global_position, 1.7)
+		_blast(jet.global_position, 1.7, "ground_impact" if jet.global_position.y >= 2.2 else "water_impact")
 		retire(jet)
 		return
 	# Leave the airframe tumbling on its last course until it explodes.
@@ -346,9 +348,10 @@ func shoot_down(jet: CharacterBody3D) -> void:
 	batch.write(slot, jet.global_transform,
 		Color(-0.12, 0.0, [-1.0, 1.0].pick_random() * randf_range(0.75, 1.8), 2.0 + fall),
 		Color(motion.x, motion.y, motion.z, now))
-	add_blast(jet.global_position, 0.6)
-	add_blast(_falling(jet.global_position, motion, fall), 2.1, fall)
-	_wrecks.append({"batch": batch, "slot": slot, "until": now + fall + 0.1})
+	_blast(jet.global_position, 0.6, "airframe_kill")
+	var end := _falling(jet.global_position, motion, fall)
+	draw_blast(end, 2.1, fall)
+	_wrecks.append({"batch": batch, "slot": slot, "until": now + fall + 0.1, "end": end})
 	retire(jet)
 
 
@@ -368,9 +371,14 @@ func _fall_time(from: Vector3, motion: Vector3) -> float:
 
 
 ## A fireball drawn entirely by the GPU. The oldest is replaced when all are in use.
-func add_blast(at: Vector3, size: float, delay := 0.0) -> void:
+func draw_blast(at: Vector3, size: float, delay := 0.0) -> void:
 	_next_blast = (_next_blast + 1) % MAX_BLASTS
 	_blasts.write(_next_blast, Transform3D(Basis.IDENTITY, at), Color(), Color(now + delay, size, 0.0, randf()))
+
+
+func _blast(at: Vector3, size: float, sound: String) -> void:
+	draw_blast(at, size)
+	AudioBank.play_at(sound, at, BLAST_REACH)
 
 
 func add_flash(at: Vector3, size: float) -> void:
@@ -429,7 +437,7 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 	missile.position += missile.direction * missile.speed * delta
 	if missile.position.y < 0.0 or (missile.position.y < summit \
 			and missile.position.y < terrain.sample_height(missile.position.x, missile.position.z)):
-		add_blast(missile.position, 0.85)
+		_blast(missile.position, 0.85, "ground_impact" if missile.position.y >= 0.0 else "water_impact")
 		return false
 	missile.speed = minf(missile.speed + MISSILE.ACCEL * (1.25 if missile.flight_time < MISSILE.BOOST_TIME else 0.7) * delta, MISSILE.MAX_SPEED)
 	if not is_instance_valid(missile.target) or not missile.target.alive:
@@ -441,7 +449,7 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 	var closest := Geometry3D.get_closest_point_to_segment(point, previous, missile.position)
 	if closest.distance_to(point) < MISSILE.PROXIMITY_RADIUS:
 		var hit: bool = target is CharacterBody3D and target.take_damage(MISSILE.DAMAGE, true)
-		add_blast(closest, 1.6 if hit else 0.85)
+		_blast(closest, 1.6 if hit else 0.85, "missile_impact" if hit else "explosion")
 		return false
 	var desired := (point - missile.position).normalized()
 	var angle := missile.direction.angle_to(desired)

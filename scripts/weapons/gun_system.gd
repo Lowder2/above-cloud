@@ -10,6 +10,7 @@ const FIRE_INTERVAL := 0.055
 const MAX_RANGE := 3200.0
 const RETICLE_RANGE := 2000.0
 const TARGET_HIT_RADIUS := 10.5
+const NEAR_MISS_RADIUS := 45.0
 
 @export var jet: Node3D
 
@@ -20,7 +21,9 @@ var ammo := MAX_AMMO
 var _timer := 0.0
 var _muzzle_index := 0
 var _flash_time := 0.0
-var _sfx: AudioStreamPlayer3D
+var _burst: AudioStreamPlayer3D
+var _burst_tail: AudioStreamPlayer3D
+var _burst_left := 0.0
 var _flash: OmniLight3D
 var _muzzle_flash_mesh: SphereMesh
 var _tracer_mesh: BoxMesh
@@ -39,14 +42,11 @@ func _ready() -> void:
 
 ## Distant jets skip these nodes until they come close to the player.
 func build_effects() -> void:
-	if _sfx != null:
+	if _burst != null:
 		return
-	_sfx = AudioStreamPlayer3D.new()
-	_sfx.stream = AudioBank.stream("gun")
-	_sfx.unit_size = 14.0
-	_sfx.max_distance = 700.0
-	_sfx.volume_db = -3.0
-	add_child(_sfx)
+	# A continuous burst while the trigger is held, then the echo of its last round.
+	_burst = _build_player("gun")
+	_burst_tail = _build_player("gun_tail")
 
 	_flash = OmniLight3D.new()
 	_flash.light_color = Color(1.0, 0.8, 0.42)
@@ -92,7 +92,23 @@ func build_effects() -> void:
 			_muzzle_flashes.append(mf)
 
 
+func _build_player(sound: String) -> AudioStreamPlayer3D:
+	var player := AudioStreamPlayer3D.new()
+	player.stream = AudioBank.stream(sound)
+	player.unit_size = 34.0
+	player.max_distance = 1600.0
+	player.volume_db = -2.0 if jet.pilot else -7.0
+	player.max_db = 3.0 if jet.pilot else -1.0
+	add_child(player)
+	return player
+
+
 func _physics_process(delta: float) -> void:
+	if _burst_left > 0.0:
+		_burst_left -= delta
+		if _burst_left <= 0.0:
+			_burst.stop()
+			_burst_tail.play()
 	_flash_time = maxf(_flash_time - delta, 0.0)
 	var flash_on := _flash_time > 0.0
 	_flash.visible = flash_on
@@ -107,7 +123,9 @@ func _physics_process(delta: float) -> void:
 		_fire()
 
 
-func hide_flash() -> void:
+func cease_fire() -> void:
+	_burst_left = 0.0
+	_burst.stop()
 	_flash_time = 0.0
 	_flash.visible = false
 	for mf in _muzzle_flashes:
@@ -183,10 +201,14 @@ func _fire() -> void:
 	if hit_target != null and is_instance_valid(hit_target):
 		if hit_target.has_method("take_damage"):
 			hit_target.take_damage(1)
-		AudioBank.play_ui("hit", 0.08, -9.0)
+		if not jet.pilot:
+			AudioBank.play_ui("hit", 0.08, -9.0)
 		_spawn_spark(end_pos, Vector3.UP)
 	elif not hit.is_empty():
 		_spawn_spark(hit.position, hit.normal)
+		AudioBank.play_at("bullet_ground", hit.position, 80.0)
+	if jet.pilot:
+		_crack_past_camera(from, end_pos)
 
 	var muzzle := _next_muzzle()
 	var start := muzzle.global_position
@@ -194,9 +216,22 @@ func _fire() -> void:
 	_spawn_tracer(start, travel, start.distance_to(end_pos))
 	_flash.position = muzzle.position
 	_flash_time = 0.055
-	_sfx.pitch_scale = randf_range(0.94, 1.08)
-	_sfx.play()
+	_burst_left = FIRE_INTERVAL * 1.8
+	if not _burst.playing:
+		_burst.pitch_scale = randf_range(0.97, 1.03)
+		_burst.play()
 	jet.add_camera_shake(0.14)
+
+
+func _crack_past_camera(from: Vector3, to: Vector3) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var ear := camera.global_position
+	var closest := Geometry3D.get_closest_point_to_segment(ear, from, to)
+	# Rounds leaving a gun beside the camera have not passed it.
+	if closest.distance_to(ear) < NEAR_MISS_RADIUS and closest.distance_to(from) > NEAR_MISS_RADIUS:
+		AudioBank.play_at("bullet_pass", closest, 25.0)
 
 
 func _spawn_tracer(start: Vector3, dir: Vector3, distance: float) -> void:
