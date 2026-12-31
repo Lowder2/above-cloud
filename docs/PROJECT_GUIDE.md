@@ -91,13 +91,15 @@ The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../
 
 ## Campaign missions
 
-Choose **Deploy → Campaign → Select Mission** in the hangar. **Shakedown** is a short example mission with three phases, and **Live Fire** shows every ground and naval unit. Objectives are listed under the score, an amber diamond in the view and on radar shows where to go, and the aircraft does not respawn.
+Choose **Deploy → Campaign → Select Mission** in the hangar. **Shakedown** is a short example mission with three phases, **Live Fire** shows every ground and naval unit, and **Broken Wing** is a complete mission of about five minutes. Objectives are listed under the score, an amber diamond in the view and on radar shows where to go, and the aircraft does not respawn.
 
 A mission fails when you are shot down or crash, a protected aircraft is lost, time runs out, or you stay outside the map for 15 seconds. The warning counts down, and coming back resets it. The report then offers **Retry from Checkpoint** and **Restart Mission**, which are also in the pause menu. Winning saves the best score and time to `user://campaign.cfg`, separate from the settings.
 
 ### How a mission is built
 
-A mission is a script in `scripts/missions/` that extends [mission_world.gd](../scripts/world/mission_world.gd), and a scene that sets its `mission_id` and `stage`. Add it to `MISSIONS` in [campaign.gd](../scripts/autoload/campaign.gd) to list it in the menu. [shakedown.gd](../scripts/missions/shakedown.gd) is the example to copy.
+To add one, follow the [mission guide](MISSION_GUIDE.md). This section is the reference.
+
+A mission is a script in `scripts/missions/` that extends [mission_world.gd](../scripts/world/mission_world.gd), and a scene that sets its `mission_id` and `stage`. Add it to `MISSIONS` in [campaign.gd](../scripts/autoload/campaign.gd) to list it in the menu.
 
 `_phases()` maps phase names to the functions that start them, in order. `next_phase()` moves on, and after the last phase the mission is won.
 
@@ -106,7 +108,7 @@ A mission is a script in `scripts/missions/` that extends [mission_world.gd](../
 - `start_player()` places the player only when the phase is entered directly.
 - `add_objective()` keeps the state of an objective that already exists. Optional objectives that are still open at the end count as missed.
 - `add_unit()` returns the named jet if it is still flying and spawns it otherwise.
-- `save_checkpoint()` goes first. It stores the phase, score, time and objectives, but no aircraft.
+- `save_checkpoint()` goes first. It stores the phase, score, time and objectives, but no aircraft. `has_failed()` tells whether an objective was missed, for example the one about keeping a wingman.
 
 | Trigger | Fires when |
 | --- | --- |
@@ -122,6 +124,7 @@ A trigger fires once unless its `repeats` is set, and stops when its phase ends.
 - **Make battles feel bigger with reinforcements.** Call `on_destroyed()` with `left` set and send the next `add_squadron()` while the last few jets are still fighting.
 - **In callbacks, use `unit("name")`** instead of a variable holding a jet. The jet may be gone by then, and `unit()` returns null.
 - **Named units stay complete.** Jets from `add_unit()` keep their model and physics body in a large battle, however far away they are. Squadrons do not.
+- **Set `max_health`** on any AI jet or surface unit to make it tougher or weaker. This also repairs it.
 - **To test any phase directly**, run `godot --path . -- --mission=shakedown --phase=egress`. Wins from such a run are not saved.
 
 ### Orders for AI jets
@@ -143,7 +146,7 @@ on_signal(pilot.order_finished, next_phase)
 ```
 
 - **When an order ends:** `order_finished` fires after the last point of a route, or once the target, unit or leader is lost. The pilot is free again by then. Giving a new order does not fire it.
-- **What comes first:** avoiding the ground, dodging missiles and staying on the map. The order then resumes by itself. Novices avoid the ground under orders, during preset moves and whenever they have nobody to fight. Only a Novice chasing an opponent of their own choice reacts too late.
+- **What comes first:** avoiding the ground, dodging missiles and staying on the map. The order then resumes by itself. Novices avoid the ground under orders, during preset moves until they are level again, and whenever they have nobody to fight. Only a Novice chasing an opponent of their own choice reacts too late.
 - **Holding fire:** set `hold_fire` to stop a pilot from shooting. It works with every order and stays set until you clear it.
 - **Preset moves** are only flown when free or attacking a jet.
 - **Route points** count as reached at any height, because jets climb over hills on the way. Points too close to the ground are raised to 260 m above it. Points less than 450 m from the edge of the map or 300 m from the ceiling are moved inside, with an error in the log.
@@ -447,7 +450,7 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. Check every log for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. The [Broken Wing checks](../tests/broken_wing.gd) go through every phase and checkpoint of that mission, let an AI pilot win it, and fly the example from the mission guide. Expect `BROKEN WING RESULT fail=0`. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
@@ -457,9 +460,10 @@ godot --headless --path . --fixed-fps 60 res://tests/missions.tscn
 godot --headless --path . --fixed-fps 60 res://tests/orders.tscn
 godot --headless --path . --fixed-fps 60 res://tests/story.tscn
 godot --headless --path . --fixed-fps 60 res://tests/surface.tscn
+godot --headless --path . --fixed-fps 60 res://tests/broken_wing.tscn
 ```
 
-All seven accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress` or `shakedown` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, and `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh.
+All eight accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress` or `shakedown` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, and `phases`, `retries`, `flown` or `guide` for the eighth.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

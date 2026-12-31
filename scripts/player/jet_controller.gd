@@ -110,8 +110,10 @@ var g_load := 1.0
 var dead := false
 var alive: bool:
 	get: return not dead
-var max_health: int:
-	get: return AI_HEALTH if pilot else PLAYER_HEALTH
+var max_health := float(PLAYER_HEALTH): # Setting it also repairs the jet.
+	set(value):
+		max_health = value
+		health = value
 var short_name: String:
 	get: return aircraft_spec.short_name
 var health := float(PLAYER_HEALTH) # Enemy cannon rounds take fractions of a point.
@@ -174,7 +176,7 @@ func configure_ai(difficulty: int, aircraft_id: String, terrain: Node3D, hostile
 	# Called before entering the tree, so only the player owns a camera and probe.
 	pilot = AI_PILOT.new(difficulty, aircraft_id, terrain)
 	is_enemy = hostile
-	health = max_health
+	max_health = AI_HEALTH
 	if is_enemy:
 		target_group = &"friendlies"
 		weapon_mask = 1 | 2
