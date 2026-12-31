@@ -2,10 +2,12 @@ extends Control
 ## Cinematic main menu: the jet circles above a cloud sea while the camera
 ## drifts. All visuals are procedural.
 
-const FLIGHT_SCENE := "res://scenes/flight/free_flight.tscn"
+const FLIGHT_MODES := [
+	{"name": "FREE FLIGHT", "scene": "res://scenes/flight/free_flight.tscn"},
+	{"name": "ENDLESS DOGFIGHT", "scene": "res://scenes/flight/endless_dogfight.tscn"},
+]
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
-const ENEMY_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const CLOUDS := preload("res://scripts/world/cloud_field.gd")
 
 var _world: Node3D
@@ -28,6 +30,7 @@ var _hangar_desc_label: Label
 var _hangar_stat_bars: Dictionary = {}
 var _hangar_warning_label: Label
 var _hangar_deploy_button: Button
+var _mode_selector: OptionButton
 var _aircraft_button: Button
 var _badge_label: Label
 var _deploy_button: Button
@@ -199,7 +202,7 @@ func _build_ui() -> void:
 	title_block.add_child(rule)
 
 	var subtitle := Label.new()
-	subtitle.text = "FREE FLIGHT  //  AIR COMBAT PROTOTYPE"
+	subtitle.text = "AIR COMBAT PROTOTYPE"
 	subtitle.add_theme_font_size_override("font_size", 15)
 	subtitle.add_theme_color_override("font_color", Color(0.10, 0.22, 0.28))
 	subtitle.add_theme_constant_override("outline_size", 4)
@@ -234,7 +237,6 @@ func _build_ui() -> void:
 	add_child(footer)
 
 	_badge_label = Label.new()
-	_badge_label.text = "FREE FLIGHT SCENE\nMISSILES  //  CANNON  //  GATES"
 	_badge_label.add_theme_font_size_override("font_size", 12)
 	_badge_label.add_theme_color_override("font_color", Color(0.8, 0.9, 0.86))
 	_badge_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -372,12 +374,6 @@ func _build_hangar_panel() -> void:
 	header.add_theme_color_override("font_color", Color(0.98, 0.5, 0.2))
 	column.add_child(header)
 
-	var sub := Label.new()
-	sub.text = "FREE FLIGHT DEPLOYMENT  //  CHOOSE YOUR AIRFRAME"
-	sub.add_theme_font_size_override("font_size", 11)
-	sub.add_theme_color_override("font_color", Color(0.58, 0.72, 0.68))
-	column.add_child(sub)
-
 	var sep1 := ColorRect.new()
 	sep1.color = Color(0.95, 0.42, 0.14, 0.35)
 	sep1.custom_minimum_size = Vector2(0, 1)
@@ -486,13 +482,13 @@ func _build_hangar_panel() -> void:
 	_hangar_warning_label.visible = false
 	info_col.add_child(_hangar_warning_label)
 
-	_build_opponent_options(column)
+	_build_mode_selector(column)
 
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	column.add_child(actions)
 
-	_hangar_deploy_button = _menu_button(actions, "DEPLOY FREE FLIGHT", _start_flight, true)
+	_hangar_deploy_button = _menu_button(actions, "DEPLOY", _start_flight, true)
 	_hangar_deploy_button.custom_minimum_size = Vector2(240, 44)
 	_hangar_deploy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -512,37 +508,18 @@ func _build_hangar_panel() -> void:
 	back_btn.add_theme_stylebox_override("focus", back_hover)
 
 
-func _build_opponent_options(column: VBoxContainer) -> void:
+func _build_mode_selector(column: VBoxContainer) -> void:
 	var label := Label.new()
-	label.text = "OPPONENT   //   SKILL & AIRCRAFT"
+	label.text = "FLIGHT MODE"
 	label.add_theme_font_size_override("font_size", 12)
 	label.add_theme_color_override("font_color", Color(0.98, 0.56, 0.25))
 	column.add_child(label)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	column.add_child(row)
-	var skill := OptionButton.new()
-	var aircraft := OptionButton.new()
-	for selector: OptionButton in [skill, aircraft]:
-		selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		selector.custom_minimum_size.y = 38
-		selector.fit_to_longest_item = false
-		selector.clip_text = true
-		selector.add_theme_font_size_override("font_size", 14)
-		row.add_child(selector)
-	for level: String in ENEMY_PILOT.Difficulty.keys():
-		skill.add_item(level)
-	skill.select(Global.enemy_difficulty)
-	aircraft.disabled = Global.enemy_difficulty == ENEMY_PILOT.Difficulty.OFF
-	for entry: Dictionary in _aircraft_list:
-		aircraft.add_item(entry.short_name)
-		if entry.id == Global.enemy_aircraft:
-			aircraft.select(aircraft.item_count - 1)
-	skill.item_selected.connect(func(index: int):
-		Global.enemy_difficulty = index
-		aircraft.disabled = index == ENEMY_PILOT.Difficulty.OFF)
-	aircraft.item_selected.connect(func(index: int):
-		Global.enemy_aircraft = _aircraft_list[index].id)
+	_mode_selector = OptionButton.new()
+	_mode_selector.custom_minimum_size.y = 38
+	_mode_selector.add_theme_font_size_override("font_size", 14)
+	for mode: Dictionary in FLIGHT_MODES:
+		_mode_selector.add_item(mode.name)
+	column.add_child(_mode_selector)
 
 
 func _spawn_preview_jet(aircraft_id: String) -> void:
@@ -584,7 +561,7 @@ func _refresh_aircraft_ui() -> void:
 	if _aircraft_button:
 		_aircraft_button.text = "AIRCRAFT: %s" % spec.get("short_name", "F-35A")
 	if _badge_label:
-		_badge_label.text = "FREE FLIGHT SCENE\nAIRCRAFT: %s\nMISSILES  //  CANNON  //  GATES" % spec.get("name", "F-35A LIGHTNING II")
+		_badge_label.text = "AIRCRAFT: %s" % spec.get("name", "F-35A LIGHTNING II")
 
 	for id: String in _hangar_buttons:
 		var card: Button = _hangar_buttons[id]
@@ -661,7 +638,7 @@ func _toggle_controls() -> void:
 func _start_flight() -> void:
 	Settings.selected_aircraft = _selected_id
 	Settings._save_settings()
-	get_tree().change_scene_to_file(FLIGHT_SCENE)
+	get_tree().change_scene_to_file(FLIGHT_MODES[_mode_selector.selected].scene)
 
 
 func _intro_animation() -> void:

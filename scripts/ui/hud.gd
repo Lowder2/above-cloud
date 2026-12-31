@@ -15,6 +15,7 @@ const PANEL := Color("041b1bcb")
 var canvas: Control
 var camera: Camera3D
 var font: Font
+var objective_status := ""
 var message := ""
 var message_time := 0.0
 var help_time := 13.0
@@ -42,7 +43,6 @@ func _ready() -> void:
 	add_child(_missile_alarm)
 	jet.launcher.missile_result.connect(_show_missile_result)
 	_last_health = jet.health
-	show_message("FREE FLIGHT\nNO HOSTILES - PRACTICE ROUTE MARKED", 5.5)
 
 
 func _show_missile_result(hit: bool) -> void:
@@ -394,26 +394,27 @@ func _draw_target(view: Vector2) -> void:
 			continue
 		if node == tracked:
 			continue
+		var bandit := node is CharacterBody3D
 		var dist: float = node.global_position.distance_to(jet.global_position)
-		if dist > HUD_TARGET_RANGE or (fighting and dist > 2000.0):
+		if dist > HUD_TARGET_RANGE or (not bandit and fighting and dist > 2000.0):
 			continue
 		if camera.is_position_behind(node.global_position):
 			continue
 		var pos := camera.unproject_position(node.global_position)
-		if fighting and (pos.distance_to(fighter_pos) < 116.0 or pos.distance_to(view * 0.5) < 70.0):
+		if not bandit and fighting and (pos.distance_to(fighter_pos) < 116.0 or pos.distance_to(view * 0.5) < 70.0):
 			continue
 		if pos.x < -20.0 or pos.y < -20.0 or pos.x > view.x + 20.0 or pos.y > view.y + 20.0:
 			continue
 		var alpha := clampf(1.0 - smoothstep(HUD_TARGET_RANGE * 0.82, HUD_TARGET_RANGE, dist), 0.35, 1.0)
-		var gcol := Color(GREEN.r, GREEN.g, GREEN.b, 0.88 * alpha)
-		var box_half := clampf(lerpf(22.0, 13.0, dist / HUD_TARGET_RANGE), 13.0, 22.0)
-		if node is CharacterBody3D:
-			gcol = RED
-			_text(pos + Vector2(-66, -box_half - 6), node.aircraft_spec.short_name, 11, RED, HORIZONTAL_ALIGNMENT_CENTER, 132)
+		var marker_color := Color(RED, alpha) if bandit else Color(GREEN, 0.88 * alpha)
+		var range_fraction := dist / HUD_TARGET_RANGE
+		var box_half := lerpf(18.0, 10.0, range_fraction) if bandit else lerpf(22.0, 13.0, range_fraction)
 		var box := Rect2(pos - Vector2.ONE * box_half, Vector2.ONE * box_half * 2.0)
-		canvas.draw_rect(box, Color(INK, gcol.a), false, 3.6)
-		canvas.draw_rect(box, gcol, false, 1.6)
-		_text(pos + Vector2(-46.0, box_half + 13.0), "%d m" % int(dist), 10, gcol, HORIZONTAL_ALIGNMENT_CENTER, 92.0)
+		var stroke := 2.6 if bandit else 1.6
+		canvas.draw_rect(box, Color(INK, marker_color.a), false, stroke + 2.0)
+		canvas.draw_rect(box, marker_color, false, stroke)
+		if not bandit:
+			_text(pos + Vector2(-46.0, box_half + 13.0), "%d m" % int(dist), 10, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 92.0)
 
 	if not is_instance_valid(tracked) or tracked.get("alive") == false:
 		return
@@ -511,7 +512,7 @@ func _draw_score(view: Vector2) -> void:
 	canvas.draw_rect(Rect2(28, 31, 208, 102), PANEL)
 	_text(Vector2(42.0, 52.0), "ABOVE CLOUD", 13, WHITE)
 	_text(Vector2(42.0, 76.0), "SCORE %05d" % Global.score, 15, DIM)
-	_text(Vector2(42.0, 98.0), "GATES %d/%d" % [Global.rings_passed, Global.rings_total], 12, DIM)
+	_text(Vector2(42.0, 98.0), objective_status, 12, DIM)
 	_text(Vector2(42.0, 120.0), "ALT %.0f m   SPD %d km/h" % [jet.get_altitude_m(), int(jet.get_speed_kph())], 11, DIM)
 
 	var fps := Engine.get_frames_per_second()

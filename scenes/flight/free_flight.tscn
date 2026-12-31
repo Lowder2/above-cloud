@@ -4,3 +4,4 @@
 
 [node name="FreeFlight" type="Node3D"]
 script = ExtResource("1_world")
+mode_name = "Free Flight"

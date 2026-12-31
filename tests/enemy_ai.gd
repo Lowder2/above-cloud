@@ -3,9 +3,11 @@ extends Node
 
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
+const MENU := "res://scenes/ui/main_menu.tscn"
 
 var world: Node3D
 var player: CharacterBody3D
+var opponent: CharacterBody3D
 var failures := 0
 
 
@@ -30,7 +32,8 @@ func _run() -> void:
 	add_child(world)
 	player = world.jet
 	await _step(2)
-	_check("Solo practice by default", world.enemy == null and get_tree().get_nodes_in_group("targets").size() == 12)
+	var practice_targets := get_tree().get_nodes_in_group("targets")
+	_check("Free Flight has nine gates and twelve stationary targets", world.rings.size() == 9 and practice_targets.size() == 12 and practice_targets.all(func(target): return target is StaticBody3D))
 	await _missile_exhaust()
 	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
 		await _opening_pass(level)
@@ -46,6 +49,8 @@ func _run() -> void:
 	await _salvo_warning()
 	world.queue_free()
 	await _step(2)
+	# Keep the runner under the root while the deployment buttons replace the active scene.
+	get_tree().current_scene = null
 	await _deployment()
 	print("ENEMY AI RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
@@ -79,17 +84,18 @@ func _missile_exhaust() -> void:
 
 
 func _spawn(level: int, aircraft: String) -> CharacterBody3D:
-	Global.enemy_difficulty = level
-	Global.enemy_aircraft = aircraft
 	player.respawn()
 	player.invulnerable = 0.0
-	world._build_enemy()
-	return world.enemy
+	var position := Vector3(1050.0, 930.0, 2450.0)
+	var pose := Transform3D(Basis.looking_at(player.position - position), position)
+	opponent = world._spawn_enemy(level, aircraft, pose)
+	player.targeting.track(opponent)
+	return opponent
 
 
 func _clear_fight() -> void:
-	if is_instance_valid(world.enemy):
-		world.enemy.queue_free()
+	if is_instance_valid(opponent):
+		opponent.queue_free()
 	for missile in get_tree().get_nodes_in_group("missiles"):
 		missile.queue_free()
 	await _step(2)
@@ -286,24 +292,125 @@ func _salvo_warning() -> void:
 
 
 func _deployment() -> void:
-	var menu := preload("res://scenes/ui/main_menu.tscn").instantiate()
-	add_child(menu)
-	menu._open_hangar()
-	await _step(3)
-	var options: Array[Node] = menu._hangar_panel.find_children("*", "OptionButton", true, false)
-	var skill: OptionButton = options[0]
-	var aircraft: OptionButton = options[1]
-	skill.item_selected.emit(PILOT.Difficulty.OFF)
-	_check("Solo disables opponent aircraft", aircraft.disabled)
-	skill.item_selected.emit(PILOT.Difficulty.PILOT)
-	aircraft.item_selected.emit(0)
-	var id: String = menu._aircraft_list[0].id
-	menu.queue_free()
+	get_tree().change_scene_to_file(MENU)
+	await get_tree().scene_changed
 	await _step(2)
-	for flight in 2:
-		world = FLIGHT.instantiate()
-		add_child(world)
-		await _step(5)
-		_check("Hangar selections survive deployment and restart", world.enemy.pilot.difficulty == PILOT.Difficulty.PILOT and world.enemy.aircraft_spec.id == id)
-		world.queue_free()
-		await _step(2)
+	var menu := get_tree().current_scene
+	menu._deploy_button.pressed.emit()
+	await _step(2)
+	_check("Hangar offers both flight modes and defaults to Free Flight", menu._mode_selector.item_count == 2 and menu._mode_selector.get_item_text(menu._mode_selector.selected) == "FREE FLIGHT")
+	menu._hangar_buttons["mig21bis_field"].pressed.emit()
+	menu._mode_selector.select(1)
+	menu._hangar_deploy_button.pressed.emit()
+	await get_tree().scene_changed
+	world = get_tree().current_scene
+	player = world.jet
+	_check("Deploy opens Endless Dogfight with the selected aircraft", world.mode_name == "Endless Dogfight" and player.aircraft_spec.id == "mig21bis_field")
+	await _wave_progression()
+
+	world.get_node("PauseMenu")._restart()
+	await get_tree().scene_changed
+	world = get_tree().current_scene
+	_check("Restart resets the dogfight and preserves player aircraft", world.round_number == 1 and world.enemies_remaining == 4 and Global.score == 0 and world.jet.aircraft_spec.id == "mig21bis_field")
+
+	world.get_node("PauseMenu")._to_menu()
+	await get_tree().scene_changed
+	await _step(2)
+	menu = get_tree().current_scene
+	menu._deploy_button.pressed.emit()
+	await _step(2)
+	menu._hangar_deploy_button.pressed.emit()
+	await get_tree().scene_changed
+	world = get_tree().current_scene
+	var practice_targets := get_tree().get_nodes_in_group("targets")
+	_check("Free Flight deployment after dogfight brings back only solo practice", world.mode_name == "Free Flight" and world.hud.objective_status == "GATES 0/9" and practice_targets.size() == 12 and practice_targets.all(func(target): return target is StaticBody3D))
+	var balloon := practice_targets[0]
+	world.jet.targeting.track(balloon)
+	balloon.take_damage(balloon.max_health, true)
+	var replacement: Node3D = world.jet.targeting.tracked
+	_check("Destroying a practice balloon selects another immediately", replacement is StaticBody3D and replacement != balloon and replacement.alive)
+
+
+func _wave_progression() -> void:
+	player.set_physics_process(false)
+	var bandits := get_tree().get_nodes_in_group("targets")
+	_check("Round one fields only four Novice MiGs", world.round_number == 1 and bandits.size() == 4 and Global.rings_total == 0 and bandits.all(func(bandit): return bandit.aircraft_spec.id == "mig21bis" and bandit.pilot.difficulty == PILOT.Difficulty.NOVICE))
+	_check("Dogfight HUD tracks round and remaining aircraft", world.hud.objective_status == "ROUND 1   HOSTILES 4" and player.targeting.tracked == bandits[0])
+	var starting_ranges: Array[float] = []
+	for bandit in bandits:
+		starting_ranges.append(player.position.distance_to(bandit.position))
+	await _step(45)
+	var closing := true
+	for i in bandits.size():
+		closing = closing and player.position.distance_to(bandits[i].position) < starting_ranges[i] - 80.0
+	_check("All four MiGs approach the player", closing)
+
+	for bandit in bandits:
+		bandit.set_physics_process(false)
+	bandits[0].position = player.position + Vector3.FORWARD * 1600.0
+	bandits[1].position = player.position + Vector3.BACK * 2800.0
+	bandits[2].position = player.position + Vector3(-650.0, 0.0, -2900.0)
+	bandits[3].position = player.position + Vector3(180.0, 0.0, -2800.0)
+	player.targeting.track(bandits[0])
+	_check("Manual target selection still cycles off the best contact", player.targeting.select_target_in_view() == bandits[3])
+	player.targeting.track(bandits[0])
+	await _step(45)
+	_check("Original target has a full seeker lock before destruction", player.targeting.has_firing_lock())
+
+	player.health = 7
+	player.gun.ammo = 12
+	player.launcher.ammo = 9
+	bandits[2].take_damage(bandits[2].max_health, true)
+	_check("Destroying an unselected MiG preserves the selected target and lock", player.targeting.tracked == bandits[0] and player.targeting.has_firing_lock())
+	bandits[0].take_damage(bandits[0].max_health, true)
+	_check("Destroying the selected MiG immediately selects the best remaining radar contact", player.targeting.tracked == bandits[3])
+	_check("Replacement selection starts with a fresh seeker lock", player.targeting.lock_strength == 0.0 and not player.targeting.has_firing_lock())
+	bandits[3].take_damage(bandits[3].max_health, true)
+	_check("The last surviving MiG is selected even behind the player", player.targeting.tracked == bandits[1])
+	await _step(2)
+	_check("A surviving MiG holds the round open", world.round_number == 1 and world.enemies_remaining == 1 and Global.score == 1500)
+	bandits[1]._crash(true)
+	_check("Losing the last target clears the selection immediately", player.targeting.tracked == null)
+	await _step(2)
+	_check("A terrain loss clears the last contact without kill points", world.enemies_remaining == 0 and Global.score == 1500 and get_tree().get_nodes_in_group("targets").is_empty())
+	var pause := world.get_node("PauseMenu")
+	var remaining_break: float = world._next_wave_in
+	pause.pause()
+	await _step(8)
+	_check("Pausing holds the wave intermission", is_equal_approx(world._next_wave_in, remaining_break))
+	pause.resume()
+
+	player.position = Vector3(6500, 4250, 0)
+	player.basis = Basis.looking_at(Vector3.RIGHT)
+	await _step(220)
+	_check("The next squadron arrives without resupplying an ordinary round", world.round_number == 2 and world.enemies_remaining == 4 and player.health == 7 and player.gun.ammo == 12 and player.launcher.ammo == 9)
+	var safe_ingress := true
+	for bandit in get_tree().get_nodes_in_group("targets"):
+		var offset: Vector3 = player.position - bandit.position
+		safe_ingress = safe_ingress and Vector2(bandit.position.x, bandit.position.z).length() < player.WORLD_RADIUS and bandit.position.y < player.CEILING and (-bandit.basis.z).dot(offset.normalized()) > 0.97
+	_check("Edge-of-map waves arrive in bounds and face the player", safe_ingress)
+
+	_check("Wave size increases by one after each five completions", world._wave_roster(5).size() == 4 and world._wave_roster(6).size() == 5 and world._wave_roster(11).size() == 6)
+	_check("Pilot enters in round 11 and Ace enters in round 31", world._wave_roster(10).count(PILOT.Difficulty.NOVICE) == 5 and world._wave_roster(11).count(PILOT.Difficulty.PILOT) == 1 and not world._wave_roster(30).has(PILOT.Difficulty.ACE) and world._wave_roster(31).count(PILOT.Difficulty.ACE) == 1)
+	var late_roster: Array[int] = world._wave_roster(100)
+	_check("Later rounds keep a mix of all three difficulties", late_roster.size() == 23 and late_roster.has(PILOT.Difficulty.NOVICE) and late_roster.has(PILOT.Difficulty.PILOT) and late_roster.has(PILOT.Difficulty.ACE))
+
+	world.round_number = 19
+	for bandit in get_tree().get_nodes_in_group("targets"):
+		bandit.take_damage(bandit.max_health, true)
+	await _step(220)
+	var milestone_bandits := get_tree().get_nodes_in_group("targets")
+	_check("Round 20 deploys a seven-ship squadron", world.round_number == 20 and milestone_bandits.size() == 7)
+	_check("Resupply waits until round 20 is cleared", player.health == 7 and player.gun.ammo == 12 and player.launcher.ammo == 9)
+	player.launcher.reloading = true
+	player.launcher._reload_left = 5.0
+	var position := player.position
+	for bandit in milestone_bandits:
+		bandit.take_damage(bandit.max_health, true)
+	_check("Clearing round 20 repairs and rearms in flight", player.position == position and player.health == player.max_health and player.gun.ammo == player.gun.MAX_AMMO and player.launcher.ammo == player.launcher.max_ammo and not player.launcher.reloading)
+	await _step(220)
+	_check("Round 21 continues with eight MiGs", world.round_number == 21 and world.enemies_remaining == 8)
+	player.take_damage(player.max_health, true)
+	await _step(2)
+	player.respawn()
+	_check("Sandbox respawn preserves the active wave", world.round_number == 21 and world.enemies_remaining == 8 and player.health == player.max_health)

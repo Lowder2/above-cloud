@@ -38,8 +38,14 @@ func _physics_process(delta: float) -> void:
 	# Ace Combat target persistence: keep tracking the locked target even if it
 	# leaves the nose cone during a dogfight, dropping only when destroyed or
 	# out of realistic radar tracking range.
-	if tracked != null and (not is_instance_valid(tracked) or tracked.get("alive") == false or tracked.global_position.distance_to(jet.global_position) > persist_range):
-		_clear()
+	if tracked != null:
+		if not is_instance_valid(tracked) or tracked.get("alive") == false or tracked.is_queued_for_deletion():
+			if jet.pilot:
+				_clear()
+			else:
+				_replace_destroyed_contact()
+		elif tracked.global_position.distance_to(jet.global_position) > persist_range:
+			_clear()
 
 	_scan_timer -= delta
 	if _scan_timer <= 0.0:
@@ -97,7 +103,7 @@ func _find_target() -> Node3D:
 
 
 func _is_valid_target(node: Node3D, cone: float, range_m: float) -> bool:
-	if node.get("alive") == false:
+	if node.get("alive") == false or node.is_queued_for_deletion():
 		return false
 	var to_target: Vector3 = node.global_position - jet.global_position
 	var distance := to_target.length()
@@ -117,10 +123,33 @@ func has_line_of_sight(node: Node3D) -> bool:
 func select_target_in_view() -> Node3D:
 	if jet == null or jet.dead:
 		return null
+	var chosen := _best_radar_contact()
+	# If the best contact is already selected, switch to the next best one.
+	if chosen != null and chosen == tracked:
+		chosen = _best_radar_contact(tracked)
+	if chosen != null:
+		track(chosen)
+		AudioBank.play_ui("click", 0.04, -6.0)
+	return tracked
+
+
+func on_contact_destroyed(contact: Node3D) -> void:
+	if contact == tracked:
+		_replace_destroyed_contact()
+
+
+func _replace_destroyed_contact() -> void:
+	lock_lost.emit()
+	# Radar selection can move to another contact outside the seeker cone.
+	track(_best_radar_contact() if not jet.dead else null)
+
+
+func _best_radar_contact(excluded: Node3D = null) -> Node3D:
+	var best: Node3D = null
+	var best_score := -INF
 	var forward := -jet.global_basis.z
-	var candidates: Array[Dictionary] = []
 	for node in get_tree().get_nodes_in_group(jet.target_group):
-		if not is_instance_valid(node) or node.get("alive") == false:
+		if node == excluded or not is_instance_valid(node) or node.get("alive") == false or node.is_queued_for_deletion():
 			continue
 		var to_target: Vector3 = node.global_position - jet.global_position
 		var distance := to_target.length()
@@ -129,21 +158,10 @@ func select_target_in_view() -> Node3D:
 		var alignment := forward.dot(to_target.normalized())
 		# Strongly favor whatever the nose is currently pointing at.
 		var score := alignment - (distance / persist_range) * 0.2
-		candidates.append({"node": node, "score": score})
-
-	if candidates.is_empty():
-		return tracked
-
-	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.score > b.score)
-	var chosen: Node3D = candidates[0].node
-	# If the best target in view is already locked, cycle to the next best one.
-	if chosen == tracked and candidates.size() > 1:
-		chosen = candidates[1].node
-
-	if chosen != tracked:
-		track(chosen)
-		AudioBank.play_ui("click", 0.04, -6.0)
-	return tracked
+		if score > best_score:
+			best_score = score
+			best = node
+	return best
 
 
 func track(contact: Node3D) -> void:
@@ -157,7 +175,4 @@ func track(contact: Node3D) -> void:
 func _clear() -> void:
 	if tracked != null:
 		lock_lost.emit()
-	tracked = null
-	lock_strength = 0.0
-	_locked = false
-	target_changed.emit(null)
+	track(null)
