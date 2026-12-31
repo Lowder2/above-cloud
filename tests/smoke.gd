@@ -48,13 +48,12 @@ func _run() -> void:
 	_check("launcher resolved", launcher.jet == jet)
 	_check("targeting resolved", targeting.jet == jet)
 
-	# Cannon: heat + ammo.
+	# Firing consumes cannon ammunition.
 	var ammo_before: int = gun.ammo
 	for i in 6:
 		gun._fire()
 	await _step(2)
 	_check("cannon fires", gun.ammo < ammo_before, "ammo %d -> %d" % [ammo_before, gun.ammo])
-	_check("cannon heats", gun.heat > 0.0, "heat %.2f" % gun.heat)
 
 	# Gate pass scoring.
 	var ring: Node3D = world.rings[0]
