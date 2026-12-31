@@ -22,6 +22,7 @@ const MAX_FULL_MISSILES := 10
 const VAPOR_RANGE := 1200.0 # In large battles. Trails fade out over the last quarter.
 const BURNER := 0.4 # Matches battle_motion.gdshaderinc.
 const PLAYER_HUNTERS := 6
+const ORDERED_RANK := 100 # Above every skill level.
 const WRECK_TIME := 2.6
 const MAX_BLASTS := 256
 const BLAST_REACH := 240.0 # Distant blasts are a rumble under the nearby fight.
@@ -159,7 +160,7 @@ func is_large() -> bool:
 ## Call before the jet enters the tree, so a distant jet never builds its model.
 func enlist(jet: CharacterBody3D) -> void:
 	jet.battle = self
-	jet.detailed = jets.size() < DETAILED
+	jet.detailed = jets.size() < DETAILED or jet.keep_detailed
 	jets.append(jet)
 	jet.tree_exiting.connect(retire.bind(jet))
 	if jet.detailed:
@@ -249,7 +250,7 @@ func _draw(jet: CharacterBody3D) -> void:
 		Color(motion.x, motion.y, motion.z, jet.far_time))
 
 
-## Keep the nearest jets complete, along with any the player is fighting.
+## Keep the nearest jets complete, along with story aircraft and any the player is fighting.
 func _sort_by_distance() -> void:
 	var eye := player.global_position
 	var engaged := {}
@@ -262,16 +263,16 @@ func _sort_by_distance() -> void:
 	var ranks := PackedInt64Array()
 	for i in jets.size():
 		var jet := jets[i]
-		var distance := 0 if engaged.has(jet) else int(jet.global_position.distance_squared_to(eye)) + 1
+		var distance := 0 if jet.keep_detailed or engaged.has(jet) else int(jet.global_position.distance_squared_to(eye)) + 1
 		ranks.append((distance << 16) | i)
 	ranks.sort()
 	var promotions: Array[CharacterBody3D] = []
 	var demotions: Array[CharacterBody3D] = []
 	for rank in ranks.size():
 		var jet := jets[ranks[rank] & 0xffff]
-		if rank < DETAILED and not jet.detailed:
+		if (rank < DETAILED or jet.keep_detailed) and not jet.detailed:
 			promotions.append(jet)
-		elif rank >= DETAILED + DETAIL_SLACK and jet.detailed:
+		elif rank >= DETAILED + DETAIL_SLACK and jet.detailed and not jet.keep_detailed:
 			demotions.append(jet)
 	# Nearest first. _swaps is consumed from the back.
 	promotions.reverse()
@@ -307,10 +308,11 @@ func _update_blips() -> void:
 
 
 ## Only a few enemies may chase the player at once. When every place is taken, a better
-## pilot can still replace the weakest one.
+## pilot can still replace the weakest one, and one ordered to attack the player replaces
+## any who chose to.
 func can_hunt_player(jet: CharacterBody3D) -> bool:
 	return hunters.size() < PLAYER_HUNTERS or hunters.has(jet) \
-		or _weakest_hunter().pilot.difficulty < jet.pilot.difficulty
+		or _hunter_rank(_weakest_hunter()) < _hunter_rank(jet)
 
 
 ## Targeting reports every change of an enemy's contact here.
@@ -323,12 +325,16 @@ func update_hunter(jet: CharacterBody3D, contact: Node3D) -> void:
 		hunters.append(jet)
 
 
+func _hunter_rank(jet: CharacterBody3D) -> int:
+	return ORDERED_RANK if jet.pilot.order == jet.pilot.Order.ATTACK and jet.pilot.subject == player else jet.pilot.difficulty
+
+
 ## The farthest of the least skilled hunters.
 func _weakest_hunter() -> CharacterBody3D:
 	var weakest := hunters[0]
 	var eye := player.global_position
 	for jet in hunters:
-		var skill: int = jet.pilot.difficulty - weakest.pilot.difficulty
+		var skill := _hunter_rank(jet) - _hunter_rank(weakest)
 		if skill < 0 or (skill == 0 and jet.global_position.distance_squared_to(eye) > weakest.global_position.distance_squared_to(eye)):
 			weakest = jet
 	return weakest

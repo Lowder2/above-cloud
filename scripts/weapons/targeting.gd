@@ -52,6 +52,8 @@ func _physics_process(delta: float) -> void:
 			_clear()
 		elif tracked.global_position.distance_to(jet.global_position) > persist_range:
 			_clear()
+		elif jet.pilot and not jet.pilot.may_fight(jet, tracked):
+			_clear()
 
 	_scan_timer -= delta
 	if _scan_timer <= 0.0:
@@ -90,7 +92,7 @@ func has_firing_lock() -> bool:
 
 func _find_target() -> Node3D:
 	if jet.pilot:
-		return _find_ai_target()
+		return _find_ai_target() if jet.pilot.order == jet.pilot.Order.FREE else _find_ordered_target()
 	var best: Node3D = null
 	var best_score := -1.0
 	var forward := -jet.global_basis.z
@@ -104,6 +106,26 @@ func _find_target() -> Node3D:
 		if score > best_score:
 			best_score = score
 			best = node
+	return best
+
+
+## The ordered target, or the hostile jet nearest to the unit being escorted.
+func _find_ordered_target() -> CharacterBody3D:
+	if not is_instance_valid(jet.pilot.subject):
+		return null
+	var subject: Node3D = jet.pilot.subject
+	var contacts: Array = [subject] if jet.pilot.order == jet.pilot.Order.ATTACK else get_tree().get_nodes_in_group(jet.target_group)
+	var best: CharacterBody3D
+	var closest := INF
+	for node in contacts:
+		if not node is CharacterBody3D or node.dead or node.invulnerable > 0.0 or not jet.pilot.may_fight(jet, node):
+			continue
+		if not node.pilot and not jet.battle.can_hunt_player(jet):
+			continue
+		var distance: float = node.global_position.distance_to(subject.global_position)
+		if distance < closest and _is_valid_target(node, 180.0, persist_range):
+			best = node
+			closest = distance
 	return best
 
 

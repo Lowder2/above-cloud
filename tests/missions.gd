@@ -314,8 +314,17 @@ func _shakedown() -> void:
 	player.invulnerable = INF
 	_check("Shakedown starts with a wingman", world.unit("wingman") != null and world.is_open("wingman"))
 	await _step(60)
+	var pilot: RefCounted = world.unit("wingman").pilot
+	_check("The wingman flies in formation", pilot.order == pilot.Order.FORMATION and _count("allies") == 1 and world.unit("wingman").position.distance_to(player.position) < 200.0)
+	var heard := []
+	pilot.follow_route([player.position + Vector3(50, 0, -500)])
+	world.on_signal(pilot.order_finished, func(): heard.append(true))
+	await _step(180)
+	_check("A finished route can drive the mission", heard.size() == 1 and pilot.order == pilot.Order.FREE)
+	world.on_signal(pilot.order_finished, func(): heard.append(true))
 	player.position = world.RENDEZVOUS
 	await _step(3)
+	_check("Each phase gives its own orders, and old listeners are gone", pilot.order == pilot.Order.ESCORT and pilot.subject == player and pilot.order_finished.get_connections().is_empty())
 	_check("The first flight has two bandits", world.phase == "intercept" and _count("targets") == 2)
 	_shoot_down("targets", 1)
 	await _step(3)

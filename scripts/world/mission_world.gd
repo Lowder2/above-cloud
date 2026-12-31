@@ -239,10 +239,11 @@ func start_player(position: Vector3, heading := 0.0) -> void:
 	jet.respawn()
 
 
-## A jet known by name. One that is still flying is returned as it is.
+## A jet known by name, which stays complete at any distance. One that is still flying is
+## returned as it is, with the orders it had.
 func add_unit(id: String, skill: Skill, aircraft: String, pose: Transform3D, hostile := false) -> CharacterBody3D:
 	if unit(id) == null:
-		_units[id] = _spawn_ai(skill, aircraft, pose, hostile)
+		_units[id] = _spawn_ai(skill, aircraft, pose, hostile, true)
 	return _units[id]
 
 
