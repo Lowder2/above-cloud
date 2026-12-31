@@ -133,7 +133,7 @@ var _leg := 0
 var _offset := Vector3.ZERO
 var _lead_heading := Vector3.FORWARD
 var _strike_away := false # Leaving the target after a run.
-var _diving := false # From the start of a dive until level again, even if the order ends.
+var _diving := false # From the start of a dive until level again, even if the order or preset move ends.
 
 
 func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
@@ -383,7 +383,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	var home: Vector3 = jet.stage.return_point - jet.global_position
 	var direction := home.normalized()
 	var desired_speed := cruise
-	_diving = _diving and (_strikes_surface() or heading.y < -0.05)
+	_diving = (_diving or act != Act.NONE) and (_strikes_surface() or heading.y < -0.05)
 	var recovering := _needs_pullout(jet, profile)
 	var returning: bool = Vector2(jet.position.x, jet.position.z).length() > jet.stage.radius - EDGE_MARGIN or jet.position.y > jet.stage.ceiling - CEILING_MARGIN
 	if recovering:
