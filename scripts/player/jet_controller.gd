@@ -118,6 +118,7 @@ var _brake := 0.0
 var invulnerable := 0.0
 var mouse_flight := false
 var spawn_transform := Transform3D.IDENTITY
+var respawns := true # Missions turn this off and treat a crash as a failure.
 var out_of_bounds := false
 var too_high := false
 var _homing_side := 0.0
@@ -389,6 +390,8 @@ func _physics_process(delta: float) -> void:
 			return
 		if is_instance_valid(wreck):
 			global_position = wreck.global_position
+		if not respawns:
+			return
 		_respawn_left -= delta
 		if _respawn_left <= 0.0 or Input.is_action_just_pressed("respawn"):
 			respawn()

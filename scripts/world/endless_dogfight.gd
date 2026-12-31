@@ -9,8 +9,6 @@ const ARRIVALS_PER_TICK := 24 # Spread large waves out so they do not stall a fr
 # Distance from the player to each squad's leader.
 const ENEMY_RANGE := Vector2(2600.0, 4200.0)
 const ALLY_RANGE := Vector2(450.0, 1400.0)
-# Finger-four, leader first. Metres to the side of and behind the leader.
-const WING_FORMATION: Array[Vector2] = [Vector2.ZERO, Vector2(-110, 90), Vector2(110, 90), Vector2(220, 180)]
 
 var round_number := 0
 var enemies_remaining := 0
@@ -62,49 +60,6 @@ func _arrive(spawn: Callable, index: int) -> void:
 		spawn.call()
 	else:
 		_arrivals.append(spawn)
-
-
-## Scatter squads around origin, with each jet in formation on its leader and facing aim.
-## Any remainder flies as a smaller squad.
-func _squad_poses(count: int, origin: Vector2, forward: Vector2, spread: float, distance: Vector2, aim: Vector3) -> Array[Transform3D]:
-	var poses: Array[Transform3D] = []
-	var leaders: Array[Vector2] = []
-	while poses.size() < count:
-		var leader := _open_airspace(leaders, origin, forward, spread, distance)
-		leaders.append(leader)
-		var back := (leader - Vector2(aim.x, aim.z)).normalized()
-		var points: Array[Vector2] = []
-		var floor_y := 0.0
-		for offset in WING_FORMATION.slice(0, count - poses.size()):
-			var point: Vector2 = leader + back.orthogonal() * offset.x + back * offset.y
-			points.append(point)
-			floor_y = maxf(floor_y, terrain.clearance_height(point.x, point.y) + 360.0)
-		# One height for the whole squad keeps the formation level over uneven ground.
-		var height := clampf(jet.global_position.y + randf_range(-100.0, 400.0), floor_y, stage.ceiling - 450.0)
-		var facing := Basis.looking_at(aim - Vector3(leader.x, height, leader.y))
-		for point in points:
-			poses.append(Transform3D(facing, Vector3(point.x, height, point.y)))
-	return poses
-
-
-func _open_airspace(leaders: Array[Vector2], origin: Vector2, forward: Vector2, spread: float, distance: Vector2) -> Vector2:
-	# Try several random points and keep the one farthest from other squads.
-	# This always finds a spot, so squadron size needs no cap.
-	var limit := stage.radius - 900.0
-	var best := (origin + forward * distance.y).limit_length(limit)
-	var best_gap := -1.0
-	for attempt in 24 if leaders.size() < 32 else 8:
-		var bearing := forward.rotated(randf_range(-spread, spread))
-		var point: Vector2 = (origin + bearing * randf_range(distance.x, distance.y)).limit_length(limit)
-		if point.distance_to(origin) < distance.x:
-			continue
-		var gap := INF
-		for leader in leaders:
-			gap = minf(gap, point.distance_to(leader))
-		if gap > best_gap:
-			best_gap = gap
-			best = point
-	return best
 
 
 func _spawn_wave() -> void:

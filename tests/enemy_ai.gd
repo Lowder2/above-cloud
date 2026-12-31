@@ -1160,7 +1160,7 @@ func _deployment() -> void:
 	var menu := get_tree().current_scene
 	menu._deploy_button.pressed.emit()
 	await _step(2)
-	_check("Hangar offers both flight modes and defaults to Free Flight", menu._mode_selector.item_count == 2 and menu._mode_selector.get_item_text(menu._mode_selector.selected) == "FREE FLIGHT")
+	_check("Hangar offers three flight modes and defaults to Free Flight", menu._mode_selector.item_count == 3 and menu._mode_selector.get_item_text(menu._mode_selector.selected) == "FREE FLIGHT")
 	menu._hangar_buttons["mig21bis_field"].pressed.emit()
 	menu._mode_selector.select(1)
 	menu._mode_selector.item_selected.emit(1)

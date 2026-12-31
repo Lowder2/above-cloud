@@ -4,9 +4,11 @@ extends Control
 
 const FLIGHT_MODES := [
 	{"name": "FREE FLIGHT", "scene": "res://scenes/flight/free_flight.tscn"},
-	{"name": "ENDLESS DOGFIGHT", "scene": "res://scenes/flight/endless_dogfight.tscn", "setup": true},
+	{"name": "ENDLESS DOGFIGHT", "scene": "res://scenes/flight/endless_dogfight.tscn", "next": "SET UP DOGFIGHT  >"},
+	{"name": "CAMPAIGN", "next": "SELECT MISSION  >"},
 ]
 const ENDLESS_MENU := preload("res://scripts/ui/endless_menu.gd")
+const CAMPAIGN_MENU := preload("res://scripts/ui/campaign_menu.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
@@ -35,6 +37,7 @@ var _hangar_warning_label: Label
 var _hangar_deploy_button: Button
 var _mode_selector: OptionButton
 var _endless_menu: ENDLESS_MENU
+var _campaign_menu: CAMPAIGN_MENU
 var _front_page: Control
 var _aircraft_button: Button
 var _badge_label: Label
@@ -259,6 +262,12 @@ func _build_ui() -> void:
 	_endless_menu.deployed.connect(func(setup: Dictionary):
 		Settings.endless_setup = setup
 		_start_flight())
+	_campaign_menu = CAMPAIGN_MENU.new()
+	add_child(_campaign_menu)
+	_campaign_menu.cancelled.connect(_open_hangar)
+	_campaign_menu.chosen.connect(func(mission_id: String):
+		_save_aircraft()
+		Campaign.play(mission_id))
 	_refresh_aircraft_ui()
 
 
@@ -533,17 +542,21 @@ func _build_mode_selector(column: VBoxContainer) -> void:
 	for mode: Dictionary in FLIGHT_MODES:
 		_mode_selector.add_item(mode.name)
 	_mode_selector.item_selected.connect(func(index: int):
-		_hangar_deploy_button.text = "SET UP DOGFIGHT  >" if FLIGHT_MODES[index].get("setup", false) else "DEPLOY")
+		_hangar_deploy_button.text = FLIGHT_MODES[index].get("next", "DEPLOY"))
 	column.add_child(_mode_selector)
 
 
 func _confirm_mode() -> void:
-	if FLIGHT_MODES[_mode_selector.selected].get("setup", false):
-		_hangar_panel.hide()
-		_front_page.hide()
+	var mode: Dictionary = FLIGHT_MODES[_mode_selector.selected]
+	if not mode.has("next"):
+		_start_flight()
+		return
+	_hangar_panel.hide()
+	_front_page.hide()
+	if mode.has("scene"):
 		_endless_menu.open(_selected_id)
 	else:
-		_start_flight()
+		_campaign_menu.open()
 
 
 func _spawn_preview_jet(aircraft_id: String) -> void:
@@ -641,6 +654,7 @@ func _refresh_aircraft_ui() -> void:
 
 func _open_hangar() -> void:
 	_endless_menu.hide()
+	_campaign_menu.hide()
 	_front_page.show()
 	_controls_panel.visible = false
 	_hangar_panel.visible = true
@@ -664,9 +678,13 @@ func _toggle_controls() -> void:
 	_controls_panel.visible = show
 
 
-func _start_flight() -> void:
+func _save_aircraft() -> void:
 	Settings.selected_aircraft = _selected_id
 	Settings._save_settings()
+
+
+func _start_flight() -> void:
+	_save_aircraft()
 	get_tree().change_scene_to_file(FLIGHT_MODES[_mode_selector.selected].scene)
 
 
@@ -677,7 +695,7 @@ func _intro_animation() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _endless_menu.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")):
+	if (_endless_menu.visible or _campaign_menu.visible) and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")):
 		_open_hangar()
 	elif event.is_action_pressed("pause"):
 		if _hangar_panel.visible:
@@ -702,7 +720,7 @@ func _process(delta: float) -> void:
 		# Show swing wings through their whole range.
 		_jet.set_airspeed(lerpf(150.0, 450.0, 0.5 - 0.5 * cos(_time * 0.4)), delta)
 
-	var target_blend := 1.0 if _hangar_panel.visible or _endless_menu.visible else 0.0
+	var target_blend := 1.0 if _hangar_panel.visible or _endless_menu.visible or _campaign_menu.visible else 0.0
 	_hangar_cam_blend = move_toward(_hangar_cam_blend, target_blend, delta * 2.4)
 	var b := smoothstep(0.0, 1.0, _hangar_cam_blend)
 

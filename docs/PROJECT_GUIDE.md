@@ -89,6 +89,40 @@ The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../
 
 [Endless setup](../scripts/world/endless_setup.gd) validates settings, expands flights into spawn slots and defines the classic Progressive mix separately. Adding a new selectable tier leaves the mix unchanged until you explicitly tune `_progression()`.
 
+## Campaign missions
+
+Choose **Deploy → Campaign → Select Mission** in the hangar. **Shakedown** is a short example mission with three phases. Objectives are listed under the score, an amber diamond in the view and on radar shows where to go, and the aircraft does not respawn.
+
+A mission fails when you are shot down or crash, a protected aircraft is lost, time runs out, or you stay outside the map for 15 seconds. The warning counts down, and coming back resets it. The report then offers **Retry from Checkpoint** and **Restart Mission**, which are also in the pause menu. Winning saves the best score and time to `user://campaign.cfg`, separate from the settings.
+
+### How a mission is built
+
+A mission is a script in `scripts/missions/` that extends [mission_world.gd](../scripts/world/mission_world.gd), and a scene that sets its `mission_id` and `stage`. Add it to `MISSIONS` in [campaign.gd](../scripts/autoload/campaign.gd) to list it in the menu. [shakedown.gd](../scripts/missions/shakedown.gd) is the example to copy.
+
+`_phases()` maps phase names to the functions that start them, in order. `next_phase()` moves on, and after the last phase the mission is won.
+
+**Each phase must set up everything it needs**, because a checkpoint can enter it directly:
+
+- `start_player()` places the player only when the phase is entered directly.
+- `add_objective()` keeps the state of an objective that already exists. Optional objectives that are still open at the end count as missed.
+- `add_unit()` returns the named jet if it is still flying and spawns it otherwise.
+- `save_checkpoint()` goes first. It stores the phase, score, time and objectives, but no aircraft.
+
+| Trigger | Fires when |
+| --- | --- |
+| `on_area()` | The player is within a horizontal distance of a point |
+| `on_reached()` | A unit is within a distance of a point |
+| `on_timer()` | Some seconds have passed |
+| `on_destroyed()` | A group is gone, or only `left` of them remain |
+| `on_health_below()` | A unit is below a share of its hull and still flying |
+| `on_signal()` | Any other signal is emitted |
+
+A trigger fires once unless its `repeats` is set, and stops when its phase ends. `protect()` and `limit_time()` add failures to the current phase, and `mark()` sets the marker.
+
+- **Make battles feel bigger with reinforcements.** Call `on_destroyed()` with `left` set and send the next `add_squadron()` while the last few jets are still fighting.
+- **In callbacks, use `unit("name")`** instead of a variable holding a jet. The jet may be gone by then, and `unit()` returns null.
+- **To test any phase directly**, run `godot --path . -- --mission=shakedown --phase=egress`. Wins from such a run are not saved.
+
 ## Stages
 
 A stage describes one map: its size, terrain, trees, light, fog and starting point. Stages are [Stage](../scripts/world/stage.gd) resources, edited in the inspector. The current map is `stages/archipelago.tres`, which every mode uses unless its scene sets another `stage`.
@@ -211,7 +245,7 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | Area | Ownership |
 | --- | --- |
 | App and preferences | [Main menu](../scripts/ui/main_menu.gd) builds an animated 3D backdrop and deploys the selected flight mode scene. [Pause menu](../scripts/ui/pause_menu.gd) handles continuing, restarting, returning to the menu, and editing settings. `Settings` registers input actions at startup and saves preferences to `user://settings.cfg`. Nodes in the `quality` group respond to preset changes. |
-| Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the [stage](#stages), player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. Future mission scenes can extend the flight world, set up objectives in `_start_mode()`, and listen to `enemy_lost`. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. |
+| Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the [stage](#stages), player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. [Mission world](../scripts/world/mission_world.gd) runs [campaign missions](#campaign-missions). `enemy_lost` reports hostile jets and `aircraft_lost` every AI jet. `_squad_poses()` and `_wing_poses()` place formations for any mode. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. [Campaign](../scripts/autoload/campaign.gd) holds the mission list, checkpoint and saved progress. |
 | Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to every jet and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, swing wings, afterburners, and vapor. |
 | Weapons and targets | [Targeting](../scripts/weapons/targeting.gd) selects and tracks contacts, tests line of sight, and accumulates seeker lock separately from tracking. [Cannon](../scripts/weapons/gun_system.gd) fires along the nose and draws tracers from alternating muzzle markers. Player rounds travel with their tracers, and `predict_impact()` places the HUD reticle. AI rounds hit instantly. [Launcher](../scripts/weapons/missile_launcher.gd) owns hardpoints, ammo, cooldown and reload. [Missile](../scripts/weapons/missile.gd) advances each physics tick and checks collision along its travel segment plus target proximity. `aim_point()` and `fuse_radius()` give jets their exhaust and a six-meter fuse, and every other target its center and 15 meters. `PLAYER_HIT_SCALE` and `ENEMY_HIT_SCALE` adjust both, along with the blast. [Balloons](../scripts/world/target_drone.gd) are bobbing practice targets with three hit points by default. |
 | Terrain and rendering | [Terrain](../scripts/world/terrain.gd) builds a [stage](#stages) from seeded islands or a heightmap, with 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player in grid-sized steps. Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
@@ -291,15 +325,16 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. Check every log for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
 godot --headless --path . --fixed-fps 60 res://tests/large_battle.tscn
 godot --headless --path . --fixed-fps 60 res://tests/stages.tscn
+godot --headless --path . --fixed-fps 60 res://tests/missions.tscn
 ```
 
-All three accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, and `archipelago`, `strait` or `tower` for the third.
+All four accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, and `flow`, `failures`, `progress` or `shakedown` for the fourth.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

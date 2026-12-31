@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const AIRFRAME_ICON := preload("res://scripts/ui/airframe_icon.gd")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
+const OBJECTIVE := preload("res://scripts/missions/objective.gd")
 const GREEN := Color("86ff9a")
 const DIM := Color("b0e7c1")
 const WHITE := Color("edf9f7")
@@ -36,6 +37,12 @@ var _glitch_rng := RandomNumberGenerator.new() # Keeps effects out of the gamepl
 var camera: Camera3D
 var font: Font
 var objective_status := ""
+# Missions show a list of objectives instead of the single status line.
+var objectives: Array = []
+var time_left := INF
+var area_time := INF # Until leaving the map fails the mission.
+var waypoint: Variant = null # A Vector3 while there is somewhere to go.
+var waypoint_title := ""
 var message := ""
 var message_time := 0.0
 var help_time := 13.0
@@ -179,6 +186,7 @@ func _draw_hud() -> void:
 	_draw_heading(view)
 	_draw_flight_data(view)
 	_draw_target(view)
+	_draw_waypoint(view)
 	_draw_radar(view)
 	_draw_stores(view)
 	_draw_warnings(view)
@@ -448,6 +456,10 @@ func _draw_radar(view: Vector2) -> void:
 			canvas.draw_rect(square, RED if node == tracked else AMBER, not clipped)
 		if node == tracked:
 			_arc(pos, 8, 0, TAU, 32, WHITE, 1.4)
+	if waypoint != null:
+		var offset: Vector3 = waypoint - jet.global_position
+		var relative := Vector2(offset.x, offset.z).rotated(-heading) * (RADAR_PX_PER_KM / 1000.0)
+		_diamond(_radar_position(c, scope, relative), 6.0, AMBER, 1.8)
 
 
 ## Contacts to draw one by one. In a large battle that is only the detailed jets.
@@ -561,6 +573,29 @@ func _draw_target(view: Vector2) -> void:
 		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * targeting.lock_strength, 40, color, 2.2)
 
 
+## Where to go next. Off-screen points sit at the edge of the view, on the side to turn to.
+func _draw_waypoint(view: Vector2) -> void:
+	if waypoint == null:
+		return
+	var local: Vector3 = waypoint * camera.global_transform # Seen from the camera.
+	var center := view * 0.5
+	var pos := camera.unproject_position(waypoint)
+	var half := center - Vector2(430.0, 150.0) # Clear of the radar and counters.
+	if local.z > -1.0:
+		pos = center + Vector2(-half.x if local.x < 0.0 else half.x, 0.0)
+	else:
+		var reach := (pos - center).abs() / half
+		pos = center + (pos - center) / maxf(1.0, maxf(reach.x, reach.y))
+	_diamond(pos, 13.0, AMBER, 2.2)
+	var distance: float = jet.global_position.distance_to(waypoint)
+	_text(pos + Vector2(-90, -22), waypoint_title, 14, AMBER, HORIZONTAL_ALIGNMENT_CENTER, 180)
+	_text(pos + Vector2(-90, 32), "%.1f km" % (distance * 0.001), 13, AMBER, HORIZONTAL_ALIGNMENT_CENTER, 180)
+
+
+func _diamond(pos: Vector2, size: float, color: Color, width: float) -> void:
+	_stroke(PackedVector2Array([pos + Vector2(0, -size), pos + Vector2(size, 0), pos + Vector2(0, size), pos + Vector2(-size, 0), pos + Vector2(0, -size)]), color, width)
+
+
 func damage_percent() -> int:
 	return 100 if jet.dead else roundi(100.0 * (jet.max_health - jet.health) / jet.max_health)
 
@@ -657,7 +692,9 @@ func _draw_warnings(view: Vector2) -> void:
 		canvas.draw_rect(box, Color(INK, alpha * 0.92))
 		canvas.draw_rect(Rect2(box.position, Vector2(4, box.size.y)), color)
 		_text(pos - Vector2(95, 0), "MISSILE HIT" if _missile_hit else "MISSILE MISSED", 18, color, HORIZONTAL_ALIGNMENT_CENTER, 190)
-	if jet.out_of_bounds:
+	if area_time < INF:
+		_draw_area_warning(view, flashing)
+	elif jet.out_of_bounds:
 		warnings.append("OUT OF BOUNDS - TURN BACK")
 	if jet.too_high:
 		warnings.append("CEILING")
@@ -671,12 +708,43 @@ func _draw_warnings(view: Vector2) -> void:
 		y += 24.0
 
 
+## In a mission, staying away fails it, so this warning is hard to miss.
+func _draw_area_warning(view: Vector2, flashing: float) -> void:
+	var banner := Rect2(view.x * 0.5 - 220.0, view.y * 0.25, 440.0, 76.0)
+	canvas.draw_rect(banner, Color("410909ed"))
+	canvas.draw_rect(banner, Color(RED, flashing), false, 2.5)
+	_text(banner.position + Vector2(0, 29), "LEAVING THE MISSION AREA", 21, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 440)
+	_text(banner.position + Vector2(0, 60), "TURN BACK   %d" % ceili(area_time), 25, AMBER, HORIZONTAL_ALIGNMENT_CENTER, 440)
+
+
 func _draw_score(view: Vector2) -> void:
 	_text(MARGIN + Vector2(0, 19), "SCORE  %05d" % Global.score, 24, GREEN)
-	_text(MARGIN + Vector2(0, 50), objective_status, 20, GREEN)
+	if objectives.is_empty():
+		_text(MARGIN + Vector2(0, 50), objective_status, 20, GREEN)
+	else:
+		_draw_objectives()
 	var fps := Engine.get_frames_per_second()
 	var fps_color := GREEN if fps >= 50 else (AMBER if fps >= 30 else RED)
 	_text(Vector2(view.x - MARGIN.x - 100, MARGIN.y + 18), "FPS %d" % fps, 14, fps_color, HORIZONTAL_ALIGNMENT_RIGHT, 100)
+
+
+func _draw_objectives() -> void:
+	var at := MARGIN + Vector2(0, 50)
+	if time_left < INF:
+		_text(at, "TIME LEFT  " + Campaign.clock(time_left), 20, RED if time_left < 15.0 else AMBER)
+		at.y += 28.0
+	for objective: OBJECTIVE in objectives:
+		var color := GREEN
+		var line := objective.text + ("  (OPTIONAL)" if objective.optional else "")
+		match objective.state:
+			OBJECTIVE.State.COMPLETE:
+				color = Color(DIM, 0.6)
+				line += "  -  DONE"
+			OBJECTIVE.State.FAILED:
+				color = RED
+				line += "  -  FAILED"
+		_text(at, line.to_upper(), 16, color)
+		at.y += 24.0
 
 
 func _draw_message(view: Vector2) -> void:
@@ -704,7 +772,7 @@ func _draw_help(view: Vector2) -> void:
 		"SPACE  MISSILE  RMB/F  CANNON",
 		"G / RSB  FLARES",
 		"C  CAMERA   M  MOUSE FLIGHT",
-		"R  RESPAWN  ESC  PAUSE & SETTINGS",
+		"R  RESPAWN  ESC  PAUSE & SETTINGS" if jet.respawns else "ESC  PAUSE & SETTINGS",
 	]
 	var y := panel.position.y + 24.0
 	for line in lines:
@@ -716,4 +784,5 @@ func _draw_crash(view: Vector2) -> void:
 	canvas.draw_rect(Rect2(Vector2.ZERO, view), Color(0.25, 0.02, 0.01, 0.16))
 	var c := Vector2(view.x * 0.5, view.y * 0.18)
 	_text(Vector2(c.x - 300.0, c.y), "AIRFRAME LOST", 40, RED, HORIZONTAL_ALIGNMENT_CENTER, 600.0)
-	_text(Vector2(c.x - 300.0, c.y + 40.0), "RECOVERY IN %.1f  -  R TO RESPAWN" % maxf(jet._respawn_left, 0.0), 15, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 600.0)
+	if jet.respawns:
+		_text(Vector2(c.x - 300.0, c.y + 40.0), "RECOVERY IN %.1f  -  R TO RESPAWN" % maxf(jet._respawn_left, 0.0), 15, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 600.0)

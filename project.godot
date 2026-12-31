@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Above Cloud"
-config/description="Arcade flight sandbox with solo Free Flight and Endless Dogfight."
+config/description="Arcade air combat with Free Flight, Endless Dogfight and campaign missions."
 run/main_scene="res://scenes/ui/main_menu.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.svg"
@@ -21,6 +21,7 @@ config/icon="res://icon.svg"
 Settings="*res://scripts/autoload/settings.gd"
 AudioBank="*res://scripts/autoload/audio_bank.gd"
 Global="*res://scripts/autoload/global.gd"
+Campaign="*res://scripts/autoload/campaign.gd"
 
 [display]
 
