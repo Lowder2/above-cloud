@@ -1,0 +1,110 @@
+# Changelog
+
+What has changed in Above Cloud, newest first. The game has no numbered releases yet, so changes are grouped by milestone. The numbers link to the pull requests, which have the details.
+
+## Campaign: January 1, 2027
+
+### Added
+
+- **Broken Wing**, the first complete story mission, about five minutes long: a dogfight, an anti-air site, an enemy ace and an escort, with two checkpoints. ([#22])
+- **Live Fire**, a mission with every ground and naval unit. ([#21])
+- **Ground and naval units:** tank, APC, anti-air gun, missile launcher, patrol boat and depot. You and AI jets can attack or defend them. ([#21])
+- **Hull bar** on the HUD for every unit you have to protect. ([#23])
+- **Mission guide** with a working example. ([#22])
+- **Position readout** for building missions, on F3 and F4 in debug builds. ([#23])
+
+### Changed
+
+- Models are sorted into aircraft, ground and naval folders. ([#21])
+
+### Fixed
+
+- Novice pilots with nobody to fight no longer fly into the ground. ([#21])
+- Novices no longer crash when the edge of the map cuts a stunt dive short. ([#22])
+- The main menu shows your saved quality level when it opens, instead of always "HIGH". ([#24])
+
+## Campaign foundation: December 31, 2026
+
+### Added
+
+- **Campaign mode** with objectives, checkpoints, retry, a results screen and saved best scores. **Shakedown** is its first mission. ([#18])
+- **Orders for AI jets:** follow a route, attack, escort or hold formation. ([#19])
+- **Radio lines and cutscenes.** Cutscenes are filmed in the running world and can be skipped. ([#20])
+- **Stages:** a map is now a file with its own terrain, light, fog and solid objects. ([#17])
+
+### Fixed
+
+- Jets that leave the map flying straight out are now turned back. ([#17])
+
+### Removed
+
+- The unused cannon overheating. Ammunition is the cannon's only limit. ([#17])
+
+## Combat, aircraft and visuals: December 31, 2026
+
+### Added
+
+- **Four aircraft:** F-14A with moving swing wings, F-15C, MiG-29A and Typhoon, each with a second paint scheme. ([#16])
+- **Endless Dogfight** against growing waves of enemies ([#5]), with an allied wingman ([#7]) and a setup menu for both sides ([#9]).
+- **Battles of up to 1000 AI jets.** ([#10])
+- **Flares**, and burning wrecks that fall and explode. ([#8])
+- **Volumetric clouds** with shadows and god rays, thicker missile smoke, and vapor in hard turns. ([#12])
+- **Preset moves** for AI pilots, such as climbs, rolls and low passes. ([#15])
+- **Hit feedback:** shaking, gamepad rumble and a disturbed HUD. ([#13])
+- **Combat sounds** for flybys, ground and sea impacts, falling wrecks and hits. ([#11])
+- **Missile feedback:** an inbound alarm, hit and miss messages, and a damage gauge. ([#4])
+
+### Changed
+
+- **Missiles can be dodged by turning**, because they chase the engine exhaust. ([#14])
+- **Other jets are easier to see**, with colored rims, engine glow and less haze. ([#14])
+- **At most six enemies chase you at once**, and your missiles rarely fall for flares. ([#13])
+- **Aircraft handling** follows Ace Combat 7 more closely, with slower turns and some gravity and air resistance. ([#13])
+- **Cannon rounds take time to arrive**, and the gun sight shows where they will pass. ([#13])
+- **Each jet has two missile rails** instead of four, and each reloads on its own. ([#13])
+- **HUD** with a larger radar, weapon status and a damage display shaped like your aircraft. ([#6])
+
+## First opponents: December 30, 2026
+
+### Added
+
+- **Aircraft selection** in the hangar, with the F-35A ([#1]) and the MiG-21bis ([#2]). Both fly differently.
+- **AI opponents** at three skill levels: Novice, Pilot and Ace. ([#3])
+
+### Fixed
+
+- The cannon always fires along the nose, also while looking at a target. ([#2])
+- The afterburner is one continuous flame. ([#2])
+
+### Removed
+
+- The first aircraft, an F/A-18 built in code. ([#2])
+
+## First version: December 23, 2026
+
+- Free Flight over an island chain, with gates and practice balloons.
+
+[#1]: https://github.com/Lowder2/above-cloud/pull/1
+[#2]: https://github.com/Lowder2/above-cloud/pull/2
+[#3]: https://github.com/Lowder2/above-cloud/pull/3
+[#4]: https://github.com/Lowder2/above-cloud/pull/4
+[#5]: https://github.com/Lowder2/above-cloud/pull/5
+[#6]: https://github.com/Lowder2/above-cloud/pull/6
+[#7]: https://github.com/Lowder2/above-cloud/pull/7
+[#8]: https://github.com/Lowder2/above-cloud/pull/8
+[#9]: https://github.com/Lowder2/above-cloud/pull/9
+[#10]: https://github.com/Lowder2/above-cloud/pull/10
+[#11]: https://github.com/Lowder2/above-cloud/pull/11
+[#12]: https://github.com/Lowder2/above-cloud/pull/12
+[#13]: https://github.com/Lowder2/above-cloud/pull/13
+[#14]: https://github.com/Lowder2/above-cloud/pull/14
+[#15]: https://github.com/Lowder2/above-cloud/pull/15
+[#16]: https://github.com/Lowder2/above-cloud/pull/16
+[#17]: https://github.com/Lowder2/above-cloud/pull/17
+[#18]: https://github.com/Lowder2/above-cloud/pull/18
+[#19]: https://github.com/Lowder2/above-cloud/pull/19
+[#20]: https://github.com/Lowder2/above-cloud/pull/20
+[#21]: https://github.com/Lowder2/above-cloud/pull/21
+[#22]: https://github.com/Lowder2/above-cloud/pull/22
+[#23]: https://github.com/Lowder2/above-cloud/pull/23
+[#24]: https://github.com/Lowder2/above-cloud/pull/24

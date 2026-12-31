@@ -42,7 +42,7 @@ var _front_page: Control
 var _aircraft_button: Button
 var _badge_label: Label
 var _deploy_button: Button
-var _quality_label: Button
+var _quality_button: Button
 var _music: AudioStreamPlayer
 var _aircraft_list: Array[Dictionary] = []
 var _selected_id: String = ""
@@ -229,7 +229,7 @@ func _build_ui() -> void:
 	_deploy_button = _menu_button(menu, "DEPLOY", _open_hangar, true)
 	_aircraft_button = _menu_button(menu, "AIRCRAFT: ...", _open_hangar)
 	_menu_button(menu, "CONTROLS", _toggle_controls)
-	_quality_label = _menu_button(menu, "QUALITY: HIGH", _cycle_quality)
+	_quality_button = _menu_button(menu, "QUALITY: ...", Settings.cycle_quality)
 	_menu_button(menu, "QUIT", func(): get_tree().quit())
 	_deploy_button.call_deferred("grab_focus")
 
@@ -354,15 +354,6 @@ func _menu_button(parent: Node, text: String, callback: Callable, primary := fal
 	button.pressed.connect(func(): AudioBank.play_ui("click"); callback.call())
 	parent.add_child(button)
 	return button
-
-
-func _cycle_quality() -> void:
-	Settings.cycle_quality(1)
-	_refresh_quality()
-
-
-func _refresh_quality() -> void:
-	_quality_label.text = "QUALITY: %s" % Settings.QUALITY_NAMES[Settings.quality]
 
 
 func _build_hangar_panel() -> void:
@@ -739,6 +730,7 @@ func _process(delta: float) -> void:
 
 
 func on_quality_changed(level: int) -> void:
+	_quality_button.text = "QUALITY: %s" % Settings.QUALITY_NAMES[level]
 	if _clouds:
 		_clouds.set_quality(level)
 	if _sun:
