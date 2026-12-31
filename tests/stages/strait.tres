@@ -1,0 +1,24 @@
+[gd_resource type="Resource" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/stage.gd" id="1_stage"]
+[ext_resource type="Image" path="res://tests/stages/strait.exr" id="2_height"]
+[ext_resource type="PackedScene" path="res://tests/stages/strait_objects.tscn" id="3_objects"]
+
+[resource]
+script = ExtResource("1_stage")
+title = "Strait"
+radius = 4000.0
+ceiling = 3800.0
+spawn = Vector3(0, 700, 3400)
+return_point = Vector3(0, 900, 0)
+terrain_size = 8192.0
+objects = ExtResource("3_objects")
+heightmap = ExtResource("2_height")
+heightmap_high = 300.0
+tree_count = 800
+tree_area = 3600.0
+sun_angles = Vector3(-24, 70, 0)
+sun_color = Color(1, 0.8, 0.6, 1)
+fog_color = Color(0.74, 0.68, 0.66, 1)
+fog_density = 0.0003
+probe_position = Vector3(0, 900, 0)

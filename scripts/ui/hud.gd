@@ -572,7 +572,7 @@ func _draw_stores(view: Vector2) -> void:
 	var damage := damage_percent()
 	var damage_color := RED if damage >= 75 else AMBER if damage >= 50 else GREEN
 	var missile_color := GREEN if launcher.can_fire() else AMBER
-	_draw_counter(origin - Vector2(0, 34), "GUN", str(gun.ammo), RED if gun.ammo == 0 or gun.overheated else GREEN)
+	_draw_counter(origin - Vector2(0, 34), "GUN", str(gun.ammo), RED if gun.ammo == 0 else GREEN)
 	_draw_counter(origin, "MSL", str(launcher.ammo), missile_color)
 	var cooling := not is_zero_approx(jet.flare_cooldown)
 	var status := "%.1fs" % (ceilf(jet.flare_cooldown * 10.0) / 10.0) if cooling else "READY"
@@ -665,8 +665,6 @@ func _draw_warnings(view: Vector2) -> void:
 		warnings.append("STALL")
 	if jet.get_altitude_m() < 170.0 and not jet.dead:
 		warnings.append("PULL UP")
-	if jet.get_node("Gun").overheated:
-		warnings.append("GUN OVERHEAT")
 	var y := c.y
 	for warning in warnings:
 		_text(Vector2(c.x - 250.0, y), warning, 17, Color(RED, flashing), HORIZONTAL_ALIGNMENT_CENTER, 500.0)

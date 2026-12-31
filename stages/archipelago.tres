@@ -1,0 +1,39 @@
+[gd_resource type="Resource" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/stage.gd" id="1_stage"]
+[ext_resource type="Script" path="res://scripts/world/island.gd" id="2_island"]
+
+[sub_resource type="Resource" id="island_1"]
+script = ExtResource("2_island")
+center = Vector2(0, 1500)
+radius = 2850.0
+peak = 390.0
+
+[sub_resource type="Resource" id="island_2"]
+script = ExtResource("2_island")
+center = Vector2(-4300, -2350)
+radius = 2050.0
+peak = 270.0
+
+[sub_resource type="Resource" id="island_3"]
+script = ExtResource("2_island")
+center = Vector2(3950, -3550)
+radius = 2550.0
+peak = 340.0
+
+[sub_resource type="Resource" id="island_4"]
+script = ExtResource("2_island")
+center = Vector2(1550, -6100)
+radius = 980.0
+peak = 135.0
+
+[sub_resource type="Resource" id="island_5"]
+script = ExtResource("2_island")
+center = Vector2(-1200, 5300)
+radius = 1200.0
+peak = 165.0
+
+[resource]
+script = ExtResource("1_stage")
+title = "Archipelago"
+islands = Array[ExtResource("2_island")]([SubResource("island_1"), SubResource("island_2"), SubResource("island_3"), SubResource("island_4"), SubResource("island_5")])

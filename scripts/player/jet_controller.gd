@@ -13,6 +13,7 @@ const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
 const FLYBY := preload("res://scripts/fx/flyby.gd")
+const STAGE := preload("res://scripts/world/stage.gd")
 const FLARE_COOLDOWN := 4.0
 const PLAYER_HEALTH := 18
 const AI_HEALTH := 6
@@ -22,8 +23,7 @@ const STALL_SPEED := 88.0
 const STALL_RECOVER_SPEED := 102.0
 const SPEED_MAX := 372.0
 const SPEED_AB := 505.0
-const CEILING := 4300.0
-const WORLD_RADIUS := 6800.0
+const HOMING_RATE := 0.35 # How hard the edge of the map turns jets back, in radians per second.
 const BODY_VAPOR_SPEED_START := 150.0
 const BODY_VAPOR_SPEED_FULL := 240.0
 const BODY_VAPOR_G_START := 7.0
@@ -52,6 +52,7 @@ const KNOCK_AXES := Vector3(0.45, 0.35, 1.0)
 const KNOCK_STIFFNESS := 190.0
 const KNOCK_DAMPING := 13.0
 
+var stage: STAGE # Set by the world before the jet enters the tree.
 var model: Node3D
 var wreck: WRECK
 ## Set by the world for every AI jet. Distant jets in a large battle run the same
@@ -119,6 +120,7 @@ var mouse_flight := false
 var spawn_transform := Transform3D.IDENTITY
 var out_of_bounds := false
 var too_high := false
+var _homing_side := 0.0
 var stalling := false
 var cloud_volume: Node3D
 var cloud_density := 0.0
@@ -423,7 +425,7 @@ func far_step(delta: float) -> void:
 	flare_cooldown = maxf(flare_cooldown - delta, 0.0)
 	var point := global_position + velocity * delta
 	global_transform = Transform3D(_turned_basis(delta), point)
-	if point.y < 2.2 or (point.y < battle.summit and point.y < battle.terrain.sample_height(point.x, point.z)):
+	if point.y < 2.2 or (point.y < battle.summit and point.y < battle.terrain.clearance_height(point.x, point.z)):
 		_crash()
 		return
 	targeting._physics_process(delta)
@@ -581,15 +583,24 @@ func _turned_basis(delta: float) -> Basis:
 
 	var position_now := global_position
 	var flat := Vector2(position_now.x, position_now.z)
-	out_of_bounds = flat.length() > WORLD_RADIUS
-	too_high = position_now.y > CEILING
+	out_of_bounds = flat.length() > stage.radius
+	too_high = position_now.y > stage.ceiling
 	if out_of_bounds:
-		var heading := Vector2(-pose.z.x, -pose.z.z).normalized()
-		var cross := heading.cross(-flat.normalized())
-		pose = pose.rotated(Vector3.UP, -clampf(cross, -1.0, 1.0) * 0.35 * delta)
+		pose = pose.rotated(Vector3.UP, _homing_turn(Vector2(-pose.z.x, -pose.z.z), -flat) * HOMING_RATE * delta)
 	if too_high:
 		pose = pose.rotated(pose.x.normalized(), -0.22 * delta)
 	return pose
+
+
+## Which way to turn at the edge of the map, and how hard, from -1 to 1.
+func _homing_turn(heading: Vector2, home: Vector2) -> float:
+	var error := heading.angle_to(home)
+	if absf(error) < PI * 0.5:
+		return -sin(error)
+	# Facing away. Around 180 degrees both ways are equally short, so stay with the first choice.
+	if _homing_side == 0.0 or absf(error) < deg_to_rad(150.0):
+		_homing_side = -signf(error)
+	return _homing_side
 
 
 func _nose_down(pose: Basis, angle: float) -> Basis:
@@ -607,7 +618,7 @@ func _handle_energy(delta: float) -> void:
 	var braking := _brake
 	var target_speed := 42.0 + throttle * (_speed_max - 42.0) + afterburner_level * (_speed_ab - _speed_max)
 	target_speed *= 1.0 - cloud_density * MAX_CLOUD_SPEED_LOSS
-	if global_position.y > CEILING:
+	if global_position.y > stage.ceiling:
 		target_speed *= 0.82
 	var rate: float
 	if target_speed < speed and braking > 0.05:
@@ -619,7 +630,7 @@ func _handle_energy(delta: float) -> void:
 	else:
 		# Thrust fades near top speed and in thin air, where a climb can outweigh it.
 		rate = _accel_rate + afterburner_level * _ab_accel_bonus
-		rate *= 1.0 - THIN_AIR_THRUST_LOSS * smoothstep(THIN_AIR_START, CEILING, global_position.y)
+		rate *= 1.0 - THIN_AIR_THRUST_LOSS * smoothstep(THIN_AIR_START, stage.ceiling, global_position.y)
 		rate *= clampf((target_speed - speed) / THRUST_FADE, 0.06, 1.0)
 	speed = move_toward(speed, target_speed, rate * delta)
 

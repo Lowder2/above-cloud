@@ -385,7 +385,7 @@ func _fall_time(from: Vector3, motion: Vector3) -> float:
 	var time := 0.0
 	while time < WRECK_TIME:
 		var point := _falling(from, motion, time + 0.2)
-		if point.y < 0.0 or (point.y < summit and point.y < terrain.sample_height(point.x, point.z)):
+		if point.y < 0.0 or (point.y < summit and point.y < terrain.clearance_height(point.x, point.z)):
 			break
 		time += 0.2
 	return minf(time, WRECK_TIME)
@@ -458,7 +458,7 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 	var previous := missile.position
 	missile.position += missile.direction * missile.speed * delta
 	if missile.position.y < 0.0 or (missile.position.y < summit \
-			and missile.position.y < terrain.sample_height(missile.position.x, missile.position.z)):
+			and missile.position.y < terrain.clearance_height(missile.position.x, missile.position.z)):
 		_blast(missile.position, 0.85, "ground_impact" if missile.position.y >= 0.0 else "water_impact")
 		return false
 	missile.speed = minf(missile.speed + MISSILE.ACCEL * (1.25 if missile.flight_time < MISSILE.BOOST_TIME else 0.7) * delta, MISSILE.MAX_SPEED)

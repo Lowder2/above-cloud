@@ -6,6 +6,7 @@ uniform vec3 shallow_color : source_color = vec3(0.045, 0.21, 0.28);
 uniform vec3 foam_color : source_color = vec3(0.76, 0.84, 0.88);
 uniform vec3 sky_tint : source_color = vec3(0.46, 0.62, 0.80);
 uniform vec3 haze_color : source_color = vec3(0.60, 0.70, 0.82);
+uniform float haze_density = 1.45e-4;
 uniform float wave_height = 0.85;
 uniform float wave_speed = 0.65;
 
@@ -97,7 +98,7 @@ void fragment() {
 	water = mix(water, foam_color, foam);
 
 	// Smooth horizon haze blend matching the sky fog.
-	float haze = 1.0 - exp(-dist * 1.45e-4);
+	float haze = 1.0 - exp(-dist * haze_density);
 	ALBEDO = mix(water, haze_color, haze);
 
 	// Controlled roughness: softly reflective up close, matte toward the horizon to eliminate glare/aliasing.

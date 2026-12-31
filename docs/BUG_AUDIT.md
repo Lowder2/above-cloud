@@ -7,8 +7,8 @@
 ### Cannon heat and overheat never activate
 
 - **Reproduction:** Run the existing [flight smoke test](../tests/smoke.gd#L51). Six shots dropped ammo from 2,400 to 2,394. Heat stayed at `0.00` and the cannon heat assertion failed.
-- **Cause:** [Cannon firing and physics updates](../scripts/weapons/gun_system.gd#L86) contain no heat gain, cooldown, or overheat check. `refill()` resets the fields and the HUD still has a `GUN OVERHEAT` warning.
-- **Fix direction:** Confirm whether heat is still part of the intended handling. If it is, implement heat per shot, cooldown, and a firing lockout with a recovery threshold. If unlimited sustained fire is intentional, remove the stale heat state, HUD warning, and smoke expectation.
+- **Cause:** [Cannon firing and physics updates](../scripts/weapons/gun_system.gd#L86) contained no heat gain, cooldown, or overheat check. `refill()` reset the fields and the HUD still had a `GUN OVERHEAT` warning.
+- **Fixed:** The cannon does not overheat by design. Its ammunition is the limit. The heat state and HUD warning were removed.
 
 ### Missiles home during incomplete seeker lock
 
@@ -21,8 +21,8 @@
 ### Boundary steering fails on a straight outbound heading
 
 - **Reproduction:** With wings level and no input, place the jet at `(0, 900, -6850)` pointing north along `-Z`. Five seconds later it was at approximately `(0, 900, -7683)`, still heading 0° with the out-of-bounds flag set.
-- **Cause:** The [correction](../scripts/player/jet_controller.gd#L291) uses only the cross product between heading and the direction home. That value is zero when the vectors point exactly opposite ways, so the fallback never turns the jet in this case.
-- **Fix direction:** Use a signed heading error with a stable turn direction at 180°. Verify direct outbound, angled outbound, and already inbound headings.
+- **Cause:** The [correction](../scripts/player/jet_controller.gd) used only the cross product between heading and the direction home. That value is zero when the vectors point exactly opposite ways, so the fallback never turned the jet in this case.
+- **Fixed:** The controller now uses the signed angle and keeps its first turn direction near 180°. The [stage checks](../tests/stages.gd) cover straight, angled and inbound headings.
 
 ### Respawn carries over the angular velocity from the crash
 

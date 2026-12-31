@@ -1,8 +1,7 @@
 extends Node3D
-## Cannon with tracers, heat build-up and overheat lock. The player's rounds take time
+## Cannon with tracers, limited only by its ammunition. The player's rounds take time
 ## to arrive and the HUD predicts where they land. AI rounds hit at once.
 
-signal heat_changed(heat: float, overheated: bool)
 signal ammo_changed(count: int)
 
 const GLOW_SHADER := preload("res://shaders/glow.gdshader")
@@ -20,8 +19,6 @@ const ENEMY_DAMAGE := 0.75
 
 @export var jet: Node3D
 
-var heat := 0.0
-var overheated := false
 var ammo := MAX_AMMO
 
 var _timer := 0.0
@@ -354,7 +351,4 @@ func _next_muzzle() -> Node3D:
 
 func refill() -> void:
 	ammo = MAX_AMMO
-	heat = 0.0
-	overheated = false
 	ammo_changed.emit(ammo)
-	heat_changed.emit(heat, overheated)

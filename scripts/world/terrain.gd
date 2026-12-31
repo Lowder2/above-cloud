@@ -1,70 +1,136 @@
 extends Node3D
-## Procedural archipelago. Height sampling is shared by scattering and
-## gameplay so drones/rings sit on real ground.
+## Builds the ground of a stage, from its islands or its heightmap. Height sampling is
+## shared by scattering and gameplay so drones/rings sit on real ground.
 
-const SIZE := 13600.0
-const RESOLUTION := 256
+const STAGE := preload("res://scripts/world/stage.gd")
+const OBSTACLES := preload("res://scripts/world/obstacle_map.gd")
+
 const CHUNKS_PER_AXIS := 8
 const TREE_CHUNKS := 4
 
-const ISLANDS := [
-	{"center": Vector2(0, 1500), "radius": 2850.0, "peak": 390.0},
-	{"center": Vector2(-4300, -2350), "radius": 2050.0, "peak": 270.0},
-	{"center": Vector2(3950, -3550), "radius": 2550.0, "peak": 340.0},
-	{"center": Vector2(1550, -6100), "radius": 980.0, "peak": 135.0},
-	{"center": Vector2(-1200, 5300), "radius": 1200.0, "peak": 165.0},
-]
+const SEABED := -65.0
 
+var stage: STAGE
 var _macro := FastNoiseLite.new()
 var _ridge := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 var _coast := FastNoiseLite.new()
-## No ground rises above this height, so higher aircraft can skip terrain checks.
+var _obstacles: OBSTACLES # Null when the stage has no solid objects.
+var _map := PackedFloat32Array() # Heights at the mesh corners, for heightmap stages only.
+## No ground or solid object rises above this height, so higher aircraft can skip terrain checks.
 var summit := 0.0
 
 
 func _ready() -> void:
-	_seed_noises()
+	if stage.heightmap:
+		_load_heightmap()
+	else:
+		_seed_noises()
 	_build()
+	if stage.objects:
+		_place_objects()
 
 
 func _seed_noises() -> void:
-	_macro.seed = 1337
+	_macro.seed = stage.macro_seed
 	_macro.frequency = 0.00022
 	_macro.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_macro.fractal_octaves = 4
 	_macro.fractal_lacunarity = 2.0
 	_macro.fractal_gain = 0.48
 
-	_ridge.seed = 906
+	_ridge.seed = stage.ridge_seed
 	_ridge.frequency = 0.00042
 	_ridge.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_ridge.fractal_octaves = 3
 	_ridge.fractal_lacunarity = 2.0
 	_ridge.fractal_gain = 0.42
 
-	_detail.seed = 77
+	_detail.seed = stage.detail_seed
 	_detail.frequency = 0.0016
 	_detail.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_detail.fractal_octaves = 2
 
-	_coast.seed = 404
+	_coast.seed = stage.coast_seed
 	_coast.frequency = 0.00035
 	_coast.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_coast.fractal_octaves = 2
 
 
+## Read the image at the mesh corners, so that everything else can work from those.
+func _load_heightmap() -> void:
+	var image := stage.heightmap
+	var stride := stage.resolution + 1
+	var limit := image.get_size() - Vector2i.ONE
+	_map.resize(stride * stride)
+	for zi in stride:
+		for xi in stride:
+			var at := Vector2(xi, zi) / stage.resolution * Vector2(limit)
+			var corner := Vector2i(at)
+			var next := (corner + Vector2i.ONE).min(limit)
+			var f := at - Vector2(corner)
+			var value := lerpf(
+				lerpf(image.get_pixel(corner.x, corner.y).r, image.get_pixel(next.x, corner.y).r, f.x),
+				lerpf(image.get_pixel(corner.x, next.y).r, image.get_pixel(next.x, next.y).r, f.x), f.y)
+			_map[zi * stride + xi] = lerpf(stage.heightmap_low, stage.heightmap_high, value)
+
+
+func _place_objects() -> void:
+	var objects := stage.objects.instantiate()
+	add_child(objects)
+	_obstacles = OBSTACLES.new()
+	_obstacles.add_all(objects)
+	summit = maxf(summit, _obstacles.summit)
+
+
+## The ground, or the top of a solid object standing on it.
+func clearance_height(x: float, z: float) -> float:
+	var height := sample_height(x, z)
+	return maxf(height, _obstacles.top_at(x, z)) if _obstacles else height
+
+
+## The same for a pilot, who also keeps some distance from the sides of objects.
+func safe_height(x: float, z: float) -> float:
+	var height := sample_height(x, z)
+	return maxf(height, _obstacles.top_at(x, z, true)) if _obstacles else height
+
+
+## The top of the highest solid object in the way, or -INF. Ignores the ground.
+func obstacle_ahead(from: Vector3, motion: Vector3) -> float:
+	return _obstacles.top_along(from, motion) if _obstacles else -INF
+
+
+## The ground itself, without objects.
 func sample_height(x: float, z: float) -> float:
+	return _island_height(x, z) if _map.is_empty() else _map_height(x, z)
+
+
+## Follows the same two flat triangles per cell as the mesh.
+func _map_height(x: float, z: float) -> float:
+	var at := (Vector2(x, z) / stage.terrain_size + Vector2(0.5, 0.5)) * stage.resolution
+	if at.x < 0.0 or at.y < 0.0 or at.x >= stage.resolution or at.y >= stage.resolution:
+		return SEABED
+	var cell := Vector2i(at)
+	var f := at - Vector2(cell)
+	var i := cell.y * (stage.resolution + 1) + cell.x
+	var east := _map[i + 1]
+	var south := _map[i + stage.resolution + 1]
+	if f.x + f.y <= 1.0:
+		return _map[i] + (east - _map[i]) * f.x + (south - _map[i]) * f.y
+	var far := _map[i + stage.resolution + 2]
+	return far + (south - far) * (1.0 - f.x) + (east - far) * (1.0 - f.y)
+
+
+func _island_height(x: float, z: float) -> float:
 	var warp := _coast.get_noise_2d(x, z) * 0.20
 	var macro := _macro.get_noise_2d(x, z) * 0.5 + 0.5
 	# Soft rolling hills with broad, flatter island plateaus rather than tall cones.
 	var ridge := smoothstep(0.0, 1.0, 1.0 - absf(_ridge.get_noise_2d(x, z)))
 	var detail := _detail.get_noise_2d(x, z) * 0.5 + 0.5
 	var height := 0.0
-	for island: Dictionary in ISLANDS:
-		var center: Vector2 = island.center
-		var radius: float = island.radius * (1.0 + warp)
-		var distance := Vector2(x, z).distance_to(center) / radius
+	for island in stage.islands:
+		var radius := island.radius * (1.0 + warp)
+		var distance := Vector2(x, z).distance_to(island.center) / radius
 		if distance >= 1.0:
 			continue
 		# Broad coastal plain transitioning smoothly to gentle rounded summits.
@@ -73,33 +139,33 @@ func sample_height(x: float, z: float) -> float:
 		var relief := macro * 0.62 + ridge * 0.30 + detail * 0.08
 		# Gently compress high peaks so summits flatten into natural highland ridges.
 		var plateau := relief / (1.0 + relief * 0.38)
-		var peak: float = island.peak
-		height += plateau * 1.28 * peak * mask
+		height += plateau * 1.28 * island.peak * mask
 	height += macro * 26.0 - 52.0
 	# Smooth seabed drop-off below sea level.
-	height = lerpf(height, -65.0, smoothstep(6.0, -28.0, height) * 0.45)
+	height = lerpf(height, SEABED, smoothstep(6.0, -28.0, height) * 0.45)
 	return height
 
 
 func _build() -> void:
-	var step := SIZE / RESOLUTION
-	var half := SIZE * 0.5
-	var stride := RESOLUTION + 1
+	var resolution := stage.resolution
+	var step := stage.terrain_size / resolution
+	var half := stage.terrain_size * 0.5
+	var stride := resolution + 1
 	var heights := PackedFloat32Array()
 	heights.resize(stride * stride)
 
 	for zi in stride:
 		for xi in stride:
-			heights[zi * stride + xi] = sample_height(-half + xi * step, -half + zi * step)
+			heights[zi * stride + xi] = _island_height(-half + xi * step, -half + zi * step) if _map.is_empty() else _map[zi * stride + xi]
 			summit = maxf(summit, heights[zi * stride + xi])
 	summit += 25.0 # Allow for peaks between samples.
 
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/terrain.gdshader")
 
-	var chunk_res := RESOLUTION / CHUNKS_PER_AXIS
+	var chunk_res := resolution / CHUNKS_PER_AXIS
 	var collision_faces := PackedVector3Array()
-	collision_faces.resize(RESOLUTION * RESOLUTION * 6)
+	collision_faces.resize(resolution * resolution * 6)
 	var face_idx := 0
 
 	# Split terrain into 8x8 chunks so Godot frustum-culls chunks outside camera view
@@ -127,11 +193,11 @@ func _build() -> void:
 					var z := -half + gz * step
 					var h := heights[gz * stride + gx]
 					c_verts[ci] = Vector3(x, h, z)
-					c_uvs[ci] = Vector2(float(gx) / RESOLUTION, float(gz) / RESOLUTION)
+					c_uvs[ci] = Vector2(float(gx) / resolution, float(gz) / resolution)
 					var h_l := heights[gz * stride + maxi(gx - 1, 0)]
-					var h_r := heights[gz * stride + mini(gx + 1, RESOLUTION)]
+					var h_r := heights[gz * stride + mini(gx + 1, resolution)]
 					var h_b := heights[maxi(gz - 1, 0) * stride + gx]
-					var h_f := heights[mini(gz + 1, RESOLUTION) * stride + gx]
+					var h_f := heights[mini(gz + 1, resolution) * stride + gx]
 					c_norms[ci] = Vector3(h_l - h_r, step * 2.0, h_b - h_f).normalized()
 
 			var ii := 0
@@ -189,20 +255,20 @@ func _build() -> void:
 
 func _scatter_trees() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261221
+	rng.seed = stage.tree_seed
 	var buckets: Array[Array] = []
 	buckets.resize(TREE_CHUNKS * TREE_CHUNKS)
 	for b in buckets.size():
 		buckets[b] = []
 
-	var half := SIZE * 0.5
-	var bucket_size := SIZE / TREE_CHUNKS
+	var half := stage.terrain_size * 0.5
+	var bucket_size := stage.terrain_size / TREE_CHUNKS
 	var placed := 0
 	var attempts := 0
-	while placed < 2600 and attempts < 40000:
+	while placed < stage.tree_count and attempts < 40000:
 		attempts += 1
-		var x := rng.randf_range(-6400.0, 6400.0)
-		var z := rng.randf_range(-6400.0, 6400.0)
+		var x := rng.randf_range(-stage.tree_area, stage.tree_area)
+		var z := rng.randf_range(-stage.tree_area, stage.tree_area)
 		var y := sample_height(x, z)
 		if y < 7.0 or y > 720.0:
 			continue

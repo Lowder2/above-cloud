@@ -1285,7 +1285,7 @@ func _wave_progression() -> void:
 	var safe_ingress := true
 	for bandit in get_tree().get_nodes_in_group("targets"):
 		var offset: Vector3 = player.position - bandit.position
-		safe_ingress = safe_ingress and Vector2(bandit.position.x, bandit.position.z).length() < player.WORLD_RADIUS and bandit.position.y < player.CEILING and (-bandit.basis.z).dot(offset.normalized()) > 0.97
+		safe_ingress = safe_ingress and Vector2(bandit.position.x, bandit.position.z).length() < world.stage.radius and bandit.position.y < world.stage.ceiling and (-bandit.basis.z).dot(offset.normalized()) > 0.97
 	_check("Edge-of-map waves arrive in bounds and face the player", safe_ingress)
 
 	_check("Wave size increases by one after each five completions", world._wave_roster(5).size() == 4 and world._wave_roster(6).size() == 5 and _levels(11).size() == 6)
@@ -1359,7 +1359,7 @@ func _squad_spawns() -> void:
 			var lead := poses[i - i % 4]
 			var slot: Vector2 = world.WING_FORMATION[i % 4]
 			formed = formed and is_equal_approx(pose.origin.y, lead.origin.y) and pose.basis.is_equal_approx(lead.basis) and absf(pose.origin.distance_to(lead.origin) - slot.length()) < 0.1
-			in_bounds = in_bounds and Vector2(pose.origin.x, pose.origin.z).length() < player.WORLD_RADIUS - 450.0 and pose.origin.y < player.CEILING - 300.0
+			in_bounds = in_bounds and Vector2(pose.origin.x, pose.origin.z).length() < world.stage.radius - 450.0 and pose.origin.y < world.stage.ceiling - 300.0
 			clear = clear and pose.origin.y > world.terrain.sample_height(pose.origin.x, pose.origin.z) + 300.0 and pose.origin.distance_to(player.position) > 2300.0
 			if i % 4 == 0:
 				for other in range(0, i, 4):
