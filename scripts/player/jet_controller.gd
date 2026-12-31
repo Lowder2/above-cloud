@@ -36,6 +36,13 @@ const MAX_CLOUD_SPEED_LOSS := 0.03
 
 var model: Node3D
 var wreck: WRECK
+## Set by the world for every AI jet. Distant jets in a large battle run the same
+## pilot and flight model through far_step(), without a model, audio or physics body.
+var battle: Node3D
+var detailed := true
+var inbound := {}
+var far_slot := -1
+var far_time := 0.0
 var aircraft_spec: Dictionary = {}
 @onready var camera_rig: Camera3D = get_node_or_null("CameraRig")
 @onready var gun: Node3D = $Gun
@@ -140,7 +147,10 @@ func _ready() -> void:
 	if pilot:
 		targeting.target_changed.connect(pilot.on_target_changed)
 	apply_aircraft(pilot.aircraft_id if pilot else Settings.selected_aircraft)
-	_build_audio()
+	if detailed:
+		_build_audio()
+	else:
+		_set_active(false)
 	set_process_unhandled_input(pilot == null)
 	if not pilot:
 		mouse_flight = Settings.mouse_flight
@@ -153,29 +163,8 @@ func apply_aircraft(aircraft_id: String) -> void:
 		return
 	aircraft_spec = spec
 
-	var old_model := get_node_or_null("JetModel")
-	var child_idx := 1
-	if old_model != null:
-		child_idx = old_model.get_index()
-
-	var need_replace := true
-	if old_model != null and old_model.get_script() == GLB_JET_MODEL:
-		var cur_spec: Variant = old_model.get("aircraft_spec")
-		if cur_spec is Dictionary and cur_spec.get("id", "") == spec.id:
-			need_replace = false
-
-	if need_replace:
-		if old_model != null:
-			remove_child(old_model)
-			old_model.queue_free()
-		var glb_wrapper := GLB_JET_MODEL.new()
-		glb_wrapper.configure(spec)
-		glb_wrapper.name = "JetModel"
-		add_child(glb_wrapper)
-		move_child(glb_wrapper, clampi(child_idx, 0, get_child_count() - 1))
-		model = glb_wrapper
-	else:
-		model = old_model
+	if detailed:
+		_mount_model(spec)
 
 	# Sync collision hull bounds for the active airframe.
 	var col_node := get_node_or_null("Collision") as CollisionShape3D
@@ -210,6 +199,34 @@ func apply_aircraft(aircraft_id: String) -> void:
 	_apply_flight_profile(spec.get("flight_profile", {}))
 
 
+func _mount_model(spec: Dictionary) -> void:
+	var old_model := get_node_or_null("JetModel")
+	var child_idx := 1
+	if old_model != null:
+		child_idx = old_model.get_index()
+
+	var need_replace := true
+	if old_model != null and old_model.get_script() == GLB_JET_MODEL:
+		var cur_spec: Variant = old_model.get("aircraft_spec")
+		if cur_spec is Dictionary and cur_spec.get("id", "") == spec.id:
+			need_replace = false
+
+	if need_replace:
+		if old_model != null:
+			remove_child(old_model)
+			old_model.queue_free()
+		var glb_wrapper: Node3D = battle.take_model(spec.id) if battle else null
+		if glb_wrapper == null:
+			glb_wrapper = GLB_JET_MODEL.new()
+			glb_wrapper.configure(spec)
+		glb_wrapper.name = "JetModel"
+		add_child(glb_wrapper)
+		move_child(glb_wrapper, clampi(child_idx, 0, get_child_count() - 1))
+		model = glb_wrapper
+	else:
+		model = old_model
+
+
 func _apply_flight_profile(profile: Dictionary) -> void:
 	_speed_min = float(profile.get("speed_min", SPEED_MIN))
 	_speed_idle = float(profile.get("speed_idle", SPEED_IDLE))
@@ -237,6 +254,32 @@ func _apply_flight_profile(profile: Dictionary) -> void:
 	_stall_authority = float(profile.get("stall_authority", 0.34))
 	_stall_nose_drop = float(profile.get("stall_nose_drop", 0.42))
 	speed = clampf(speed, _speed_min, _speed_ab)
+
+
+func _set_active(active: bool) -> void:
+	# Disabling the branch also takes its body out of the physics world.
+	process_mode = PROCESS_MODE_INHERIT if active else PROCESS_MODE_DISABLED
+
+
+## Swap between a complete aircraft and one the battle simulates and draws in bulk.
+func set_detailed(value: bool) -> void:
+	if detailed == value:
+		return
+	detailed = value
+	_set_active(value)
+	if value:
+		_mount_model(aircraft_spec)
+		gun.build_effects()
+		_build_audio()
+		return
+	for player in [_engine, _turbine, _afterburner, _wind, _alarm, _flare_sound]:
+		player.queue_free()
+	gun.hide_flash()
+	model.clear_trails()
+	model.set_afterburner(0.0)
+	remove_child(model)
+	battle.return_model(aircraft_spec.id, model)
+	model = null
 
 
 func _build_audio() -> void:
@@ -316,17 +359,10 @@ func _physics_process(delta: float) -> void:
 	flare_cooldown = maxf(flare_cooldown - delta, 0.0)
 	_read_controls(delta)
 	_handle_throttle(delta)
-	_handle_attitude(delta)
+	_update_turn_rates(delta)
+	global_basis = _turned_basis(delta)
 	_handle_energy(delta)
-
-	var forward := -global_basis.z
-	var sink := 0.0
-	if stalling:
-		var stall_depth := clampf((_stall_recover_speed - speed) / maxf(_stall_recover_speed - _speed_min, 1.0), 0.15, 1.0)
-		sink = 28.0 + stall_depth * 52.0
-	elif speed < 120.0:
-		sink = clampf(120.0 - speed, 0.0, 120.0) * 0.25
-	velocity = forward * speed + Vector3.DOWN * sink
+	_update_velocity()
 	move_and_slide()
 
 	if invulnerable <= 0.0:
@@ -340,6 +376,48 @@ func _physics_process(delta: float) -> void:
 	if drop_flares and is_zero_approx(flare_cooldown):
 		_release_flares()
 	_update_effects(delta)
+
+
+## One simulation step for a distant jet. Finish the motion that was drawn since the
+## last step, then let the pilot choose the next one, so its path never jumps.
+func far_step(delta: float) -> void:
+	invulnerable = maxf(invulnerable - delta, 0.0)
+	flare_cooldown = maxf(flare_cooldown - delta, 0.0)
+	var point := global_position + velocity * delta
+	global_transform = Transform3D(_turned_basis(delta), point)
+	if point.y < 2.2 or (point.y < battle.summit and point.y < battle.terrain.sample_height(point.x, point.z)):
+		_crash()
+		return
+	targeting._physics_process(delta)
+	_read_controls(delta)
+	_handle_throttle(delta)
+	_update_turn_rates(delta)
+	_handle_energy(delta)
+	_update_velocity()
+	launcher._physics_process(delta)
+	gun.far_fire(delta)
+	if drop_flares and is_zero_approx(flare_cooldown):
+		_release_flares()
+
+
+## Distant jets move between steps. Use this for anything the player sees or aims at.
+func current_position() -> Vector3:
+	return global_position if detailed else global_position + velocity * (battle.now - far_time)
+
+
+func turn_rates() -> Vector3:
+	return Vector3(_pitch_vel, _yaw_vel, _roll_vel)
+
+
+func _update_velocity() -> void:
+	var forward := -global_basis.z
+	var sink := 0.0
+	if stalling:
+		var stall_depth := clampf((_stall_recover_speed - speed) / maxf(_stall_recover_speed - _speed_min, 1.0), 0.15, 1.0)
+		sink = 28.0 + stall_depth * 52.0
+	elif speed < 120.0:
+		sink = clampf(120.0 - speed, 0.0, 120.0) * 0.25
+	velocity = forward * speed + Vector3.DOWN * sink
 
 
 func _read_controls(delta: float) -> void:
@@ -384,7 +462,7 @@ func _handle_throttle(delta: float) -> void:
 	afterburner_level = move_toward(afterburner_level, ab_target, delta * _ab_spool_rate)
 
 
-func _handle_attitude(delta: float) -> void:
+func _update_turn_rates(delta: float) -> void:
 	# Stall state with hysteresis so recovery feels deliberate and crisp.
 	if not stalling and speed < _stall_speed:
 		stalling = true
@@ -419,50 +497,50 @@ func _handle_attitude(delta: float) -> void:
 	_roll_vel = move_toward(_roll_vel, roll_target, (_roll_accel * 0.49 if stalling else _roll_accel) * delta)
 	_yaw_vel = move_toward(_yaw_vel, yaw_target, (_yaw_accel * 0.58 if stalling else _yaw_accel) * delta)
 
+
+func _turned_basis(delta: float) -> Basis:
 	# Ace Combat / true local-axis attitude control:
 	# - Pitch rotates around the jet's own right axis (+X), so banking right
 	#   and pulling up turns right naturally and loops have no gimbal lock.
 	# - Roll rotates around the jet's own longitudinal axis (+Z); no auto-level.
 	# - Yaw rotates around the jet's own up axis (+Y) independently.
-	rotate_object_local(Vector3.RIGHT, _pitch_vel * delta)
-	rotate_object_local(Vector3.BACK, _roll_vel * delta)
-	rotate_object_local(Vector3.UP, _yaw_vel * delta)
+	var pose := global_basis
+	pose *= Basis(Vector3.RIGHT, _pitch_vel * delta) * Basis(Vector3.BACK, _roll_vel * delta) * Basis(Vector3.UP, _yaw_vel * delta)
 
 	if cloud_density > 0.0:
 		_cloud_buffet_time += delta
 		var chop := sin(_cloud_buffet_time * 7.0) + 0.45 * sin(_cloud_buffet_time * 13.0)
-		rotate_object_local(Vector3.BACK, chop * cloud_density * 0.060 * delta)
+		pose *= Basis(Vector3.BACK, chop * cloud_density * 0.060 * delta)
 
 	# Stall nose-drop and gentle wing buffet so the jet pitches down to recover speed.
 	if stalling:
 		_stall_time += delta
 		var stall_depth := clampf((_stall_recover_speed - speed) / maxf(_stall_recover_speed - _speed_min, 1.0), 0.2, 1.0)
-		var nose := -global_basis.z
-		var nose_down_axis := nose.cross(Vector3.DOWN)
-		if nose_down_axis.length_squared() > 0.001:
-			global_basis = global_basis.rotated(nose_down_axis.normalized(), (_stall_nose_drop + stall_depth * 0.65) * delta)
+		pose = _nose_down(pose, (_stall_nose_drop + stall_depth * 0.65) * delta)
 		# Subtle alternating wing rock / buffet while stalled.
-		rotate_object_local(Vector3.BACK, sin(_stall_time * 5.2) * 0.22 * stall_depth * delta)
+		pose *= Basis(Vector3.BACK, sin(_stall_time * 5.2) * 0.22 * stall_depth * delta)
 	elif speed < (_stall_speed + 17.0):
-		var nose := -global_basis.z
-		var nose_down_axis := nose.cross(Vector3.DOWN)
-		if nose_down_axis.length_squared() > 0.001:
-			global_basis = global_basis.rotated(nose_down_axis.normalized(), ((_stall_speed + 17.0) - speed) * 0.004 * delta)
+		pose = _nose_down(pose, ((_stall_speed + 17.0) - speed) * 0.004 * delta)
 
 	# Re-orthonormalize basis to prevent floating-point drift over long flights.
-	global_basis = global_basis.orthonormalized()
+	pose = pose.orthonormalized()
 
-	var flat := Vector2(global_position.x, global_position.z)
+	var position_now := global_position
+	var flat := Vector2(position_now.x, position_now.z)
 	out_of_bounds = flat.length() > WORLD_RADIUS
-	too_high = global_position.y > CEILING
+	too_high = position_now.y > CEILING
 	if out_of_bounds:
-		var to_home := Vector2(-global_position.x, -global_position.z).normalized()
-		var heading := Vector2(-global_basis.z.x, -global_basis.z.z).normalized()
-		var cross := heading.cross(to_home)
-		global_basis = global_basis.rotated(Vector3.UP, -clampf(cross, -1.0, 1.0) * 0.35 * delta)
+		var heading := Vector2(-pose.z.x, -pose.z.z).normalized()
+		var cross := heading.cross(-flat.normalized())
+		pose = pose.rotated(Vector3.UP, -clampf(cross, -1.0, 1.0) * 0.35 * delta)
 	if too_high:
-		global_basis = global_basis.rotated(global_basis.x.normalized(), -0.22 * delta)
+		pose = pose.rotated(pose.x.normalized(), -0.22 * delta)
+	return pose
 
+
+func _nose_down(pose: Basis, angle: float) -> Basis:
+	var axis := (-pose.z).cross(Vector3.DOWN)
+	return pose.rotated(axis.normalized(), angle) if axis.length_squared() > 0.001 else pose
 
 
 func _handle_energy(delta: float) -> void:
@@ -512,6 +590,9 @@ func _update_effects(delta: float) -> void:
 	model.set_afterburner(afterburner_level)
 	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
 	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, _brake, slow_ratio, delta)
+	if pilot and not battle.shows_vapor(self):
+		model.clear_trails()
+		return
 	# Wingtip vortices appear before the broader condensation over the wing roots.
 	var lex_vapor := smoothstep(BODY_VAPOR_SPEED_START, BODY_VAPOR_SPEED_FULL, speed) \
 		* smoothstep(BODY_VAPOR_G_START, BODY_VAPOR_G_FULL, g_load)
@@ -531,6 +612,12 @@ func _update_effects(delta: float) -> void:
 
 func _release_flares() -> void:
 	flare_cooldown = FLARE_COOLDOWN
+	if not detailed:
+		battle.add_flash(global_position, 5.0)
+		for missile in inbound.keys():
+			if randf() < FLARE_DIVERSION_CHANCE:
+				missile.target = null
+		return
 	_flare_sound.play()
 	var pair: Array[Node3D] = []
 	for side in [-1.0, 1.0]:
@@ -541,17 +628,13 @@ func _release_flares() -> void:
 		pair.append(flare)
 
 	# Roll once per tracking missile for the whole pair, never once per frame.
-	for missile in get_tree().get_nodes_in_group("missiles"):
-		if missile.target == self and not missile.is_queued_for_deletion():
-			if randf() < FLARE_DIVERSION_CHANCE:
-				missile.target = pair.pick_random()
+	for missile in inbound.keys():
+		if randf() < FLARE_DIVERSION_CHANCE:
+			missile.target = pair.pick_random()
 
 
 func missile_inbound() -> bool:
-	for missile in get_tree().get_nodes_in_group("missiles"):
-		if missile.target == self and not missile.is_queued_for_deletion():
-			return true
-	return false
+	return not inbound.is_empty()
 
 
 func take_damage(amount: int, _missile_hit := false) -> bool:
@@ -574,6 +657,10 @@ func _crash() -> void:
 	set_deferred("collision_layer", 0)
 	var impact_speed := speed
 	afterburner_level = 0.0
+	if not detailed:
+		battle.shoot_down(self)
+		crashed.emit(global_position, impact_speed)
+		return
 	model.set_afterburner(0.0)
 	model.clear_trails()
 	_engine.stop()
@@ -621,7 +708,7 @@ func respawn() -> void:
 	invulnerable = 2.0
 	wreck = null
 	if not is_instance_valid(model):
-		apply_aircraft(aircraft_spec.id)
+		_mount_model(aircraft_spec)
 	model.visible = true
 	_engine.play()
 	_turbine.play()

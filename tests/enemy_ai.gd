@@ -755,12 +755,12 @@ func _custom_deployment() -> void:
 		and blue.controls[0].skill.item_count == PILOT.PROFILES.size()
 		and red.controls[0].skill.item_count == PILOT.PROFILES.size() + 1)
 	_check("Small battles show no performance note", not editor._performance.visible)
-	for i in 46:
+	for i in 36:
 		red.controls[0].plus.pressed.emit()
 	_check("Lopsided matchups warn but can still deploy", editor._balance.text.contains("SEVERELY OUTMATCHED") and not editor._deploy.disabled)
-	_check("Large battles show a performance note", editor._performance.visible)
-	for i in 46:
-		red.controls[0].minus.pressed.emit()
+	red.controls[0].number.text_changed.emit("1200")
+	_check("Typed counts apply and huge battles show a performance note", SETUP.total(editor._draft.enemies) == 1200 and editor._performance.visible)
+	red.controls[0].number.text_changed.emit("4")
 	_check("Warning clears with the default matchup", editor._balance.text.begins_with("BALANCED"))
 	_choose(red.controls[0].skill, "ACE")
 	_check("Changing skill updates the warning", editor._balance.text.contains("OUTMATCHED"))

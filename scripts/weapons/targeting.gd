@@ -11,6 +11,9 @@ signal lock_lost()
 @export var cone_degrees := 20.0
 @export var lock_time := 0.65
 
+# Large battles pick from a random sample of this many contacts.
+const MAX_CANDIDATES := 48
+
 var tracked: Node3D = null
 var lock_strength := 0.0
 
@@ -23,6 +26,8 @@ var _tone: AudioStreamPlayer
 func _ready() -> void:
 	if jet == null:
 		jet = get_parent() as Node3D
+	if jet.pilot:
+		return
 	_tone = AudioStreamPlayer.new()
 	_tone.stream = AudioBank.stream("beep")
 	_tone.volume_db = -18.0
@@ -105,23 +110,46 @@ func _find_target() -> Node3D:
 func _find_ai_target() -> CharacterBody3D:
 	# Roll once on acquisition. Keep the contact through turns and seeker lock loss.
 	var player: CharacterBody3D
-	var choice: CharacterBody3D
+	var contacts: Array[CharacterBody3D] = []
+	var weights := PackedFloat32Array()
 	var total_weight := 0.0
-	for node in get_tree().get_nodes_in_group(jet.target_group):
-		if not node is CharacterBody3D or node.invulnerable > 0.0:
+	var position: Vector3 = jet.global_position
+	var nodes := get_tree().get_nodes_in_group(jet.target_group)
+	var sampled := nodes.size() > MAX_CANDIDATES
+	for i in mini(nodes.size(), MAX_CANDIDATES):
+		var node: Node = nodes.pick_random() if sampled else nodes[i]
+		if not node is CharacterBody3D or not node.pilot or node.dead or node.invulnerable > 0.0:
 			continue
-		if not _is_valid_target(node, 180.0, persist_range):
+		var distance: float = position.distance_to(node.global_position)
+		if distance > persist_range:
 			continue
-		if not node.pilot:
-			player = node
-			continue
-		# Weighted random sampling in one pass. Half the distance gives twice the odds.
-		var weight := 1.0 / maxf(1.0, jet.global_position.distance_to(node.global_position))
+		# Half the distance gives twice the odds.
+		var weight := 1.0 / maxf(1.0, distance)
+		contacts.append(node)
+		weights.append(weight)
 		total_weight += weight
-		if choice == null or randf() * total_weight < weight:
-			choice = node
+
+	# The player is always considered, however large the allied side is.
+	if jet.is_enemy:
+		player = get_tree().get_first_node_in_group("player_jet")
+		if player != null and (player.invulnerable > 0.0 or not _is_valid_target(player, 180.0, persist_range)):
+			player = null
+	# Check sight lines only for the pick. Redraw when terrain hides it.
+	var choice: CharacterBody3D
+	while choice == null and total_weight > 0.0 and not contacts.is_empty():
+		var roll := randf() * total_weight
+		var index := 0
+		while index < contacts.size() - 1 and roll >= weights[index]:
+			roll -= weights[index]
+			index += 1
+		if _is_valid_target(contacts[index], 180.0, persist_range):
+			choice = contacts[index]
+		else:
+			total_weight -= weights[index]
+			contacts.remove_at(index)
+			weights.remove_at(index)
 	# Decide between the player and the allied flight independently of its size.
-	if player != null and (choice == null or randf() >= jet.pilot.ally_priority):
+	if player != null and (choice == null or (randf() >= jet.pilot.ally_priority and jet.battle.can_hunt_player())):
 		return player
 	return choice
 
@@ -139,6 +167,9 @@ func _is_valid_target(node: Node3D, cone: float, range_m: float) -> bool:
 
 
 func has_line_of_sight(node: Node3D) -> bool:
+	# Distant pairs above every summit have nothing between them.
+	if not jet.detailed and minf(jet.global_position.y, node.global_position.y) > jet.battle.summit:
+		return true
 	var space: PhysicsDirectSpaceState3D = jet.get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(jet.global_position, node.global_position, jet.weapon_mask, [jet.get_rid(), node.get_rid()])
 	return space.intersect_ray(query).is_empty()

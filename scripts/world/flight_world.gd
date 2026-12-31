@@ -8,6 +8,7 @@ const HUD := preload("res://scenes/ui/hud.tscn")
 const PAUSE := preload("res://scenes/ui/pause_menu.tscn")
 const TERRAIN := preload("res://scripts/world/terrain.gd")
 const OCEAN := preload("res://scripts/world/ocean.gd")
+const AIR_BATTLE := preload("res://scripts/world/air_battle.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
 
 const SPAWN := Vector3(0.0, 640.0, 5820.0)
@@ -16,6 +17,7 @@ const SPAWN := Vector3(0.0, 640.0, 5820.0)
 
 var jet: Node3D
 var hud: CanvasLayer
+var battle: AIR_BATTLE
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
 var environment: Environment
@@ -130,6 +132,11 @@ func _build_jet() -> void:
 	jet.respawned.connect(_on_jet_respawned)
 	Global.jet = jet
 	Global.registry = jet
+	battle = AIR_BATTLE.new()
+	battle.player = jet
+	jet.battle = battle
+	battle.terrain = terrain
+	add_child(battle)
 	if ocean:
 		ocean.set("jet", jet)
 
@@ -148,6 +155,7 @@ func _spawn_ai(difficulty: int, aircraft_id: String, pose: Transform3D, hostile:
 	aircraft.configure_ai(difficulty, aircraft_id, terrain, hostile)
 	aircraft.cloud_volume = clouds
 	aircraft.transform = pose
+	battle.enlist(aircraft)
 	aircraft.crashed.connect(_on_ai_crashed.bind(aircraft), CONNECT_ONE_SHOT)
 	add_child(aircraft)
 	return aircraft
@@ -176,6 +184,9 @@ func _build_ui() -> void:
 
 
 func _build_audio() -> void:
+	# Sounds are synthesized on first use, which would stall the first shot or explosion.
+	for sound in ["gun", "hit", "beep", "flares", "missile_launch", "missile_motor", "missile_warning", "missile_impact", "explosion"]:
+		AudioBank.stream(sound)
 	_ambience = AudioStreamPlayer.new()
 	_ambience.stream = AudioBank.stream("wind")
 	_ambience.volume_db = -25.0

@@ -10,7 +10,8 @@ const ORANGE := Color("ff904d")
 const CYAN := Color("62e5ed")
 const RED := Color("ff8273")
 const AMBER := Color("ffcc88")
-const HEAVY_BATTLE := 50  # Total jets. Frame rate falls off sharply beyond this.
+const HEAVY_BATTLE := 1000  # AI jets. See "Large battles" in the project guide.
+const HOLD_DELAY := 0.4
 const MUTED := Color("a2bfbd")
 const FIELD := Color("193239")
 const LINE := Color("355157")
@@ -24,6 +25,9 @@ var _summary: Label
 var _balance: Label
 var _performance: Label
 var _player_id: String
+var _held: Button
+var _held_step: Callable
+var _held_for := 0.0
 var _deploy: Button
 
 
@@ -70,7 +74,7 @@ func _ready() -> void:
 	_label(rules, "Progressive skill starts at Novice and adds Pilot at round 11 and Ace at round 31.", 16, MUTED)
 	var advice := _line(column)
 	_balance = _label(advice, "", 18)
-	_performance = _label(advice, "%d+ JETS MAY RUN SLOWLY" % HEAVY_BATTLE, 16, AMBER)
+	_performance = _label(advice, "OVER %d JETS MAY RUN SLOWLY" % HEAVY_BATTLE, 16, AMBER)
 	_performance.size_flags_horizontal = SIZE_EXPAND_FILL
 	_performance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	column.add_child(HSeparator.new())
@@ -166,11 +170,9 @@ func _rebuild(side: String, focus_index := -1) -> void:
 		var flight: Dictionary = flights[i]
 		var row := _line(rows)
 		var quantity := _line(row, 0)
-		var minus := _button(quantity, "-", _adjust.bind(side, i, -1), 40)
-		var number := _label(quantity, str(flight.count), 18)
-		number.custom_minimum_size.x = 40
-		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var plus := _button(quantity, "+", _adjust.bind(side, i, 1), 40)
+		var minus := _repeat_button(quantity, "-", _adjust.bind(side, i, -1))
+		var number := _count_field(quantity, side, i)
+		var plus := _repeat_button(quantity, "+", _adjust.bind(side, i, 1))
 		var aircraft := _choice(row, _models, flight, "aircraft", 202)
 		var skill := _choice(row, SETUP.skills(hostile), flight, "skill", 146)
 		var remove := _button(row, "×", _remove_flight.bind(side, i), 38)
@@ -193,8 +195,51 @@ func _focus_row(aircraft: OptionButton) -> void:
 
 
 func _adjust(side: String, index: int, delta: int) -> void:
-	_draft[side][index].count += delta
+	_draft[side][index].count = maxi(_draft[side][index].count + delta, 1)
 	_refresh_counts(side)
+
+
+func _count_field(parent: Control, side: String, index: int) -> LineEdit:
+	var field := LineEdit.new()
+	field.custom_minimum_size = Vector2(56, 42)
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.max_length = 5
+	field.select_all_on_focus = true
+	field.context_menu_enabled = false
+	field.tooltip_text = "Type a number of jets"
+	field.add_theme_font_size_override("font_size", 17)
+	field.add_theme_constant_override("minimum_character_width", 0)
+	field.add_theme_stylebox_override("normal", _box(Color.TRANSPARENT, Color.TRANSPARENT, 2))
+	field.add_theme_stylebox_override("focus", _box(FIELD, Color("ffcc88"), 2))
+	field.text_changed.connect(func(text: String):
+		if text.to_int() > 0:
+			_draft[side][index].count = text.to_int()
+			_refresh_counts(side))
+	field.text_submitted.connect(func(_text: String): field.release_focus())
+	field.focus_exited.connect(func(): field.text = str(_draft[side][index].count))
+	parent.add_child(field)
+	return field
+
+
+## Repeats faster the longer it is held, so large flights are quick to set up.
+func _repeat_button(parent: Control, title: String, step: Callable) -> Button:
+	var button := _button(parent, title, step, 32)
+	button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	button.button_down.connect(func():
+		_held = button
+		_held_step = step
+		_held_for = 0.0)
+	return button
+
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(_held) or not _held.button_pressed or _held.disabled:
+		_held = null
+		return
+	_held_for += delta
+	if _held_for > HOLD_DELAY:
+		for i in 1 if _held_for < 1.5 else (3 if _held_for < 3.0 else 10):
+			_held_step.call()
 
 
 func _refresh_counts(side: String) -> void:
@@ -204,7 +249,8 @@ func _refresh_counts(side: String) -> void:
 	team.tally.text = "%d JET%s" % [count, "" if count == 1 else "S"]
 	for i in flights.size():
 		var controls: Dictionary = team.controls[i]
-		controls.number.text = str(flights[i].count)
+		if not controls.number.has_focus():
+			controls.number.text = str(flights[i].count)
 		controls.minus.disabled = flights[i].count == 1
 	_update_summary()
 
@@ -216,7 +262,7 @@ func _update_summary() -> void:
 	var friendly := "YOU" if allies == 0 else "YOU + %d %s" % [allies, "ALLY" if allies == 1 else "ALLIES"]
 	var hostile := "%d %s" % [enemies, "ENEMY" if enemies == 1 else "ENEMIES"]
 	_summary.text = "%s     /     %s     vs     %s" % [when, friendly, hostile]
-	_performance.visible = allies + enemies + 1 >= HEAVY_BATTLE
+	_performance.visible = allies + enemies > HEAVY_BATTLE
 	_update_balance()
 
 

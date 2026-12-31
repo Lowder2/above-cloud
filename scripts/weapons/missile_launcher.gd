@@ -81,14 +81,21 @@ func _launch() -> void:
 	var point := hardpoints[_point_index % hardpoints.size()]
 	_point_index += 1
 
+	var spawn := point.global_transform
+	spawn.origin += -get_parent().global_basis.z * 2.4
+	# Always launch faster than the firing aircraft so the missile streaks cleanly ahead.
+	var launch_speed := maxf(jet.speed + 95.0, 320.0)
+	if jet.pilot and jet.battle.wants_light_missile(jet, jet.targeting.tracked):
+		jet.battle.launch(spawn, launch_speed, jet.targeting.tracked)
+		_spend_round()
+		return
+
 	var missile: Area3D = MISSILE.instantiate()
 	if not jet.pilot:
 		missile.resolved.connect(missile_result.emit)
 	missile.target_group = jet.target_group
 	missile.collision_mask = jet.weapon_mask
 	missile.add_to_group("missiles")
-	var spawn := point.global_transform
-	spawn.origin += -get_parent().global_basis.z * 2.4
 	# Set the rail pose before _ready samples the nozzle and starts 3D audio.
 	var scene := get_tree().current_scene
 	missile.transform = scene.global_transform.affine_inverse() * spawn if scene is Node3D else spawn
@@ -98,16 +105,18 @@ func _launch() -> void:
 	# Either pilot needs a full lock for guidance against aircraft.
 	if missile.target is CharacterBody3D and not targeting.has_firing_lock():
 		missile.target = null
-	# Always launch faster than the firing aircraft so the missile streaks cleanly ahead.
-	missile.speed = maxf(jet.speed + 95.0, 320.0)
+	missile.speed = launch_speed
 	scene.add_child(missile)
+	_sfx.play()
+	jet.add_camera_shake(0.75)
+	_spend_round()
 
+
+func _spend_round() -> void:
 	ammo -= 1
 	_cooldown = fire_cooldown
 	ammo_changed.emit(ammo)
 	fired.emit(ammo)
-	_sfx.play()
-	jet.add_camera_shake(0.75)
 	if ammo <= 0:
 		reloading = true
 		_reload_left = reload_time
