@@ -7,7 +7,7 @@ const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
 const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
-const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "flares", "wreck"]
+const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "flares", "wreck", "hit"]
 
 var world: Node3D
 var jet: Node3D
@@ -78,6 +78,41 @@ func _aside(offset: Vector3, look := Vector3.ZERO) -> void:
 	camera.current = true
 	camera.global_position = jet.global_transform * offset
 	camera.look_at(jet.global_transform * look, jet.global_basis.y)
+
+
+## Hits on the player must never leave or flash a white screen.
+func _view_hit() -> void:
+	_chase()
+	world.hud.show()
+	jet.set_physics_process(true)
+	jet.invulnerable = 0.0
+	var usual := await _white_share()
+	var worst := 0.0
+	for missile in [false, true]:
+		jet.take_damage(3 if missile else 0.75, missile)
+		if missile:
+			# From behind, a warhead goes off right beside the chase camera.
+			var boom := preload("res://scripts/fx/explosion.gd").new()
+			boom.missile_hit = true
+			boom.blast_scale = 2.0
+			boom.position = jet.global_position + jet.global_basis.z * 13.0
+			add_child(boom)
+		for frame in 110:
+			worst = maxf(worst, await _white_share())
+	print("%s Hits never white out the view: %d%% white at worst, %d%% before" % ["PASS" if worst < usual + 0.25 else "FAIL", worst * 100.0, usual * 100.0])
+	world.hud.hide()
+	jet.set_physics_process(false)
+
+
+func _white_share() -> float:
+	await RenderingServer.frame_post_draw
+	var frame := get_viewport().get_texture().get_image()
+	frame.resize(64, 36, Image.INTERPOLATE_BILINEAR)
+	var white := 0
+	for i in 64 * 36:
+		var color := frame.get_pixel(i % 64, i / 64)
+		white += int(minf(color.r, minf(color.g, color.b)) > 0.93)
+	return white / (64.0 * 36.0)
 
 
 func _view_launch() -> void:

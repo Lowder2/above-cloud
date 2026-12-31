@@ -3,25 +3,26 @@ extends RefCounted
 ## All distances in metres, times in seconds, control inputs in [-1, 1].
 
 enum Difficulty { OFF, NOVICE, PILOT, ACE }
-enum Mode { SEARCH, PURSUE, EXTEND, RECOVER }
+enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE }
 
+## "evade" is the chance to break off and dodge, rolled once for each inbound missile.
 const PROFILES := {
 	Difficulty.NOVICE: {
-		"threat": 1.0, "ally_priority": 0.80,
+		"threat": 1.0, "ally_priority": 0.80, "evade": 0.0,
 		"reaction": 0.85, "lead": 0.0, "authority": 0.52, "closure": 35.0,
 		"break_angle": 42.0, "break_time": 5.5, "commit": 5.0,
 		"missile_delay": 4.5, "salvo_gap": 12.0,
 		"gun_range": 420.0, "burst": 0.12, "gun_pause": 6.5,
 	},
 	Difficulty.PILOT: {
-		"threat": 2.0, "ally_priority": 0.50,
+		"threat": 2.0, "ally_priority": 0.50, "evade": 0.5,
 		"reaction": 0.32, "lead": 0.38, "authority": 0.85, "closure": 85.0,
 		"break_angle": 83.0, "break_time": 2.8, "commit": 7.0,
 		"missile_delay": 1.85, "salvo_gap": 6.5,
 		"gun_range": 790.0, "burst": 0.32, "gun_pause": 1.25,
 	},
 	Difficulty.ACE: {
-		"threat": 3.0, "ally_priority": 0.20,
+		"threat": 3.0, "ally_priority": 0.20, "evade": 0.8,
 		"reaction": 0.16, "lead": 0.80, "authority": 1.0, "closure": 135.0,
 		"break_angle": 110.0, "break_time": 1.4, "commit": 8.0,
 		"missile_delay": 0.85, "salvo_gap": 4.8,
@@ -49,7 +50,11 @@ var _motion := Vector3.ZERO
 var _extend_heading := Vector3.ZERO
 var _extend_left := 0.0
 var _commit_left := 0.0
-var _warned := false
+var _noticed := {} # Instance IDs of inbound missiles already rolled for.
+var _threats: Array = [] # Missiles being dodged, oldest first.
+var _orbit_radius := randf_range(1500.0, 2500.0)
+var _orbit_height := randf_range(-150.0, 450.0)
+var _orbit_side: float = [-1.0, 1.0].pick_random()
 var _lock_time := 0.0
 var _salvo_left := 0.0
 var _burst_left := 0.0
@@ -86,12 +91,13 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_age += delta
 	# The inbound warning works even without an offensive target.
 	var sampling := _sample_in <= 0.0
-	var evade := false
 	if sampling:
 		_sample_in = _skill.reaction
-		drop_flares = jet.missile_inbound()
-		evade = drop_flares and not _warned
-		_warned = drop_flares
+		# Novices never react to a missile.
+		drop_flares = difficulty != Difficulty.NOVICE and jet.missile_inbound()
+		_notice_missiles(jet)
+	if not _threats.is_empty():
+		_threats = _threats.filter(func(missile): return is_instance_valid(missile) and missile.target == jet)
 
 	# The flight controller ticks before its sensor can discard a freed contact.
 	var target: Variant = jet.targeting.tracked
@@ -119,9 +125,16 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		_extend_left = 0.0
 		var flat := Vector3(heading.x, 0.0, heading.z).normalized()
 		direction = (flat + Vector3.UP * 0.85).normalized()
+	elif not _threats.is_empty():
+		mode = Mode.EVADE
+		_extend_left = 0.0
+		direction = _break_direction(jet, _threats[0].direction)
+		desired_speed = profile.speed_max
 	elif returning or _age > 2.5:
 		mode = Mode.SEARCH
 		_extend_left = 0.0
+		if jet.is_enemy and target == null and not returning:
+			direction = _loiter_direction(jet)
 	elif _extend_left > 0.0:
 		mode = Mode.EXTEND
 		direction = _extend_heading
@@ -136,17 +149,12 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		var overshoot := distance < maxf(100.0, jet.speed * 0.55)
 		var struggling: bool = angle > _skill.break_angle and distance < 1250.0
 		var timid := difficulty == Difficulty.NOVICE and distance < 340.0
-		if evade or (_commit_left <= 0.0 and (overshoot or struggling or timid)):
+		if _commit_left <= 0.0 and (overshoot or struggling or timid):
 			mode = Mode.EXTEND
 			_extend_left = _skill.break_time
 			_commit_left = _extend_left + _skill.commit
 			# Keep the exit course fixed, opening space before turning back in.
 			_extend_heading = Vector3(heading.x, 0.23, heading.z).normalized()
-			if evade and difficulty != Difficulty.NOVICE:
-				# Break in the current pitch plane to spend as little time rolling as possible.
-				_extend_heading = jet.global_basis.y
-				if _extend_heading.y < 0.0:
-					_extend_heading = -_extend_heading
 			direction = _extend_heading
 			desired_speed = profile.speed_max
 		else:
@@ -171,6 +179,39 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	else:
 		_lock_time = 0.0
 		_burst_left = 0.0
+
+
+func _notice_missiles(jet: CharacterBody3D) -> void:
+	var inbound := {}
+	for missile in jet.inbound:
+		var id: int = missile.get_instance_id()
+		inbound[id] = true
+		if not _noticed.has(id) and randf() < _skill.evade:
+			_threats.append(missile)
+	_noticed = inbound
+
+
+## Turn across the missile's path, where it has to steer hardest to follow.
+func _break_direction(jet: CharacterBody3D, incoming: Vector3) -> Vector3:
+	var across := (-jet.global_basis.z).slide(incoming)
+	if across.length() < 0.4:
+		# Break in the current pitch plane to spend as little time rolling as possible.
+		across = jet.global_basis.y.slide(incoming)
+		if across.y < 0.0:
+			across = -across
+	return across.normalized()
+
+
+## Circle near the player while waiting for a place among the hunters or an ally to fight.
+func _loiter_direction(jet: CharacterBody3D) -> Vector3:
+	var center: Vector3 = jet.battle.player.global_position
+	var outward := Vector3(jet.global_position.x - center.x, 0.0, jet.global_position.z - center.z)
+	var error := outward.length() / _orbit_radius - 1.0
+	outward = outward.normalized()
+	var direction := (outward.cross(Vector3.UP) * _orbit_side - outward * clampf(error * 2.0, -2.0, 2.0)).normalized()
+	var height := clampf(center.y + _orbit_height, _terrain.summit + 150.0, jet.CEILING - 450.0)
+	direction.y = clampf((height - jet.global_position.y) / 800.0, -0.35, 0.35)
+	return direction.normalized()
 
 
 func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
@@ -232,7 +273,7 @@ func _engage(jet: CharacterBody3D, delta: float) -> void:
 	var distance := offset.length()
 	if distance > 280.0 and jet.targeting.has_firing_lock():
 		_lock_time += delta
-		if _lock_time >= _skill.missile_delay and _salvo_left <= 0.0 and not jet.launcher.reloading:
+		if _lock_time >= _skill.missile_delay and _salvo_left <= 0.0 and jet.launcher.can_fire():
 			fire_missile = true
 			_salvo_left = _skill.salvo_gap
 			_lock_time = 0.0

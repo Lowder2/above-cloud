@@ -14,7 +14,6 @@ const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
 const FLYBY := preload("res://scripts/fx/flyby.gd")
 const FLARE_COOLDOWN := 4.0
-const FLARE_DIVERSION_CHANCE := 0.90
 const PLAYER_HEALTH := 18
 const AI_HEALTH := 6
 const SPEED_MIN := 48.0
@@ -34,6 +33,23 @@ const TIP_VAPOR_SPEED_FULL := 210.0
 const TIP_VAPOR_G_START := 5.0
 const TIP_VAPOR_G_FULL := 9.0
 const MAX_CLOUD_SPEED_LOSS := 0.03
+# Moderate arcade energy model. Pull along the flight path is about 2.5 g.
+const GRAVITY_PULL := 24.0
+const THRUST_FADE := 110.0 # Air resistance eats into thrust this far below top speed.
+const DIVE_SPEED_LIMIT := 1.12 # Of the afterburner speed.
+const THIN_AIR_START := 1500.0
+const THIN_AIR_THRUST_LOSS := 0.45 # At the ceiling.
+# A hit buffets the view, which dies away quickly, and knocks the visible airframe,
+# which swings back like the heavy object it is.
+const CANNON_BUFFET := 0.45
+const CANNON_BUFFET_FADE := 0.09 # Seconds to fall to a third.
+const MISSILE_BUFFET := 1.0
+const MISSILE_BUFFET_FADE := 0.34
+const CANNON_KNOCK := 0.16 # Radians per second.
+const MISSILE_KNOCK := 1.5
+const KNOCK_AXES := Vector3(0.45, 0.35, 1.0)
+const KNOCK_STIFFNESS := 190.0
+const KNOCK_DAMPING := 13.0
 
 var model: Node3D
 var wreck: WRECK
@@ -57,20 +73,19 @@ var _stall_speed := STALL_SPEED
 var _stall_recover_speed := STALL_RECOVER_SPEED
 var _speed_max := SPEED_MAX
 var _speed_ab := SPEED_AB
-var _pitch_rate := 0.92
-var _roll_rate := 1.95
-var _yaw_rate := 0.30
-var _pitch_accel := 2.6
-var _roll_accel := 4.5
-var _yaw_accel := 1.2
-var _corner_speed := 165.0
-var _turn_curve_max := 1.14
-var _turn_curve_min := 0.72
-var _high_g_bonus := 0.45
+var _pitch_rate := 0.56
+var _roll_rate := 1.40
+var _yaw_rate := 0.15
+var _pitch_accel := 1.7
+var _roll_accel := 3.6
+var _yaw_accel := 0.70
+var _corner_speed := 200.0
+var _turn_curve_min := 0.64
+var _high_g_bonus := 0.50
 var _high_g_drag_mult := 1.0
 var _g_drag := 2.1
-var _accel_rate := 44.0
-var _ab_accel_bonus := 92.0
+var _accel_rate := 34.0
+var _ab_accel_bonus := 56.0
 var _throttle_up_rate := 0.65
 var _throttle_down_rate := 0.55
 var _ab_spool_rate := 2.4
@@ -86,7 +101,7 @@ var alive: bool:
 	get: return not dead
 var max_health: int:
 	get: return AI_HEALTH if pilot else PLAYER_HEALTH
-var health := PLAYER_HEALTH
+var health := float(PLAYER_HEALTH) # Enemy cannon rounds take fractions of a point.
 var pilot: AI_PILOT
 var is_enemy := false
 var target_group: StringName = &"targets"
@@ -123,6 +138,14 @@ var _wind: AudioStreamPlayer3D
 var _alarm: AudioStreamPlayer
 var _flare_sound: AudioStreamPlayer3D
 var _flyby: FLYBY
+var _buffet := 0.0
+var _buffet_fade := 1.0
+var _buffet_time := 0.0
+var _kick := Vector3.ZERO # Direction the last hit threw the view.
+var _knock := Vector3.ZERO
+var _knock_speed := Vector3.ZERO
+var _buffet_noise := FastNoiseLite.new()
+var _hit_rng := RandomNumberGenerator.new() # Keeps effects out of the gameplay rolls.
 
 
 func configure_ai(difficulty: int, aircraft_id: String, terrain: Node3D, hostile: bool) -> void:
@@ -236,20 +259,19 @@ func _apply_flight_profile(profile: Dictionary) -> void:
 	_stall_recover_speed = float(profile.get("stall_recover_speed", STALL_RECOVER_SPEED))
 	_speed_max = float(profile.get("speed_max", SPEED_MAX))
 	_speed_ab = float(profile.get("speed_ab", SPEED_AB))
-	_pitch_rate = float(profile.get("pitch_rate", 0.92))
-	_roll_rate = float(profile.get("roll_rate", 1.95))
-	_yaw_rate = float(profile.get("yaw_rate", 0.30))
-	_pitch_accel = float(profile.get("pitch_accel", 2.6))
-	_roll_accel = float(profile.get("roll_accel", 4.5))
-	_yaw_accel = float(profile.get("yaw_accel", 1.2))
-	_corner_speed = float(profile.get("corner_speed", 165.0))
-	_turn_curve_max = float(profile.get("turn_curve_max", 1.14))
-	_turn_curve_min = float(profile.get("turn_curve_min", 0.72))
-	_high_g_bonus = float(profile.get("high_g_bonus", 0.45))
+	_pitch_rate = float(profile.get("pitch_rate", 0.56))
+	_roll_rate = float(profile.get("roll_rate", 1.40))
+	_yaw_rate = float(profile.get("yaw_rate", 0.15))
+	_pitch_accel = float(profile.get("pitch_accel", 1.7))
+	_roll_accel = float(profile.get("roll_accel", 3.6))
+	_yaw_accel = float(profile.get("yaw_accel", 0.70))
+	_corner_speed = float(profile.get("corner_speed", 200.0))
+	_turn_curve_min = float(profile.get("turn_curve_min", 0.64))
+	_high_g_bonus = float(profile.get("high_g_bonus", 0.50))
 	_high_g_drag_mult = float(profile.get("high_g_drag_mult", 1.0))
 	_g_drag = float(profile.get("g_drag", 2.1))
-	_accel_rate = float(profile.get("accel_rate", 44.0))
-	_ab_accel_bonus = float(profile.get("ab_accel_bonus", 92.0))
+	_accel_rate = float(profile.get("accel_rate", 34.0))
+	_ab_accel_bonus = float(profile.get("ab_accel_bonus", 56.0))
 	_throttle_up_rate = float(profile.get("throttle_up_rate", 0.65))
 	_throttle_down_rate = float(profile.get("throttle_down_rate", 0.55))
 	_ab_spool_rate = float(profile.get("ab_spool_rate", 2.4))
@@ -415,6 +437,17 @@ func current_position() -> Vector3:
 	return global_position if detailed else global_position + velocity * (battle.now - far_time)
 
 
+## How far the jet will move in the given time if it holds its current turn.
+func path_ahead(time: float) -> Vector3:
+	if velocity.is_zero_approx():
+		return Vector3.ZERO
+	var turn := (global_basis * turn_rates()).slide(velocity.normalized())
+	var half := turn.length() * time * 0.5
+	if half < 0.001:
+		return velocity * time
+	return velocity.rotated(turn.normalized(), half) * time * sin(half) / half
+
+
 func turn_rates() -> Vector3:
 	return Vector3(_pitch_vel, _yaw_vel, _roll_vel)
 
@@ -488,7 +521,7 @@ func _update_turn_rates(delta: float) -> void:
 	var high_g_factor := _brake * clampf(absf(_pitch_cmd) * 1.25, 0.0, 1.0)
 	if stalling:
 		high_g_factor = 0.0
-	var turn_curve := clampf(_turn_curve_max - maxf(speed - _corner_speed, 0.0) / 820.0, _turn_curve_min, _turn_curve_max)
+	var turn_curve := lerpf(1.0, _turn_curve_min, smoothstep(_corner_speed, _speed_ab, speed))
 	turn_curve *= (1.0 + high_g_factor * _high_g_bonus)
 	var roll_curve := clampf(0.88 + (speed / 450.0) * 0.16, 0.85, 1.04)
 	if stalling:
@@ -556,7 +589,7 @@ func _nose_down(pose: Basis, angle: float) -> Basis:
 func _handle_energy(delta: float) -> void:
 	var forward := -global_basis.z
 	var bank := atan2(global_basis.x.y, global_basis.y.y)
-	g_load = 1.0 + absf(_pitch_vel) * speed * 0.052 + absf(bank) * 0.55 * clampf(speed / 220.0, 0.0, 1.0)
+	g_load = 1.0 + absf(_pitch_vel) * speed * 0.075 + absf(bank) * 0.55 * clampf(speed / 220.0, 0.0, 1.0)
 
 	# Idle/airbrake can drop well below stall speed so stalls are reachable,
 	# while releasing both triggers settles smoothly to the aircraft's idle cruise.
@@ -570,21 +603,24 @@ func _handle_energy(delta: float) -> void:
 		# Aerodynamic airbrake drag: stronger at high speed, smoothly tapers off as you slow down.
 		rate = (14.0 + maxf(speed - 75.0, 0.0) * 0.13) * maxf(braking, 0.35)
 	elif target_speed < speed:
-		# Gentle natural coast-down when returning to idle cruise.
-		rate = 14.0 + maxf(speed - target_speed, 0.0) * 0.08
+		# Drag builds with the excess, so a dive holds extra speed for a while.
+		rate = 4.0 + (speed - target_speed) * 0.17
 	else:
+		# Thrust fades near top speed and in thin air, where a climb can outweigh it.
 		rate = _accel_rate + afterburner_level * _ab_accel_bonus
+		rate *= 1.0 - THIN_AIR_THRUST_LOSS * smoothstep(THIN_AIR_START, CEILING, global_position.y)
+		rate *= clampf((target_speed - speed) / THRUST_FADE, 0.06, 1.0)
 	speed = move_toward(speed, target_speed, rate * delta)
 
-	# Gravity along the nose (stronger bleed on steep climbs) and G induced drag.
+	# Gravity slows a climb and speeds up a dive. Hard turns add G induced drag.
 	# High-G turns (holding airbrake while pitching hard) bleed substantial extra airspeed.
 	var high_g_drag := 0.0
 	if not stalling and braking > 0.05:
 		high_g_drag = braking * absf(_pitch_cmd) * (24.0 + speed * 0.14) * _high_g_drag_mult
-	speed -= forward.y * 9.81 * 2.15 * delta
+	speed -= forward.y * GRAVITY_PULL * delta
 	speed -= maxf(g_load - 1.0, 0.0) * _g_drag * delta
 	speed -= high_g_drag * delta
-	speed = clampf(speed, _speed_min, _speed_ab)
+	speed = clampf(speed, _speed_min, _speed_ab * DIVE_SPEED_LIMIT)
 
 
 func _update_effects(delta: float) -> void:
@@ -603,6 +639,8 @@ func _update_effects(delta: float) -> void:
 	_wind.volume_db = lerpf(-36.0, -18.0, speed_norm)
 	_wind.pitch_scale = 0.8 + clampf(speed / _speed_max, 0.0, 1.4) * 0.35
 	model.set_afterburner(afterburner_level)
+	if not pilot:
+		_rock_airframe(delta)
 	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
 	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, _brake, slow_ratio, delta)
 	if pilot and not battle.shows_vapor(self):
@@ -631,7 +669,7 @@ func _release_flares() -> void:
 	if not detailed:
 		battle.add_flash(global_position, 5.0)
 		for missile in inbound.keys():
-			if randf() < FLARE_DIVERSION_CHANCE:
+			if randf() < missile.flare_chance:
 				missile.target = null
 		return
 	_flare_sound.play()
@@ -645,7 +683,7 @@ func _release_flares() -> void:
 
 	# Roll once per tracking missile for the whole pair, never once per frame.
 	for missile in inbound.keys():
-		if randf() < FLARE_DIVERSION_CHANCE:
+		if randf() < missile.flare_chance:
 			missile.target = pair.pick_random()
 
 
@@ -653,16 +691,63 @@ func missile_inbound() -> bool:
 	return not inbound.is_empty()
 
 
-func take_damage(amount: int, missile_hit := false) -> bool:
+func take_damage(amount: float, missile_hit := false) -> bool:
 	if dead or invulnerable > 0.0 or amount <= 0:
 		return false
-	health = maxi(health - amount, 0)
-	add_camera_shake(0.35 * amount)
-	if detailed and not missile_hit and health > 0:
+	health = maxf(health - amount, 0.0)
+	if not pilot:
+		_feel_hit(missile_hit)
+	elif detailed and not missile_hit and health > 0:
 		AudioBank.play_at("hull_hit", global_position, 60.0, 0.0, self)
 	if health == 0:
 		_crash()
 	return true
+
+
+## The player hears, sees and feels every hit on their own aircraft.
+func _feel_hit(missile_hit: bool) -> void:
+	var strength := MISSILE_BUFFET if missile_hit else CANNON_BUFFET
+	if strength >= _buffet:
+		_buffet = strength
+		_buffet_fade = MISSILE_BUFFET_FADE if missile_hit else CANNON_BUFFET_FADE
+	var push := Vector3(_hit_rng.randf_range(-1.0, 1.0), _hit_rng.randf_range(-1.0, 1.0),
+		[-1.0, 1.0][_hit_rng.randi() % 2] * _hit_rng.randf_range(0.7, 1.0))
+	_kick = push
+	_knock_speed += push * KNOCK_AXES * (MISSILE_KNOCK if missile_hit else CANNON_KNOCK)
+	if missile_hit:
+		add_camera_shake(1.3)
+		AudioBank.play_ui("airframe_crunch", 0.04, 3.0)
+		Settings.rumble(1.0, 1.0, 0.7)
+	else:
+		add_camera_shake(0.45)
+		AudioBank.play_ui("armor_strike", 0.06, 1.0)
+		Settings.rumble(0.8, 0.55, 0.16)
+
+
+## Irregular shaking of the view after a hit, roughly within 1 on each axis.
+func hit_buffet() -> Vector3:
+	if _buffet == 0.0:
+		return Vector3.ZERO
+	var at := _buffet_time * 1500.0 # About 15 changes a second at the default noise frequency.
+	var noise := Vector3(_buffet_noise.get_noise_2d(at, 0.0), _buffet_noise.get_noise_2d(at, 500.0),
+		_buffet_noise.get_noise_2d(at, 1000.0))
+	return (noise * 1.4 + _kick * 0.6) * _buffet
+
+
+## Only the visible aircraft moves. Its flight path and aim stay true.
+func _rock_airframe(delta: float) -> void:
+	_buffet_time += delta
+	_buffet *= exp(-delta / _buffet_fade)
+	if _buffet < 0.02:
+		_buffet = 0.0
+	_knock_speed += (-_knock * KNOCK_STIFFNESS - _knock_speed * KNOCK_DAMPING) * delta
+	_knock += _knock_speed * delta
+	if _knock.length() < 0.0002 and _knock_speed.length() < 0.004:
+		_knock = Vector3.ZERO
+		_knock_speed = Vector3.ZERO
+	# The cockpit view sits just above the nose, which must not swing into it.
+	var amount := 1.0 if camera_rig.mode == 0 else 0.3
+	model.basis = Basis.from_euler((_knock + hit_buffet() * 0.012) * amount)
 
 
 func _crash() -> void:
@@ -725,6 +810,9 @@ func respawn() -> void:
 	velocity = Vector3.ZERO
 	invulnerable = 2.0
 	wreck = null
+	_buffet = 0.0
+	_knock = Vector3.ZERO
+	_knock_speed = Vector3.ZERO
 	if not is_instance_valid(model):
 		_mount_model(aircraft_spec)
 	model.visible = true

@@ -1,5 +1,6 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/large_battle.tscn.
+## Add -- --part=skies or --part=waves to run one half.
 ## Covers battles beyond AirBattle.DETAILED jets, where most aircraft are simulated in bulk.
 
 const SETUP := preload("res://scripts/world/endless_setup.gd")
@@ -22,6 +23,11 @@ func _check(label: String, success: bool) -> void:
 	print("PASS " if success else "FAIL ", label)
 
 
+func _wants(part: String) -> bool:
+	var args := OS.get_cmdline_user_args()
+	return args.is_empty() or args.has("--part=" + part)
+
+
 func _step(frames: int) -> void:
 	for frame in frames:
 		await get_tree().physics_frame
@@ -42,11 +48,13 @@ func _deploy(allies: int, enemies: int) -> void:
 func _run() -> void:
 	seed(4242)
 	get_tree().current_scene = null
-	await _small_battle()
-	await _thousand_jets()
-	await _swapping()
-	await _far_combat()
-	await _wave_change()
+	if _wants("skies"):
+		await _small_battle()
+		await _thousand_jets()
+		await _swapping()
+		await _far_combat()
+	if _wants("waves"):
+		await _wave_change()
 	print("LARGE BATTLE RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
 
@@ -83,7 +91,7 @@ func _thousand_jets() -> void:
 			worst = maxf(worst, drawn.distance_to(jet.current_position()))
 	_check("Steps continue exactly from the drawn position", worst < 0.01)
 	var pursuers: Array = battle.jets.filter(func(jet): return jet.targeting.tracked == player)
-	_check("Only a limited group hunts the player", pursuers.size() <= battle.PLAYER_HUNTERS + 2)
+	_check("Only a limited group hunts the player", not pursuers.is_empty() and pursuers.size() <= battle.PLAYER_HUNTERS)
 
 
 func _swapping() -> void:

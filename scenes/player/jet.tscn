@@ -47,12 +47,6 @@ position = Vector3(2.7, -0.16, 1.0)
 [node name="Point2" type="Marker3D" parent="Launcher"]
 position = Vector3(-2.7, -0.16, 1.0)
 
-[node name="Point3" type="Marker3D" parent="Launcher"]
-position = Vector3(4.2, -0.04, 2.8)
-
-[node name="Point4" type="Marker3D" parent="Launcher"]
-position = Vector3(-4.2, -0.04, 2.8)
-
 [node name="Targeting" type="Node" parent="."]
 script = ExtResource("6_target")
 jet = NodePath("..")

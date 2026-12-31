@@ -130,7 +130,8 @@ func _find_ai_target() -> CharacterBody3D:
 		total_weight += weight
 
 	# The player is always considered, however large the allied side is.
-	if jet.is_enemy:
+	# Enemies without a place among the player's hunters ignore the player.
+	if jet.is_enemy and jet.battle.can_hunt_player(jet):
 		player = get_tree().get_first_node_in_group("player_jet")
 		if player != null and (player.invulnerable > 0.0 or not _is_valid_target(player, 180.0, persist_range)):
 			player = null
@@ -149,7 +150,7 @@ func _find_ai_target() -> CharacterBody3D:
 			contacts.remove_at(index)
 			weights.remove_at(index)
 	# Decide between the player and the allied flight independently of its size.
-	if player != null and (choice == null or (randf() >= jet.pilot.ally_priority and jet.battle.can_hunt_player())):
+	if player != null and (choice == null or randf() >= jet.pilot.ally_priority):
 		return player
 	return choice
 
@@ -227,6 +228,8 @@ func _best_radar_contact(excluded: Node3D = null) -> Node3D:
 func track(contact: Node3D) -> void:
 	if contact != null and not contact.is_in_group(jet.target_group):
 		return
+	if jet.is_enemy:
+		jet.battle.update_hunter(jet, contact)
 	tracked = contact
 	lock_strength = 0.0
 	_locked = false

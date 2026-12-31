@@ -6,9 +6,13 @@ const RATE := 22050
 ## Most one-shot world sounds that can play together. A nearer sound replaces the farthest.
 const MAX_VOICES := 24
 ## Milliseconds between repeats of cannon round sounds, so one burst cannot take every voice.
-const RAPID := {"hull_hit": 110, "bullet_ground": 140, "bullet_pass": 90}
+const RAPID := {"armor_strike": 70, "hull_hit": 110, "bullet_ground": 140, "bullet_pass": 90}
+
+## Sounds with several recordings, numbered from 1, so repeated hits never sound identical.
+const VARIANTS := {"armor_strike": 4}
 
 var _cache: Dictionary = {}
+var _last_variant := {}
 var _voices: Array[AudioStreamPlayer3D] = []
 var _last_rapid := {}
 var _rng := RandomNumberGenerator.new()
@@ -37,8 +41,10 @@ func stream(sound: String) -> AudioStreamWAV:
 
 
 func play_ui(sound: String, pitch_variation: float = 0.0, volume_db: float = 0.0) -> void:
+	if _repeats_too_soon(sound):
+		return
 	var player := AudioStreamPlayer.new()
-	player.stream = stream(sound)
+	player.stream = stream(_pick_variant(sound))
 	player.volume_db = volume_db
 	player.pitch_scale = 1.0 + _rng.randf_range(-pitch_variation, pitch_variation)
 	add_child(player)
@@ -49,11 +55,8 @@ func play_ui(sound: String, pitch_variation: float = 0.0, volume_db: float = 0.0
 ## Play a one-shot in the world. It holds full volume out to `reach` metres and fades beyond.
 ## With `carrier` it moves along with that node, otherwise it stays at the given point.
 func play_at(sound: String, at: Vector3, reach: float, volume_db := 0.0, carrier: Node3D = null) -> void:
-	if RAPID.has(sound):
-		var now := Time.get_ticks_msec()
-		if now - _last_rapid.get(sound, -1000) < RAPID[sound]:
-			return
-		_last_rapid[sound] = now
+	if _repeats_too_soon(sound):
+		return
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or not _claim_voice(at, camera.global_position):
 		return
@@ -70,6 +73,26 @@ func play_at(sound: String, at: Vector3, reach: float, volume_db := 0.0, carrier
 	player.play()
 	player.finished.connect(player.queue_free)
 	_voices.append(player)
+
+
+func _pick_variant(sound: String) -> String:
+	if not VARIANTS.has(sound):
+		return sound
+	# Step by a random amount that never lands on the last one again.
+	var count: int = VARIANTS[sound]
+	var variant: int = (_last_variant.get(sound, 0) + _rng.randi_range(1, count - 1)) % count
+	_last_variant[sound] = variant
+	return "%s_%d" % [sound, variant + 1]
+
+
+func _repeats_too_soon(sound: String) -> bool:
+	if not RAPID.has(sound):
+		return false
+	var now := Time.get_ticks_msec()
+	if now - _last_rapid.get(sound, -1000) < RAPID[sound]:
+		return true
+	_last_rapid[sound] = now
+	return false
 
 
 func _claim_voice(at: Vector3, ear: Vector3) -> bool:

@@ -33,5 +33,7 @@ void fragment() {
 	float edge = length(uv) + (1.0 - noise) * 0.34;
 	float fade = 1.0 - smoothstep(3000.0, 6200.0, length(VERTEX));
 	ALBEDO = brightness * COLOR.rgb * (0.55 + noise);
+	// A blast around the camera must not cover the whole screen.
+	fade *= smoothstep(4.0, 26.0, length(VERTEX));
 	ALPHA = (1.0 - smoothstep(0.24, 1.0, edge)) * COLOR.a * fade * veil;
 }

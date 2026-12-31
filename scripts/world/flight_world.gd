@@ -184,7 +184,7 @@ func _build_ui() -> void:
 
 func _build_audio() -> void:
 	# Load every combat sound now, since loading one mid-flight could stall the first shot or explosion.
-	for sound in ["gun", "gun_tail", "bullet_pass", "bullet_ground", "hull_hit", "hit", "beep", "flares",
+	for sound in ["gun", "gun_tail", "bullet_pass", "bullet_ground", "hull_hit", "armor_strike_1", "armor_strike_2", "armor_strike_3", "armor_strike_4", "airframe_crunch", "hit", "beep", "flares",
 			"missile_launch", "missile_motor", "missile_flyby", "missile_warning", "jet_flyby", "wreck_fall",
 			"airframe_kill", "missile_impact", "explosion", "ground_impact", "water_impact"]:
 		AudioBank.stream(sound)

@@ -250,6 +250,66 @@ def hull_hit():
     return punch(x + 0.22 * rain(t, 0.04, 0.45, 50, 900, 3200))
 
 
+def sheet(t, start, low, high, count, decay):
+    """Riveted skin and ribs: so many short, uneven resonances that no single note stands out."""
+    age = np.maximum(t - start, 0)
+    out = np.zeros(len(t))
+    for hz in np.exp(rng.uniform(np.log(low), np.log(high), count)):
+        ring = decay * (low / hz) ** 0.45 * rng.uniform(0.5, 1.4)
+        out += rng.normal() * np.sin(2 * np.pi * hz * age + rng.uniform(0, 6.28)) * np.exp(-age / ring)
+    return out * (t >= start) / np.sqrt(count)
+
+
+def armor_strike():
+    # A shell punching through skin, heard through the structure: crack, dull thud, brief rattle.
+    t = clock(0.55)
+    n = len(t)
+    x = 1.5 * band(n, 700, 5000) * hit(t, 0, 0.0001, rng.uniform(0.004, 0.007))
+    x += 1.5 * band(n, 60, 260) * hit(t, 0, 0.0015, rng.uniform(0.035, 0.055))
+    x += 0.9 * band(n, 260, 1100) * hit(t, 0, 0.0006, 0.022)
+    x += 2.0 * sheet(t, 0.0004, rng.uniform(240, 340), 4200, 70, 0.040)
+    # The fuse bursts just inside the skin, then fragments and loose fittings settle.
+    burst = rng.uniform(0.012, 0.022)
+    x += 0.9 * band(n, 180, 2200) * hit(t, burst, 0.0008, 0.016)
+    for at in burst + np.cumsum(rng.uniform(0.02, 0.07, 4)):
+        x += 0.35 * np.exp(-at / 0.12) * sheet(t, at, 600, 4500, 24, 0.014)
+    return punch(x, 2.6)
+
+
+def armor_strike_1():
+    return armor_strike()
+
+
+def armor_strike_2():
+    return armor_strike()
+
+
+def armor_strike_3():
+    return armor_strike()
+
+
+def armor_strike_4():
+    return armor_strike()
+
+
+def airframe_crunch():
+    # A warhead felt from inside: one slam, the structure buckling under load, then loose panels.
+    t = clock(2.0)
+    n = len(t)
+    x = 1.6 * band(n, 400, 4500) * hit(t, 0, 0.0002, 0.014)
+    x += 3.0 * band(n, 28, 110) * hit(t, 0, 0.004, 0.20)
+    x += 2.0 * band(n, 90, 500) * hit(t, 0, 0.002, 0.11)
+    x += 2.2 * sheet(t, 0.001, 110, 2600, 110, 0.13)
+    # Tearing is a dense run of small, uneven breaks.
+    at = 0.04
+    while at < 0.75:
+        x += rng.uniform(0.2, 0.9) * np.exp(-at / 0.28) * sheet(t, at, rng.uniform(180, 700), 3600, 20, 0.018)
+        at += rng.exponential(0.022) + 0.004
+    x += 0.5 * band(n, 140, 1100) * hit(t, 0.03, 0.03, 0.22) * np.clip(1 + 0.8 * drift(n, 34), 0, None)
+    x += 0.6 * band(n, 30, 120) * hit(t, 0.08, 0.08, 0.40) * (1 + 0.4 * drift(n, 9))
+    return punch(x, 3.0)
+
+
 # Missiles and flares
 
 def flares():
@@ -358,7 +418,8 @@ def airframe_kill():
 LOOPS = {
     engine: -13.5, turbine: -17, afterburner: -12, wind: -17, gun: -12, missile_motor: -13.5, wreck_fall: -14,
 }
-SHOTS = [gun_tail, bullet_pass, bullet_ground, hull_hit, flares, missile_launch, missile_flyby, jet_flyby,
+SHOTS = [gun_tail, bullet_pass, bullet_ground, hull_hit, armor_strike_1, armor_strike_2, armor_strike_3, armor_strike_4,
+         airframe_crunch, flares, missile_launch, missile_flyby, jet_flyby,
          missile_impact, explosion, ground_impact, water_impact, airframe_kill]
 
 

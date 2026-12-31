@@ -109,18 +109,21 @@ func _check_gun_during_target_cam(jet: Node3D, gun: Node3D, targeting: Node) -> 
 	var aim: Dictionary = gun.get_aim_ray()
 	_check("cannon stays nose-aligned during target camera hold", aim.direction.is_equal_approx(-jet.global_basis.z))
 	gun._fire()
+	await _step(15)
 	_check("cannon misses the padlocked target behind the jet", drone.health == drone.max_health)
 
 	drone.global_position = jet.global_position + Vector3(0.0, 0.0, 2.0)
 	await _step(2)
 	var health_before: int = drone.health
 	gun._fire()
+	await _step(15)
 	_check("cannon hit radius excludes a target just behind the jet", drone.health == health_before)
 
 	drone.global_position = jet.global_position + Vector3(0.0, 0.0, -320.0)
 	await _step(2)
 	health_before = drone.health
 	gun._fire()
+	await _step(15)
 	_check("cannon hits a target ahead during target camera hold", drone.health == health_before - 1)
 
 	Input.action_release("target_cam")

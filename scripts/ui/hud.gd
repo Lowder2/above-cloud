@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## Heading-up flight instruments, targeting, stores and airframe status.
 
+const MISSILE := preload("res://scripts/weapons/missile.gd")
 const GREEN := Color("86ff9a")
 const DIM := Color("b0e7c1")
 const WHITE := Color("edf9f7")
@@ -13,10 +14,24 @@ const MARGIN := Vector2(92, 52)
 const RADAR_SIZE := 304.0
 const RADAR_RANGE := 6000.0
 const RADAR_PX_PER_KM := 50.0
+# How badly a hit upsets the display, and how many seconds until a third of that remains.
+const CANNON_GLITCH := 0.32
+const CANNON_GLITCH_FADE := 0.10
+const MISSILE_GLITCH := 1.0
+const MISSILE_GLITCH_FADE := 0.38
+const GLITCH_RATE := 26.0 # Fault patterns per second.
+const GLITCH_SHAKE := 26.0 # Pixels at full strength on a 1080p screen.
 
 @export var jet: Node3D
 
 var canvas: Control
+var _glass := Control.new() # Holds the whole display so a fault affects it as one picture.
+var _fault := ShaderMaterial.new()
+var _glitch := 0.0
+var _glitch_fade := 1.0
+var _glitch_time := 0.0
+var _glitch_frame := -1
+var _glitch_rng := RandomNumberGenerator.new() # Keeps effects out of the gameplay rolls.
 var camera: Camera3D
 var font: Font
 var objective_status := ""
@@ -29,7 +44,7 @@ var _inbound := false
 var _result_time := 0.0
 var _missile_hit := false
 var _damage_flash := 0.0
-var _last_health: int
+var _last_health: float
 var _far_radar := Control.new()
 var _far_allies: PackedVector2Array
 var _far_hostiles: PackedVector2Array
@@ -59,7 +74,11 @@ func _ready() -> void:
 	canvas = Control.new()
 	canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(canvas)
+	_glass.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fault.shader = preload("res://shaders/hud_glitch.gdshader")
+	add_child(_glass)
+	_glass.add_child(canvas)
 	canvas.draw.connect(_draw_hud)
 	_far_radar.clip_contents = true
 	_far_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -92,10 +111,45 @@ func _physics_process(_delta: float) -> void:
 			_missile_alarm.stop()
 	if jet.health < _last_health:
 		_damage_flash = 0.45
+		_upset_display(_last_health - jet.health >= MISSILE.DAMAGE)
 	_last_health = jet.health
 	if jet.dead:
 		_result_time = 0.0
 		_damage_flash = 0.0
+
+
+func _upset_display(missile_hit: bool) -> void:
+	var strength := MISSILE_GLITCH if missile_hit else CANNON_GLITCH
+	if strength < _glitch:
+		return
+	if _glitch == 0.0:
+		_glass.material = _fault
+		RenderingServer.canvas_item_set_canvas_group_mode(_glass.get_canvas_item(), RenderingServer.CANVAS_GROUP_MODE_TRANSPARENT, 10.0, true, 10.0)
+	_glitch = strength
+	_glitch_fade = MISSILE_GLITCH_FADE if missile_hit else CANNON_GLITCH_FADE
+
+
+func _update_glitch(delta: float) -> void:
+	if _glitch == 0.0:
+		return
+	_glitch *= exp(-delta / _glitch_fade)
+	if _glitch < 0.04:
+		# Back to drawing straight to the screen, at no extra cost.
+		_glitch = 0.0
+		_glass.material = null
+		_glass.position = Vector2.ZERO
+		RenderingServer.canvas_item_set_canvas_group_mode(_glass.get_canvas_item(), RenderingServer.CANVAS_GROUP_MODE_DISABLED)
+		# Godot leaves the rectangle it drew the group with on this item, as a white screen.
+		RenderingServer.canvas_item_clear(_glass.get_canvas_item())
+		return
+	_glitch_time += delta
+	_fault.set_shader_parameter("strength", _glitch)
+	var frame := int(_glitch_time * GLITCH_RATE)
+	if frame != _glitch_frame:
+		_glitch_frame = frame
+		_fault.set_shader_parameter("frame", float(frame % 512))
+		var reach := GLITCH_SHAKE * _glitch * _glass.size.y / 1080.0
+		_glass.position = Vector2(_glitch_rng.randf_range(-1.0, 1.0), _glitch_rng.randf_range(-1.0, 1.0)) * reach
 
 
 func show_message(text: String, duration := 4.0) -> void:
@@ -109,6 +163,7 @@ func _process(delta: float) -> void:
 	_result_time = maxf(_result_time - delta, 0.0)
 	_damage_flash = maxf(_damage_flash - delta, 0.0)
 	_flicker += delta
+	_update_glitch(delta)
 	_far_radar.visible = not jet.dead and jet.battle.is_large()
 	canvas.queue_redraw()
 
@@ -173,25 +228,25 @@ func _draw_center(view: Vector2) -> void:
 		_line(c + Vector2(side * 9.0, 24.0), c + Vector2(side * 17.0, 24.0), color, 1.6)
 
 
-func _get_nearest_gun_target(max_range: float, forward: Vector3) -> Node3D:
+## The selected target if it is roughly ahead, otherwise the contact closest to the nose.
+func _get_gun_target(max_range: float, forward: Vector3) -> Node3D:
+	const CONE := 0.7 # Cosine of about 45 degrees.
 	var jet_pos := jet.global_position
 	var targeting := jet.get_node("Targeting")
 	var tracked: Variant = targeting.tracked
 	if is_instance_valid(tracked) and tracked.get("alive") != false:
 		var offset: Vector3 = tracked.global_position - jet_pos
-		if offset.dot(forward) > 0.0 and offset.length() <= max_range:
+		if offset.length() <= max_range and offset.normalized().dot(forward) > CONE:
 			return tracked
 	var best: Node3D = null
-	var best_dist := max_range
+	var best_alignment := CONE
 	for node in _contacts("targets"):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
 		var offset: Vector3 = node.global_position - jet_pos
-		if offset.dot(forward) <= 0.0:
-			continue
-		var d := offset.length()
-		if d < best_dist:
-			best_dist = d
+		var alignment := offset.normalized().dot(forward)
+		if offset.length() <= max_range and alignment > best_alignment:
+			best_alignment = alignment
 			best = node
 	return best
 
@@ -203,13 +258,14 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	var origin: Vector3 = aim.origin
 	var dir: Vector3 = aim.direction
 
-	var gun_target := _get_nearest_gun_target(gun_range, dir)
+	var gun_target := _get_gun_target(gun_range, dir)
 	var target_dist := gun_range
 	if gun_target != null:
 		target_dist = gun_target.global_position.distance_to(jet.global_position)
 
-	# Project the nose aim even when the camera is looking off-axis.
-	var aim_world := origin + dir * clampf(target_dist, 80.0, gun_range)
+	# With a target in range, show where rounds fired now will pass relative to it.
+	# Otherwise show the nose line, even when the camera is looking off-axis.
+	var aim_world: Vector3 = gun.predict_impact(gun_target) if gun_target != null else origin + dir * gun_range
 	if camera.is_position_behind(aim_world):
 		return
 	var pipper := camera.unproject_position(aim_world)
@@ -225,9 +281,8 @@ func _draw_gun_reticle(view: Vector2) -> void:
 		_arc(pipper + Vector2(0, 45), 7.0, 0.0, TAU, 18, base_color, 1.1)
 		return
 
-	# Check whether the gun line is actually aligned on the target.
-	var to_target := (gun_target.global_position - origin).normalized()
-	var aligned := dir.dot(to_target) > cos(deg_to_rad(4.0))
+	# Amber means a round fired now will hit if the target holds its turn.
+	var aligned: bool = aim_world.distance_to(gun.position_of(gun_target)) <= gun.TARGET_HIT_RADIUS
 	var color := AMBER if aligned else GREEN
 	var r := 16.0 if aligned else 13.0
 	var range_frac := clampf(1.0 - (target_dist / gun_range), 0.05, 1.0)
@@ -522,32 +577,31 @@ func _draw_stores(view: Vector2) -> void:
 	var origin := view - MARGIN - Vector2(198, 238)
 	var gun := jet.get_node("Gun")
 	var launcher := jet.get_node("Launcher")
-	var ready: float = launcher.readiness()
 	var damage := damage_percent()
 	var damage_color := RED if damage >= 75 else AMBER if damage >= 50 else GREEN
-	var missile_color := AMBER if launcher.reloading or ready < 1.0 else GREEN
+	var missile_color := GREEN if launcher.can_fire() else AMBER
 	_draw_counter(origin - Vector2(0, 34), "GUN", str(gun.ammo), RED if gun.ammo == 0 or gun.overheated else GREEN)
 	_draw_counter(origin, "MSL", str(launcher.ammo), missile_color)
 	var cooling := not is_zero_approx(jet.flare_cooldown)
 	var status := "%.1fs" % (ceilf(jet.flare_cooldown * 10.0) / 10.0) if cooling else "READY"
 	_draw_counter(origin + Vector2(0, 34), "FLR", status, AMBER if cooling else GREEN)
 	_draw_counter(origin + Vector2(0, 68), "DMG", "%d%%" % damage, damage_color)
-	if launcher.reloading:
+	if not launcher.can_fire():
 		_text(origin + Vector2(70, 0), "RLD", 16, AMBER)
 
 	var nose := origin + Vector2(88, 94)
 	_draw_airframe(nose, jet.aircraft_spec.id.begins_with("mig21"), damage)
-	var fill := _filled_region(_missile_shape, 91, ready)
 	for i in launcher.hardpoints.size():
 		var side := signf(launcher.hardpoints[i].position.x)
-		var mount := nose + Vector2(side * (80 + 26 * floori(i / 2.0)), 42)
+		var mount := nose + Vector2(side * 80, 42)
+		var loaded: bool = launcher.rail_loaded(i)
+		var color := Color(DIM, 0.5) if jet.dead else GREEN if loaded else AMBER
 		canvas.draw_set_transform(mount)
-		var active: bool = not jet.dead and (launcher.rail_loaded(i) or launcher.reloading)
 		canvas.draw_colored_polygon(_missile_shape, Color(INK, 0.72))
-		if active:
-			for part in fill:
-				canvas.draw_colored_polygon(part, Color(missile_color, 0.7))
-		_stroke(_missile_shape, missile_color if active else Color(DIM, 0.5), 1.5)
+		if not jet.dead:
+			for part in _filled_region(_missile_shape, 91, launcher.readiness(i)):
+				canvas.draw_colored_polygon(part, Color(color, 0.7))
+		_stroke(_missile_shape, color, 1.5)
 	canvas.draw_set_transform(Vector2.ZERO)
 	if _damage_flash > 0.0:
 		var strength := _damage_flash / 0.45
