@@ -26,6 +26,11 @@ func _ready() -> void:
 	token_resolve()
 	top_level = true
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	snap_to_jet()
+
+
+## Take the resting place behind the jet at once.
+func snap_to_jet() -> void:
 	_cam_offset = Vector3(0.0, chase_height, chase_distance)
 	_cam_basis = jet.global_basis.orthonormalized()
 	_cam_pos = jet.global_position + _cam_basis * _cam_offset
@@ -49,9 +54,7 @@ func apply_aircraft_offsets(new_cockpit_offset: Vector3, new_chase_height: float
 	if mode == 0:
 		_cam_offset = Vector3(0.0, chase_height, chase_distance)
 		if jet != null and is_instance_valid(jet):
-			_cam_basis = jet.global_basis.orthonormalized()
-			_cam_pos = jet.global_position + _cam_basis * _cam_offset
-			global_transform = Transform3D(_cam_basis, _cam_pos)
+			snap_to_jet()
 
 
 func shake(amount: float) -> void:

@@ -30,6 +30,10 @@ const MISSILE_SLOTS := 1024
 const STRIDE := 20 # 12 transform, 4 color and 4 custom floats per instance.
 
 var player: CharacterBody3D
+## A cutscene camera to keep jets complete around, or null for the player.
+var viewer: Node3D
+## Nobody fires during a cutscene.
+var cease_fire := false
 var terrain: Node3D
 var summit: float
 var now := 0.0
@@ -250,9 +254,33 @@ func _draw(jet: CharacterBody3D) -> void:
 		Color(motion.x, motion.y, motion.z, jet.far_time))
 
 
+func _eye() -> Vector3:
+	return viewer.global_position if viewer else player.global_position
+
+
+## Sort at once after the view jumps, instead of one jet at a time.
+func refocus() -> void:
+	if far.is_empty():
+		return
+	_sort_by_distance()
+	while not _swaps.is_empty():
+		_swap(_swaps.pop_back())
+
+
+## Take every missile out of the air without a blast.
+func clear_missiles() -> void:
+	for missile in get_tree().get_nodes_in_group("missiles"):
+		missile.target = null
+		missile.queue_free()
+	for missile in _missiles:
+		missile.target = null
+		_missile_batch.release(missile.slot)
+	_missiles.clear()
+
+
 ## Keep the nearest jets complete, along with story aircraft and any the player is fighting.
 func _sort_by_distance() -> void:
-	var eye := player.global_position
+	var eye := _eye()
 	var engaged := {}
 	if is_instance_valid(player.targeting.tracked):
 		engaged[player.targeting.tracked] = true
@@ -343,7 +371,7 @@ func _weakest_hunter() -> CharacterBody3D:
 func vapor_level(jet: CharacterBody3D) -> float:
 	if far.is_empty():
 		return 1.0
-	return 1.0 - smoothstep(VAPOR_RANGE * 0.75, VAPOR_RANGE, jet.global_position.distance_to(player.global_position))
+	return 1.0 - smoothstep(VAPOR_RANGE * 0.75, VAPOR_RANGE, jet.global_position.distance_to(_eye()))
 
 
 func take_model(id: String) -> Node3D:

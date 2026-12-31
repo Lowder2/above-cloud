@@ -32,6 +32,7 @@ func _ready() -> void:
 	_reloads.fill(0.0)
 	ammo = max_ammo
 	_sfx = AudioStreamPlayer3D.new()
+	_sfx.bus = &"SFX"
 	_sfx.stream = AudioBank.stream("missile_launch")
 	_sfx.unit_size = 30.0
 	_sfx.max_distance = 1200.0

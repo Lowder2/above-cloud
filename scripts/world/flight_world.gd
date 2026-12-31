@@ -258,6 +258,7 @@ func _build_audio() -> void:
 			"airframe_kill", "missile_impact", "explosion", "ground_impact", "water_impact"]:
 		AudioBank.stream(sound)
 	_ambience = AudioStreamPlayer.new()
+	_ambience.bus = &"SFX"
 	_ambience.stream = AudioBank.stream("wind")
 	_ambience.volume_db = -33.0
 	add_child(_ambience)

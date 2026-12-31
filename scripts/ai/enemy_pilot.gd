@@ -326,7 +326,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 
 	# The flight controller ticks before its sensor can discard a freed contact.
 	var target: Variant = jet.targeting.tracked
-	if not is_instance_valid(target) or target.dead or target.invulnerable > 0.0:
+	# A cutscene's autopilot leaves the player's target alone.
+	if jet.pilot != self or not is_instance_valid(target) or target.dead or target.invulnerable > 0.0:
 		_age = INF
 		_extend_left = 0.0
 	elif sampling:
@@ -419,7 +420,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		# Ease the throttle to hold a speed, which full power and idle would only bracket.
 		if absf(desired_speed - jet.speed) < ORDER_THROTTLE and not jet.stalling and jet.speed > profile.stall_speed + 55.0:
 			power = (desired_speed - jet.speed) / ORDER_THROTTLE
-	if mode == Mode.PURSUE and _age <= _skill.reaction and not hold_fire:
+	if mode == Mode.PURSUE and _age <= _skill.reaction and not hold_fire and not jet.battle.cease_fire:
 		_engage(jet, delta)
 	else:
 		_lock_time = 0.0

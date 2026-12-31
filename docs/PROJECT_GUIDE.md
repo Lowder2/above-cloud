@@ -151,6 +151,51 @@ on_signal(pilot.order_finished, next_phase)
 
 Orders work the same for complete and distant jets.
 
+### Radio lines
+
+Keep everything a mission says in one table, return it from `_lines()`, and queue a line with `say("id")`. [Subtitles](../scripts/ui/subtitles.gd) have their own place at the bottom of the screen, so `hud.show_message()` stays free for gameplay.
+
+```gdscript
+const LINES := {
+	"bandits": {"from": "OVERWATCH", "side": RADIO.Side.COMMAND, "text": "Two bandits to the north."},
+	"splash": {"from": "VIPER 2", "text": "Splash one!", "priority": RADIO.Priority.CHATTER},
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `from`, `text` | Speaker and line. Both go through `tr()` |
+| `side` | `ALLY` by default, `ENEMY` or `COMMAND`. Sets the speaker's color |
+| `priority` | `NORMAL` by default, `CHATTER` or `URGENT` |
+| `seconds` | Time on screen. Without it, the length of the text decides |
+| `voice` | Optional sound file. The line lasts at least as long as the recording, and works without the file |
+
+- **Urgent lines cut in.** An interrupted normal line starts over afterwards. Call `radio.clear()` first when events have overtaken the old lines.
+- **Chatter is dropped** if it repeats within 12 seconds, waits longer than 3 seconds or is interrupted.
+- **To wait for a line**, use `on_signal(say("bandits").finished, next_phase)`. Dropped lines also emit `finished`, so a mission never gets stuck.
+
+Sounds play on the `Music`, `Voice` and `SFX` buses. Set `bus` on every new audio player. Music drops by 6 dB while someone speaks. So far only the main menu has music.
+
+### Cutscenes
+
+A [cutscene](../scripts/missions/cutscene.gd) films the running world with its own camera:
+
+```gdscript
+var scene := CUTSCENE.new()
+scene.add_shot(4.0, "player", Vector3(-26, 5, -52), Vector3(-15, 3, -34), "player")
+play_cutscene(scene)
+on_signal(scene.finished, next_phase)
+```
+
+`add_shot()` takes the length, the unit the camera moves with, its offset at the start and end, and the unit to look at. Offsets are relative to the unit's heading: X is right, Y up and Z behind. Use `""` instead of a unit to give places in the world. Optional arguments shift the aim and change the field of view. Units are `"player"`, names from `add_unit()`, or jets put into `scene.cast` by name.
+
+- **During a scene** the HUD is hidden, nobody fires, missiles are removed and the player cannot be hurt. An autopilot holds the player's course, or flies the points given to `fly_player()`.
+- **Clocks wait**, both the time limit and the mission time. Triggers and `on_timer()` go on, so they can time events to the scene.
+- **Skipping:** hold Enter, Space or **A** on a gamepad. The rest of the scene runs behind a black screen at 16 times the speed, with the same simulation steps. The world ends up exactly as if the scene had been watched, so a mission never has to handle a skip.
+- **Keep it that way:** anything that changes the game during a scene must run in `_physics_process()` and use its `delta`, not real time.
+- **A scene ends early** when its phase ends or the mission fails. It then gives everything back but does not emit `finished`.
+- **Never set `pilot` on the player's jet.** It marks AI jets everywhere. `autopilot` is the separate control source for scenes.
+
 ## Stages
 
 A stage describes one map: its size, terrain, trees, light, fog and starting point. Stages are [Stage](../scripts/world/stage.gd) resources, edited in the inspector. The current map is `stages/archipelago.tres`, which every mode uses unless its scene sets another `stage`.
@@ -353,7 +398,7 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. Check every log for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
@@ -361,9 +406,10 @@ godot --headless --path . --fixed-fps 60 res://tests/large_battle.tscn
 godot --headless --path . --fixed-fps 60 res://tests/stages.tscn
 godot --headless --path . --fixed-fps 60 res://tests/missions.tscn
 godot --headless --path . --fixed-fps 60 res://tests/orders.tscn
+godot --headless --path . --fixed-fps 60 res://tests/story.tscn
 ```
 
-All five accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress` or `shakedown` for the fourth, and `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth.
+All six accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress` or `shakedown` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, and `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

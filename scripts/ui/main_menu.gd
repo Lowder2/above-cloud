@@ -58,6 +58,7 @@ func _ready() -> void:
 	_build_backdrop()
 	_build_ui()
 	_music = AudioStreamPlayer.new()
+	_music.bus = &"Music"
 	_music.stream = AudioBank.stream("drone")
 	_music.volume_db = -17.0
 	add_child(_music)

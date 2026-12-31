@@ -112,6 +112,7 @@ func _build_body() -> void:
 
 	_build_exhaust()
 	_motor = AudioStreamPlayer3D.new()
+	_motor.bus = &"SFX"
 	_motor.stream = AudioBank.stream("missile_motor")
 	_motor.unit_size = 65.0
 	_motor.max_distance = 1800.0
