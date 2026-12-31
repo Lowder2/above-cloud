@@ -1,9 +1,17 @@
 extends RefCounted
 ## A pilot only observes the sensor and aircraft, then moves the stick and triggers.
 ## All distances in metres, times in seconds, control inputs in [-1, 1].
+##
+## A mission can give orders with follow_route(), attack(), escort() and hold_formation().
+## Avoiding the ground, dodging missiles and staying on the map always come first.
+
+## An order ended by itself: the route was flown, or its subject was lost. The pilot is
+## FREE again by then, so the listener can give the next order.
+signal order_finished(ended: Order)
 
 enum Difficulty { OFF, NOVICE, PILOT, ACE }
-enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW }
+enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW, ORDER }
+enum Order { FREE, FOLLOW_ROUTE, ATTACK, ESCORT, FORMATION }
 ## Preset moves flown for spectacle. They hold fire and never replace a dodge or a pullout.
 enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE }
 
@@ -54,6 +62,19 @@ const BRAKE_LIMIT := 7.0 # Seconds to slow down before giving up.
 const STALL_MARGIN := 17.0 # The nose starts to drop below this.
 const OBSTACLE_WARNING := 5.0 # Seconds. Objects rise more steeply than hills.
 
+const EDGE_MARGIN := 450.0 # Pilots turn back this far inside the map.
+const CEILING_MARGIN := 300.0
+const ORDER_CLEARANCE := 260.0 # Kept above the ground ahead, so a pullout is rarely needed.
+const ORDER_SLOPE := 0.6 # Steepest climb or descent toward a point.
+const ORDER_THROTTLE := 25.0 # Speed error, in m/s, that calls for full power.
+const ROUTE_RADIUS := 300.0
+const TURN_ROOM := 1.3 # Share of the tightest turn needed to reach a point beside the jet.
+const STATION_RANGE := 1200.0 # Farther out, the pilot cuts ahead to catch up.
+const STATION_LEAD := 2.5 # Seconds ahead of the station to aim for.
+const ESCORT_REACH := 2500.0 # Hostiles this close to the protected unit are engaged.
+const ESCORT_LEASH := 3500.0 # Beyond this, the escort breaks off and returns.
+const ESCORT_OFFSET := Vector3(90.0, 20.0, 90.0)
+
 var stick := Vector3.ZERO
 var power := 0.0
 var fire_gun := false
@@ -61,6 +82,12 @@ var fire_missile := false
 var drop_flares := false
 var mode := Mode.SEARCH
 var act := Act.NONE
+## Change it with the functions below.
+var order := Order.FREE
+## Whom the order is about: the target, the protected unit or the leader. May be gone.
+var subject: Node3D
+## Fly as usual, but never shoot. It stays set when the order changes.
+var hold_fire := false
 var difficulty: Difficulty
 var aircraft_id: String
 var ally_priority: float:
@@ -90,6 +117,13 @@ var _act_left := 0.0
 var _act_heading := Vector3.ZERO
 var _act_side := 1.0
 var _last_act := Act.NONE
+var _route: Array[Vector3] = []
+var _route_radius := ROUTE_RADIUS
+var _route_speed := 0.0
+var _route_loops := false
+var _leg := 0
+var _offset := Vector3.ZERO
+var _lead_heading := Vector3.FORWARD
 
 
 func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
@@ -99,6 +133,163 @@ func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
 	_terrain = terrain
 	_act_in = _between(_skill.act_gap)
 
+
+# --- Orders ---
+
+## Fight as in the other modes.
+func go_free() -> void:
+	_take_order(Order.FREE)
+	_act_in = _between(_skill.act_gap)
+
+
+## Fly over each point without fighting. Passing within the radius counts at any height,
+## since the jet climbs over high ground on the way. Without a speed, it cruises.
+func follow_route(points: Array, radius := ROUTE_RADIUS, speed := 0.0, loops := false) -> void:
+	if points.is_empty():
+		push_error("A route needs at least one point.")
+		return
+	_take_order(Order.FOLLOW_ROUTE)
+	_route.clear()
+	for point: Vector3 in points:
+		_route.append(_reachable(point))
+	_route_radius = radius
+	_route_speed = speed
+	_route_loops = loops
+	_leg = 0
+
+
+## Fight only this jet until it is lost.
+func attack(target: CharacterBody3D) -> void:
+	_take_order(Order.ATTACK, target)
+
+
+## Fly beside a jet, fight hostiles that come near it, then return to it.
+func escort(unit: CharacterBody3D, offset := ESCORT_OFFSET) -> void:
+	_take_order(Order.ESCORT, unit)
+	_offset = offset
+
+
+## Hold a position relative to a jet without fighting. X is right, Y up and Z behind.
+func hold_formation(leader: CharacterBody3D, offset: Vector3) -> void:
+	_take_order(Order.FORMATION, leader)
+	_offset = offset
+
+
+## Whether the order lets this pilot fight a contact.
+func may_fight(jet: CharacterBody3D, contact: Node3D) -> bool:
+	match order:
+		Order.FREE:
+			return true
+		Order.ATTACK:
+			return contact == subject
+		Order.ESCORT:
+			if not is_instance_valid(subject):
+				return false
+			# A shorter reach for new contacts keeps the pilot from switching back and forth.
+			var limit := ESCORT_LEASH if contact == jet.targeting.tracked else ESCORT_REACH
+			var center: Vector3 = subject.global_position
+			return contact.global_position.distance_to(center) < limit and jet.global_position.distance_to(center) < limit
+	return false
+
+
+func _take_order(new_order: Order, about: Node3D = null) -> void:
+	order = new_order
+	subject = about
+	_extend_left = 0.0
+	_commit_left = 0.0
+	if not _shows_off():
+		act = Act.NONE
+		_act_left = 0.0
+
+
+## False once the subject is gone, until the order ends on the next step.
+func _has_orders() -> bool:
+	return order == Order.FOLLOW_ROUTE or is_instance_valid(subject)
+
+
+## Only pilots who fight on their own terms fly preset moves.
+func _shows_off() -> bool:
+	return order == Order.FREE or order == Order.ATTACK
+
+
+## Pilots never reach points beyond the edge of the map or inside a hill.
+func _reachable(point: Vector3) -> Vector3:
+	var flat := Vector2(point.x, point.z)
+	var limit: float = _terrain.stage.radius - EDGE_MARGIN
+	var top: float = _terrain.stage.ceiling - CEILING_MARGIN
+	if flat.length() > limit or point.y > top:
+		push_error("Route point %s is out of reach. Stay within %d m of the center and below %d m." % [point, limit, top])
+		flat = flat.limit_length(limit)
+	var ground: float = maxf(_terrain.safe_height(flat.x, flat.y), 0.0)
+	return Vector3(flat.x, clampf(point.y, ground + ORDER_CLEARANCE, top), flat.y)
+
+
+func _update_order(jet: CharacterBody3D) -> void:
+	if order == Order.FREE:
+		return
+	if order == Order.FOLLOW_ROUTE:
+		var offset := _route[_leg] - jet.global_position
+		if Vector2(offset.x, offset.z).length() > _route_radius:
+			return
+		_leg += 1
+		if _leg < _route.size():
+			return
+		if _route_loops:
+			_leg = 0
+			return
+	elif is_instance_valid(subject) and not subject.dead:
+		return
+	var ended := order
+	go_free()
+	order_finished.emit(ended)
+
+
+## The velocity that carries out the order when there is nobody to fight.
+func _order_course(jet: CharacterBody3D, profile: Dictionary) -> Vector3:
+	match order:
+		Order.FOLLOW_ROUTE:
+			var pace: float = _route_speed if _route_speed > 0.0 else profile.corner_speed + 60.0
+			return _toward(jet, _route[_leg] - jet.global_position, profile) * pace
+		Order.ATTACK:
+			if not subject.pilot and not jet.battle.can_hunt_player(jet):
+				return _loiter_direction(jet) * (profile.corner_speed + 60.0)
+			return _toward(jet, subject.current_position() - jet.global_position, profile) * profile.speed_max
+	return _station_course(jet, profile)
+
+
+## Head for a point, climbing early enough to clear the ground on the way.
+func _toward(jet: CharacterBody3D, offset: Vector3, profile: Dictionary) -> Vector3:
+	var flat := Vector3(offset.x, 0.0, offset.z)
+	var course := flat.normalized()
+	var ahead := _flat(-jet.global_basis.z)
+	var side := flat.slide(ahead).normalized() if ahead else Vector3.ZERO
+	var turn: float = jet.speed / (profile.pitch_rate * profile.turn_curve_min) * TURN_ROOM
+	if side and flat.distance_to(side * turn) < turn:
+		course = ahead # Turning now would circle the point forever. Open some distance first.
+	var slope := clampf(offset.y / maxf(flat.length(), 1.0), -ORDER_SLOPE, ORDER_SLOPE)
+	return (course + Vector3.UP * maxf(slope, _slope_over(jet, course, ORDER_CLEARANCE, 1.4))).normalized()
+
+
+func _station_course(jet: CharacterBody3D, profile: Dictionary) -> Vector3:
+	var motion: Vector3 = subject.velocity
+	# Keep the last heading while the leader climbs or dives steeply.
+	if Vector2(motion.x, motion.z).length() > motion.length() * 0.5:
+		_lead_heading = _flat(motion)
+	var station: Vector3 = subject.current_position() + Basis.looking_at(_lead_heading) * _offset
+	var offset := station - jet.global_position
+	var distance := offset.length()
+	if distance > STATION_RANGE:
+		return _toward(jet, offset + motion * minf(distance / maxf(jet.speed, 150.0), 8.0), profile) * maxf(profile.speed_max, motion.length() + 120.0)
+	var aim := offset + motion * STATION_LEAD
+	var course := _flat(aim)
+	if course:
+		var reach := Vector2(aim.x, aim.z).length()
+		aim.y = maxf(aim.y, reach * _slope_over(jet, course, ORDER_CLEARANCE, 1.4))
+	var behind := offset.dot(motion.normalized())
+	return aim.normalized() * maxf(motion.length() + clampf(behind * 0.35, -70.0, 120.0), 1.0)
+
+
+# --- Flying ---
 
 func on_target_changed(_target: Node3D) -> void:
 	# Discard the old sighting and firing solution, keeping weapon cooldowns.
@@ -122,6 +313,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_sample_in -= delta
 	_age += delta
 	_act_in -= delta
+	_update_order(jet)
 	# The inbound warning works even without an offensive target.
 	var sampling := _sample_in <= 0.0
 	if sampling:
@@ -142,7 +334,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 			_contact = target.global_position
 			_motion = target.velocity
 			_age = 0.0
-		elif _age > 2.5:
+		elif _age > 2.5 and order != Order.ATTACK:
 			jet.targeting.track(null)
 
 	var profile: Dictionary = jet.aircraft_spec.flight_profile
@@ -152,7 +344,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	var direction := home.normalized()
 	var desired_speed := cruise
 	var recovering := _needs_pullout(jet, profile)
-	var returning: bool = Vector2(jet.position.x, jet.position.z).length() > jet.stage.radius - 450.0 or jet.position.y > jet.stage.ceiling - 300.0
+	var returning: bool = Vector2(jet.position.x, jet.position.z).length() > jet.stage.radius - EDGE_MARGIN or jet.position.y > jet.stage.ceiling - CEILING_MARGIN
 	if recovering:
 		mode = Mode.RECOVER
 		_extend_left = 0.0
@@ -164,11 +356,17 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		_extend_left = 0.0
 		direction = _break_direction(jet, _threats[0].direction)
 		desired_speed = profile.speed_max
-	elif not returning and _performing(jet, delta):
+	elif not returning and _shows_off() and _performing(jet, delta):
 		mode = Mode.SHOW
 		_extend_left = 0.0
 		direction = _act_direction(jet)
 		desired_speed = _act_speed(jet, profile)
+	elif not returning and _age > 2.5 and _has_orders():
+		mode = Mode.ORDER
+		_extend_left = 0.0
+		var course := _order_course(jet, profile)
+		direction = course.normalized()
+		desired_speed = course.length()
 	elif returning or _age > 2.5:
 		mode = Mode.SEARCH
 		act = Act.NONE
@@ -216,7 +414,12 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_steer(jet, direction, desired_speed, profile)
 	if mode == Mode.SHOW:
 		_act_controls(jet, direction, profile)
-	if mode == Mode.PURSUE and _age <= _skill.reaction:
+	elif mode == Mode.ORDER:
+		_level_wings(jet, direction, profile)
+		# Ease the throttle to hold a speed, which full power and idle would only bracket.
+		if absf(desired_speed - jet.speed) < ORDER_THROTTLE and not jet.stalling and jet.speed > profile.stall_speed + 55.0:
+			power = (desired_speed - jet.speed) / ORDER_THROTTLE
+	if mode == Mode.PURSUE and _age <= _skill.reaction and not hold_fire:
 		_engage(jet, delta)
 	else:
 		_lock_time = 0.0
@@ -232,7 +435,7 @@ func _notice_missiles(jet: CharacterBody3D) -> void:
 			continue
 		if randf() < _skill.evade:
 			_threats.append(missile)
-		elif act != Act.BRAKE and randf() < _skill.brake:
+		elif _shows_off() and act != Act.BRAKE and randf() < _skill.brake:
 			_begin_act(jet, Act.BRAKE)
 	_noticed = inbound
 
@@ -354,8 +557,13 @@ func _act_controls(jet: CharacterBody3D, direction: Vector3, profile: Dictionary
 	if act == Act.ROLL and _act_lead <= 0.0 and _act_left > 0.0:
 		# A little back pressure opens the roll into a corkscrew.
 		stick = Vector3(0.3, 0.0, _act_side)
-	elif absf(direction.y) < 0.6:
-		# Bring the wings level once the nose is on course.
+	else:
+		_level_wings(jet, direction, profile)
+
+
+## Bring the wings level once the nose is on course.
+func _level_wings(jet: CharacterBody3D, direction: Vector3, profile: Dictionary) -> void:
+	if absf(direction.y) < 0.6:
 		var tilt := atan2(jet.global_basis.x.y, jet.global_basis.y.y)
 		var settled := 1.0 - smoothstep(0.07, 0.45, (-jet.global_basis.z).angle_to(direction))
 		stick.z = clampf(stick.z - tilt * 2.0 / profile.roll_rate * settled, -1.0, 1.0)
@@ -365,15 +573,19 @@ func _slow_speed(jet: CharacterBody3D) -> float:
 	return jet.aircraft_spec.flight_profile.stall_speed + STALL_MARGIN
 
 
-## The gentlest path that clears everything in the next few seconds at the chosen height.
 func _low_slope(jet: CharacterBody3D) -> float:
+	return maxf(_slope_over(jet, _act_heading, _skill.low_height, 0.35), -0.8)
+
+
+## The gentlest path that clears everything ahead by a height, looking 7 intervals ahead.
+func _slope_over(jet: CharacterBody3D, course: Vector3, height: float, interval: float) -> float:
 	var pos := jet.global_position
-	var slope := -0.8
+	var slope := -INF
 	for i in range(1, 8):
-		var reach := maxf(jet.speed, 100.0) * 0.35 * i
-		var point := pos + _act_heading * reach
+		var reach := maxf(jet.speed, 100.0) * interval * i
+		var point := pos + course * reach
 		var ground: float = maxf(_terrain.safe_height(point.x, point.z), 0.0)
-		slope = maxf(slope, (ground + _skill.low_height - pos.y) / reach)
+		slope = maxf(slope, (ground + height - pos.y) / reach)
 	return minf(slope, 1.0)
 
 
@@ -418,8 +630,8 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 	var obstacle: float = _terrain.obstacle_ahead(pos, forward * jet.speed * OBSTACLE_WARNING)
 	if act == Act.LOW and _act_left > 0.0 and obstacle < pos.y:
 		return false # The low pass follows the terrain by itself.
-	# Preset moves are rehearsed, so even a Novice starts their pullout in time.
-	if difficulty == Difficulty.NOVICE and act == Act.NONE:
+	# Preset moves and orders are rehearsed, so even a Novice starts their pullout in time.
+	if difficulty == Difficulty.NOVICE and act == Act.NONE and order == Order.FREE:
 		return pos.y < 24.0 and forward.y < 0.0
 
 	# Allow time to roll and arrest the descent. The slower-turning MiG must
@@ -449,7 +661,7 @@ func _steer(jet: CharacterBody3D, direction: Vector3, desired_speed: float, prof
 	var turn := Vector2(aim.x, aim.y).normalized()
 	if turn.is_zero_approx() and aim.z > 0.0:
 		turn.y = 1.0
-	var limit: float = 1.0 if mode in [Mode.RECOVER, Mode.SHOW] else _skill.authority
+	var limit: float = 1.0 if mode in [Mode.RECOVER, Mode.SHOW, Mode.ORDER] else _skill.authority
 	stick.x = clampf(turn.y * angle * 2.5 / profile.pitch_rate, -limit, limit)
 	stick.y = clampf(-turn.x * angle * 3.0 / profile.yaw_rate, -limit, limit)
 	stick.z = clampf(bank * 2.4 / profile.roll_rate, -limit, limit) * smoothstep(0.07, 0.45, angle)

@@ -696,6 +696,7 @@ func _hit_feedback() -> void:
 	await _step(30)
 	var camera: Camera3D = player.camera_rig
 	Settings.active_pad = 0
+	player._hit_rng.seed = 1 # The push is random, and seed() does not reach it.
 	var peaks := {}
 	for missile_hit in [false, true]:
 		Settings._rumble_until = 0

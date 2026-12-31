@@ -59,6 +59,7 @@ var wreck: WRECK
 ## pilot and flight model through far_step(), without a model, audio or physics body.
 var battle: Node3D
 var detailed := true
+var keep_detailed := false # For story aircraft, which stay complete at any distance.
 var inbound := {}
 var far_slot := -1
 var far_time := 0.0

@@ -74,7 +74,7 @@ The odds and timing are in `PROFILES`. Shared durations are constants in the sam
 
 ### Large battles
 
-Battles of up to 24 AI jets run every aircraft in full. Beyond that, [air battle](../scripts/world/air_battle.gd) keeps the nearest 24 to 32 complete, plus your target and anything chased by a complete missile. The rest are distant jets:
+Battles of up to 24 AI jets run every aircraft in full. Beyond that, [air battle](../scripts/world/air_battle.gd) keeps the nearest 24 to 32 complete, plus your target, anything chased by a complete missile and jets marked `keep_detailed`. The rest are distant jets:
 
 - **Same pilot and flight model.** `far_step()` in the [jet controller](../scripts/player/jet_controller.gd) runs them at 20 Hz for up to 480 distant jets. The rate falls gradually to about 10 Hz at 1000.
 - **Drawn in batches.** Each aircraft type is one MultiMesh, using a [simplified mesh](../scripts/world/far_jet_mesh.gd) merged from the LODs Godot creates on import. Shaders move jets between steps, so motion stays smooth.
@@ -121,7 +121,35 @@ A trigger fires once unless its `repeats` is set, and stops when its phase ends.
 
 - **Make battles feel bigger with reinforcements.** Call `on_destroyed()` with `left` set and send the next `add_squadron()` while the last few jets are still fighting.
 - **In callbacks, use `unit("name")`** instead of a variable holding a jet. The jet may be gone by then, and `unit()` returns null.
+- **Named units stay complete.** Jets from `add_unit()` keep their model and physics body in a large battle, however far away they are. Squadrons do not.
 - **To test any phase directly**, run `godot --path . -- --mission=shakedown --phase=egress`. Wins from such a run are not saved.
+
+### Orders for AI jets
+
+A new jet fights on its own. To direct it, call one of these on its `pilot`:
+
+| Order | What the pilot does |
+| --- | --- |
+| `follow_route(points)` | Flies over each point in turn without fighting. Optional arguments set the arrival radius, speed and looping |
+| `attack(target)` | Fights only this jet until it is lost |
+| `escort(unit)` | Flies beside the unit, fights hostiles within 2.5 km of it, and returns when they are gone or 3.5 km away |
+| `hold_formation(leader, offset)` | Holds a position without fighting. X is right, Y up and Z behind |
+| `go_free()` | Fights on its own again |
+
+```gdscript
+var pilot = unit("wingman").pilot
+pilot.follow_route([Vector3(0, 900, -2000), Vector3(3000, 900, 0)])
+on_signal(pilot.order_finished, next_phase)
+```
+
+- **When an order ends:** `order_finished` fires after the last point of a route, or once the target, unit or leader is lost. The pilot is free again by then. Giving a new order does not fire it.
+- **What comes first:** avoiding the ground, dodging missiles and staying on the map. The order then resumes by itself. Even Novices avoid the ground under orders.
+- **Holding fire:** set `hold_fire` to stop a pilot from shooting. It works with every order and stays set until you clear it.
+- **Preset moves** are only flown when free or attacking.
+- **Route points** count as reached at any height, because jets climb over hills on the way. Points too close to the ground are raised to 260 m above it. Points less than 450 m from the edge of the map or 300 m from the ceiling are moved inside, with an error in the log.
+- **Attacking the player** counts toward the limit of six hunters. An ordered jet replaces one that chose the player itself. If all six are under orders, it circles until a place is free.
+
+Orders work the same for complete and distant jets.
 
 ## Stages
 
@@ -325,16 +353,17 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. Check every log for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
 godot --headless --path . --fixed-fps 60 res://tests/large_battle.tscn
 godot --headless --path . --fixed-fps 60 res://tests/stages.tscn
 godot --headless --path . --fixed-fps 60 res://tests/missions.tscn
+godot --headless --path . --fixed-fps 60 res://tests/orders.tscn
 ```
 
-All four accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, and `flow`, `failures`, `progress` or `shakedown` for the fourth.
+All five accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress` or `shakedown` for the fourth, and `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

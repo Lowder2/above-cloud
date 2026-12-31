@@ -163,9 +163,10 @@ func _spawn_ally(difficulty: int, aircraft_id: String, pose: Transform3D) -> Cha
 	return _spawn_ai(difficulty, aircraft_id, pose, false)
 
 
-func _spawn_ai(difficulty: int, aircraft_id: String, pose: Transform3D, hostile: bool) -> CharacterBody3D:
+func _spawn_ai(difficulty: int, aircraft_id: String, pose: Transform3D, hostile: bool, keep_detailed := false) -> CharacterBody3D:
 	var aircraft: CharacterBody3D = JET.instantiate()
 	aircraft.stage = stage
+	aircraft.keep_detailed = keep_detailed
 	aircraft.name = "Bandit" if hostile else "Wingman"
 	aircraft.configure_ai(difficulty, aircraft_id, terrain, hostile)
 	aircraft.cloud_volume = clouds
