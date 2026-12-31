@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Above Cloud"
-config/description="Free flight aerial combat prototype. Shoot missiles and guns above the clouds."
+config/description="Arcade flight sandbox with solo Free Flight and Endless Dogfight."
 run/main_scene="res://scenes/ui/main_menu.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.svg"

@@ -38,14 +38,19 @@ func _physics_process(delta: float) -> void:
 	if reloading:
 		_reload_left -= delta
 		if _reload_left <= 0.0:
-			reloading = false
-			ammo = max_ammo
-			ammo_changed.emit(ammo)
+			refill()
 		return
 	if jet.dead or _cooldown > 0.0:
 		return
 	if jet.fire_missile and (not jet.pilot or jet.targeting.has_firing_lock()):
 		_launch()
+
+
+func refill() -> void:
+	ammo = max_ammo
+	reloading = false
+	_reload_left = 0.0
+	ammo_changed.emit(ammo)
 
 
 func _launch() -> void:

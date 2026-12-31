@@ -553,7 +553,6 @@ func _crash(missile_hit := false) -> void:
 
 func respawn() -> void:
 	dead = false
-	health = max_health
 	collision_layer = 2
 	_pitch_vel = 0.0
 	_roll_vel = 0.0
@@ -574,13 +573,16 @@ func respawn() -> void:
 	_afterburner.play()
 	_wind.play()
 	_mouse_stick = Vector2.ZERO
-	gun.refill()
-	launcher.ammo = launcher.max_ammo
-	launcher.reloading = false
-	launcher.ammo_changed.emit(launcher.ammo)
+	repair_and_rearm()
 	AudioBank.play_ui("lock", 0.0, -6.0)
 	respawned.emit()
 	state_changed.emit()
+
+
+func repair_and_rearm() -> void:
+	health = max_health
+	gun.refill()
+	launcher.refill()
 
 
 func add_camera_shake(amount: float) -> void:
