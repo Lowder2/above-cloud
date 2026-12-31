@@ -530,14 +530,14 @@ func _deployment() -> void:
 	var editor = menu._endless_menu
 	_check("Endless opens setup with Deploy focused", editor.visible and editor._deploy.has_focus() and not menu._hangar_panel.visible)
 	var allies: Dictionary = editor._teams.allies
-	for i in SETUP.MAX_STARTING_JETS - 1:
+	for i in 20:
 		allies.add.pressed.emit()
 	await _step(4)
-	_check("Full roster disables additions and focuses the new flight",
-		allies.add.disabled and allies.controls[0].plus.disabled and allies.controls.back().aircraft.has_focus())
+	_check("Rosters keep growing past 12 jets and focus the new flight",
+		SETUP.total(editor._draft.allies) == 21 and not allies.add.disabled and not allies.controls[0].plus.disabled and allies.controls.back().aircraft.has_focus())
 	allies.controls.back().remove.pressed.emit()
 	await _step(3)
-	_check("Removing a flight frees capacity", not allies.add.disabled and not allies.controls[0].plus.disabled)
+	_check("Removing a flight updates the roster", SETUP.total(editor._draft.allies) == 20)
 	editor.cancelled.emit()
 	await _step(2)
 	_check("Cancel restores hangar without saving edits", menu._hangar_deploy_button.has_focus() and not editor.visible and Settings.endless_setup.allies.size() == 1)
@@ -691,11 +691,55 @@ func _choose(button: OptionButton, id: String) -> void:
 	_check("Menu choice available: " + id, false)
 
 
+func _balance_estimate() -> void:
+	var even := SETUP.balance(SETUP.DEFAULTS, "f35a")
+	var swarm := SETUP.DEFAULTS.duplicate(true)
+	swarm.enemies[0].count = 40
+	var aces := SETUP.DEFAULTS.duplicate(true)
+	aces.enemies[0].skill = "ACE"
+	_check("Default matchup rates as balanced", even > 0.5 and even < 1.5)
+	_check("Balance scales with enemy count and skill", is_equal_approx(SETUP.balance(swarm, "f35a"), even * 10.0) and is_equal_approx(SETUP.balance(aces, "f35a"), even * 3.0))
+
+
+func _squad_spawns() -> void:
+	player = world.jet
+	player.set_physics_process(false)
+	var formed := true
+	var in_bounds := true
+	var clear := true
+	var separate := true
+	var leaders := {}
+	for sample in 40:
+		# Alternate the opening position with the map edge, facing outward.
+		player.position = Vector3(0, 640, 5820) if sample % 2 == 0 else Vector3(6500, 4250, 0)
+		var origin := Vector2(player.position.x, player.position.z)
+		var poses: Array[Transform3D] = world._squad_poses(42, origin, -origin.normalized(), deg_to_rad(60.0), world.ENEMY_RANGE, player.position)
+		formed = formed and poses.size() == 42
+		leaders[poses[0].origin] = true
+		for i in poses.size():
+			var pose := poses[i]
+			var lead := poses[i - i % 4]
+			var slot: Vector2 = world.WING_FORMATION[i % 4]
+			formed = formed and is_equal_approx(pose.origin.y, lead.origin.y) and pose.basis.is_equal_approx(lead.basis) and absf(pose.origin.distance_to(lead.origin) - slot.length()) < 0.1
+			in_bounds = in_bounds and Vector2(pose.origin.x, pose.origin.z).length() < player.WORLD_RADIUS - 450.0 and pose.origin.y < player.CEILING - 300.0
+			clear = clear and pose.origin.y > world.terrain.sample_height(pose.origin.x, pose.origin.z) + 300.0 and pose.origin.distance_to(player.position) > 2300.0
+			if i % 4 == 0:
+				for other in range(0, i, 4):
+					separate = separate and pose.origin.distance_to(poses[other].origin) > 100.0
+	_check("Waves form four-ship wings plus one smaller squad", formed)
+	_check("Squads start inside the combat area", in_bounds)
+	_check("Squads start clear of terrain and the player", clear)
+	_check("Squad leaders keep apart", separate)
+	_check("Squad positions change every time", leaders.size() == 40)
+	player.set_physics_process(true)
+
+
 func _custom_deployment() -> void:
 	var invalid := SETUP.normalize({"allies": [], "enemies": [{"count": -1}, null], "grow": "no"})
 	_check("Invalid enemy data falls back to defaults and solo remains valid", invalid.allies.is_empty() and invalid.enemies == SETUP.DEFAULTS.enemies and invalid.grow)
 	var stale := SETUP.normalize({"allies": [{"aircraft": "gone", "skill": "OFF", "count": 999}]})
-	_check("Removed models, unusable skills and oversized counts are repaired", stale.allies[0].aircraft == "f35a" and stale.allies[0].skill == "PILOT" and SETUP.total(stale.allies) == SETUP.MAX_STARTING_JETS)
+	_check("Removed models and unusable skills are repaired without capping the count", stale.allies[0].aircraft == "f35a" and stale.allies[0].skill == "PILOT" and SETUP.total(stale.allies) == 999)
+	_balance_estimate()
 	world.get_node("PauseMenu")._to_menu()
 	await get_tree().scene_changed
 	var menu := get_tree().current_scene
@@ -710,6 +754,16 @@ func _custom_deployment() -> void:
 		blue.controls[0].aircraft.item_count == SETUP.CATALOG.get_all().size()
 		and blue.controls[0].skill.item_count == PILOT.PROFILES.size()
 		and red.controls[0].skill.item_count == PILOT.PROFILES.size() + 1)
+	_check("Small battles show no performance note", not editor._performance.visible)
+	for i in 46:
+		red.controls[0].plus.pressed.emit()
+	_check("Lopsided matchups warn but can still deploy", editor._balance.text.contains("SEVERELY OUTMATCHED") and not editor._deploy.disabled)
+	_check("Large battles show a performance note", editor._performance.visible)
+	for i in 46:
+		red.controls[0].minus.pressed.emit()
+	_check("Warning clears with the default matchup", editor._balance.text.begins_with("BALANCED"))
+	_choose(red.controls[0].skill, "ACE")
+	_check("Changing skill updates the warning", editor._balance.text.contains("OUTMATCHED"))
 	_check("Final enemy flight cannot be deleted", red.controls[0].remove.disabled)
 	blue.controls[0].remove.pressed.emit()
 	await _step(2)
@@ -764,3 +818,4 @@ func _custom_deployment() -> void:
 	world = get_tree().current_scene
 	_check("Solo dogfight spawns one hostile and no allies", world.enemies_remaining == 1 and get_tree().get_nodes_in_group("allies").is_empty() and world.jet.targeting.tracked.aircraft_spec.id == "f35a")
 	_check("Growth reinforces the selected flight", _levels(6) == [PILOT.Difficulty.ACE, PILOT.Difficulty.ACE])
+	_squad_spawns()

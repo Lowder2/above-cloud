@@ -9,6 +9,8 @@ const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const ORANGE := Color("ff904d")
 const CYAN := Color("62e5ed")
 const RED := Color("ff8273")
+const AMBER := Color("ffcc88")
+const HEAVY_BATTLE := 50  # Total jets. Frame rate falls off sharply beyond this.
 const MUTED := Color("a2bfbd")
 const FIELD := Color("193239")
 const LINE := Color("355157")
@@ -19,6 +21,9 @@ var _teams := {}
 var _player: Label
 var _growth: CheckBox
 var _summary: Label
+var _balance: Label
+var _performance: Label
+var _player_id: String
 var _deploy: Button
 
 
@@ -63,6 +68,11 @@ func _ready() -> void:
 		_update_summary())
 	rules.add_child(_growth)
 	_label(rules, "Progressive skill starts at Novice and adds Pilot at round 11 and Ace at round 31.", 16, MUTED)
+	var advice := _line(column)
+	_balance = _label(advice, "", 18)
+	_performance = _label(advice, "%d+ JETS MAY RUN SLOWLY" % HEAVY_BATTLE, 16, AMBER)
+	_performance.size_flags_horizontal = SIZE_EXPAND_FILL
+	_performance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	column.add_child(HSeparator.new())
 
 	var actions := _line(column, 14)
@@ -79,6 +89,7 @@ func _ready() -> void:
 
 
 func open(player_id: String) -> void:
+	_player_id = player_id
 	_player.text = "YOU   /   " + _models[player_id]
 	show()
 	_load_setup(Settings.endless_setup)
@@ -190,14 +201,11 @@ func _refresh_counts(side: String) -> void:
 	var team: Dictionary = _teams[side]
 	var flights: Array = _draft[side]
 	var count := SETUP.total(flights)
-	var full := count >= SETUP.MAX_STARTING_JETS
-	team.tally.text = "%02d / %02d" % [count, SETUP.MAX_STARTING_JETS]
-	team.add.disabled = full
+	team.tally.text = "%d JET%s" % [count, "" if count == 1 else "S"]
 	for i in flights.size():
 		var controls: Dictionary = team.controls[i]
 		controls.number.text = str(flights[i].count)
 		controls.minus.disabled = flights[i].count == 1
-		controls.plus.disabled = full
 	_update_summary()
 
 
@@ -208,6 +216,26 @@ func _update_summary() -> void:
 	var friendly := "YOU" if allies == 0 else "YOU + %d %s" % [allies, "ALLY" if allies == 1 else "ALLIES"]
 	var hostile := "%d %s" % [enemies, "ENEMY" if enemies == 1 else "ENEMIES"]
 	_summary.text = "%s     /     %s     vs     %s" % [when, friendly, hostile]
+	_performance.visible = allies + enemies + 1 >= HEAVY_BATTLE
+	_update_balance()
+
+
+func _update_balance() -> void:
+	# Advice only. Any matchup can deploy.
+	var ratio := SETUP.balance(_draft, _player_id)
+	var verdict := "BALANCED MATCHUP   /   Both sides are close in strength."
+	var tint := CYAN
+	if ratio >= 3.0:
+		verdict = "WARNING: SEVERELY OUTMATCHED   /   Enemies are about %.1fx stronger. Expect to be overwhelmed." % ratio
+		tint = RED
+	elif ratio >= 1.5:
+		verdict = "WARNING: OUTMATCHED   /   Enemies are about %.1fx stronger. Expect a hard fight." % ratio
+		tint = AMBER
+	elif ratio <= 0.5:
+		verdict = "WARNING: ONE-SIDED   /   Your side is about %.1fx stronger. Expect little challenge." % (1.0 / ratio)
+		tint = AMBER
+	_balance.text = verdict
+	_balance.add_theme_color_override("font_color", tint)
 
 
 func _choice(parent: Control, choices: Dictionary, flight: Dictionary, key: String, width: int) -> OptionButton:
@@ -220,7 +248,9 @@ func _choice(parent: Control, choices: Dictionary, flight: Dictionary, key: Stri
 		button.set_item_metadata(button.item_count - 1, id)
 		if id == flight[key]:
 			button.select(button.item_count - 1)
-	button.item_selected.connect(func(index: int): flight[key] = button.get_item_metadata(index))
+	button.item_selected.connect(func(index: int):
+		flight[key] = button.get_item_metadata(index)
+		_update_balance())
 	_style_button(parent, button, width)
 	return button
 

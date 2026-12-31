@@ -7,21 +7,21 @@ enum Mode { SEARCH, PURSUE, EXTEND, RECOVER }
 
 const PROFILES := {
 	Difficulty.NOVICE: {
-		"ally_priority": 0.80,
+		"threat": 1.0, "ally_priority": 0.80,
 		"reaction": 0.85, "lead": 0.0, "authority": 0.52, "closure": 35.0,
 		"break_angle": 42.0, "break_time": 5.5, "commit": 5.0,
 		"missile_delay": 4.5, "salvo_gap": 12.0,
 		"gun_range": 420.0, "burst": 0.12, "gun_pause": 6.5,
 	},
 	Difficulty.PILOT: {
-		"ally_priority": 0.50,
+		"threat": 2.0, "ally_priority": 0.50,
 		"reaction": 0.32, "lead": 0.38, "authority": 0.85, "closure": 85.0,
 		"break_angle": 83.0, "break_time": 2.8, "commit": 7.0,
 		"missile_delay": 1.85, "salvo_gap": 6.5,
 		"gun_range": 790.0, "burst": 0.32, "gun_pause": 1.25,
 	},
 	Difficulty.ACE: {
-		"ally_priority": 0.20,
+		"threat": 3.0, "ally_priority": 0.20,
 		"reaction": 0.16, "lead": 0.80, "authority": 1.0, "closure": 135.0,
 		"break_angle": 110.0, "break_time": 1.4, "commit": 8.0,
 		"missile_delay": 0.85, "salvo_gap": 4.8,

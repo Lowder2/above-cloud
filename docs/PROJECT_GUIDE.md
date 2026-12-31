@@ -6,10 +6,13 @@ Above Cloud is a Godot 4.8 arcade flight prototype. Open **Deploy** from the mai
 
 Choose **Deploy → Endless Dogfight → Set Up Dogfight** in the hangar. The aircraft you picked is yours. The two lists control AI jets only. The default is one Pilot F-35A ally against four Novice MiG-21bis enemies in round 1.
 
-- Use **+** and **-** to change a flight's size. Pick its aircraft and pilot skill. **Add Flight** lets you mix models and skills on the same team. Use **×** to remove a flight. Start with 0–12 allies and 1–12 enemies.
-- **Add 1 enemy every 5 rounds** increases the enemy count in rounds 6, 11, 16 and so on, even beyond the starting limit. Reinforcements cycle through the original enemy slots in list order.
+- Use **+** and **-** to change a flight's size. Pick its aircraft and pilot skill. **Add Flight** lets you mix models and skills on the same team. Use **×** to remove a flight. There is no upper limit on either side. You need at least one enemy.
+- The line above **Deploy** compares both sides for round 1 using jet count, pilot skill and aircraft stats, and counts you as a Pilot. It warns when enemies are at least 1.5 times stronger, or when your side is at least twice as strong. A separate note appears at 50 or more jets, where the frame rate can drop sharply. Neither blocks deployment.
+- **Add 1 enemy every 5 rounds** increases the enemy count in rounds 6, 11, 16 and so on. Reinforcements cycle through the original enemy slots in list order.
 - **Progressive** enemy flights start at Novice. Pilot enters the mix in round 11 and Ace in round 31. Named skill choices stay fixed. To repeat the same matchup, choose a named skill for each flight and turn off enemy growth.
 - **Deploy** saves the setup for restarts and later sessions. **Reset Defaults** restores the original matchup in the editor. **Cancel**, Esc or gamepad B returns to the hangar and discards changes.
+
+Both sides arrive in four-jet wing formations at random positions and heights. Leftover jets form a smaller squad, and models and skills are mixed within enemy squads. Enemies start 2.6–4.2 km away, usually ahead of you. Allies start much closer.
 
 Surviving allies carry over between rounds. Each lost ally returns in the same aircraft with the same skill at the next wave. Friendly fire is disabled.
 
@@ -19,7 +22,7 @@ When every hostile in a squadron is down, the next squadron arrives after 3.5 se
 
 Completing rounds 20, 40, 60, and each subsequent multiple of 20 while alive restores hull, cannon ammo, and missile ammo for you and surviving allies in flight. A player crash still uses the sandbox respawn and preserves the current round.
 
-The squadron leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, range, and remaining hull. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Make a hard break to try to shake it. The alarm stops when the last missile loses track or detonates.
+One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, range, and remaining hull. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Make a hard break to try to shake it. The alarm stops when the last missile loses track or detonates.
 
 Press **RSB** (click the right stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each missile already tracking your jet has an independent **90% chance** to chase a flare instead. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
 
@@ -47,7 +50,7 @@ Allied and enemy aircraft share the [pilot profiles](../scripts/ai/enemy_pilot.g
 
 ### Extending the setup menu
 
-The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../scripts/player/aircraft_catalog.gd) and [pilot profiles](../scripts/ai/enemy_pilot.gd). Add aircraft under `assets/models/` with unique IDs. Register a new difficulty in `Difficulty` and `PROFILES` to offer it on both sides. The optional profile field `name` overrides the title derived from the enum key. Keep IDs and enum keys stable across releases. Saved flights use those identifiers so list ordering can change safely.
+The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../scripts/player/aircraft_catalog.gd) and [pilot profiles](../scripts/ai/enemy_pilot.gd). Add aircraft under `assets/models/` with unique IDs. Register a new difficulty in `Difficulty` and `PROFILES` to offer it on both sides. Its `threat` value sets its weight in the balance estimate, where Novice is 1. The optional profile field `name` overrides the title derived from the enum key. Keep IDs and enum keys stable across releases. Saved flights use those identifiers so list ordering can change safely.
 
 [Endless setup](../scripts/world/endless_setup.gd) validates settings, expands flights into spawn slots and defines the classic Progressive mix separately. Adding a new selectable tier leaves the mix unchanged until you explicitly tune `_progression()`.
 
@@ -112,7 +115,7 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, saved settings, allied replacements, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn

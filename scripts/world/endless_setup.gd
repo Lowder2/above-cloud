@@ -3,7 +3,6 @@ extends RefCounted
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
-const MAX_STARTING_JETS := 12  # Per side, excluding the player. Later waves can grow.
 const PROGRESSIVE := "progressive"
 const DEFAULTS := {
 	"allies": [{"count": 1, "aircraft": "f35a", "skill": "PILOT"}],
@@ -34,21 +33,16 @@ static func normalize(saved: Variant) -> Dictionary:
 			fallback = models[0]
 		var available := skills(side == "enemies")
 		var flights: Array = []
-		var remaining := MAX_STARTING_JETS
 		var source: Variant = saved.get(side)
 		if source is Array:
 			for row in source:
 				if not row is Dictionary or not row.get("count") is int or row.count <= 0:
 					continue
-				var count := mini(row.count, remaining)
 				flights.append({
-					"count": count,
+					"count": row.count,
 					"aircraft": row.aircraft if models.has(row.get("aircraft")) else fallback,
 					"skill": row.skill if available.has(row.get("skill")) else default_flight.skill,
 				})
-				remaining -= count
-				if remaining == 0:
-					break
 		# An explicitly empty allied flight is a valid solo sortie.
 		if flights.is_empty() and not (side == "allies" and source is Array and source.is_empty()):
 			flights.append({"count": default_flight.count, "aircraft": fallback, "skill": default_flight.skill})
@@ -61,6 +55,24 @@ static func total(flights: Array) -> int:
 	for flight in flights:
 		count += flight.count
 	return count
+
+
+## Rough enemy-to-friendly strength in round 1. 1.0 is even and 2.0 favors the enemy two to one.
+static func balance(setup: Dictionary, player_aircraft: String) -> float:
+	var airframes := {}
+	for model in CATALOG.get_all():
+		var stats: Array = model.flight_profile.stats.values()
+		airframes[model.id] = stats.reduce(func(sum, stat): return sum + stat, 0.0) / stats.size()
+	var strength := func(flights: Array) -> float:
+		var sum := 0.0
+		for flight in flights:
+			# Progressive flights open with Novices.
+			var level: int = PILOT.Difficulty.NOVICE if flight.skill == PROGRESSIVE else PILOT.Difficulty[flight.skill]
+			sum += flight.count * PILOT.PROFILES[level].threat * airframes[flight.aircraft]
+		return sum
+	# Rate the human as a Pilot in the selected aircraft.
+	var player := [{"count": 1, "aircraft": player_aircraft, "skill": "PILOT"}]
+	return strength.call(setup.enemies) / strength.call(setup.allies + player)
 
 
 static func roster(flights: Array, reinforcements := 0, wave := 1) -> Array[Dictionary]:
