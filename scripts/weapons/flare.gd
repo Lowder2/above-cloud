@@ -4,6 +4,8 @@ extends MeshInstance3D
 const TRAIL := preload("res://scripts/fx/missile_trail.gd")
 const BURN_TIME := 2.5
 
+const is_aircraft := false
+
 var velocity: Vector3
 var alive: bool:
 	get: return not is_queued_for_deletion()
@@ -23,6 +25,10 @@ func _ready() -> void:
 	trail.source = self
 	trail.kind = TRAIL.Kind.FLARE
 	get_tree().current_scene.add_child(trail)
+
+
+func aim_point() -> Vector3:
+	return global_position
 
 
 func _physics_process(delta: float) -> void:

@@ -5,14 +5,14 @@ extends Node3D
 signal ammo_changed(count: int)
 
 const GLOW_SHADER := preload("res://shaders/glow.gdshader")
-const TRACER_SHADER := preload("res://shaders/tracer.gdshader")
-const TRACER_BOUNDS := AABB(Vector3.ONE * -16.0, Vector3.ONE * 32.0)
+const TRACER := preload("res://scripts/fx/tracer.gd")
+const TARGET := preload("res://scripts/weapons/target.gd")
 const MAX_AMMO := 2400
 const FIRE_INTERVAL := 0.055
 const MAX_RANGE := 3200.0
 const RETICLE_RANGE := 2000.0
 const ROUND_SPEED := 1800.0
-const TARGET_HIT_RADIUS := 10.5
+const TARGET_HIT_RADIUS := 10.5 # For jets and balloons.
 const NEAR_MISS_RADIUS := 45.0
 const DAMAGE := 1.0
 const ENEMY_DAMAGE := 0.75
@@ -29,8 +29,6 @@ var _burst_tail: AudioStreamPlayer3D
 var _burst_left := 0.0
 var _flash: OmniLight3D
 var _muzzle_flash_mesh: SphereMesh
-var _tracer_mesh: QuadMesh
-var _tracer_material: ShaderMaterial
 var _flash_material: ShaderMaterial
 var _muzzle_points: Array[Marker3D] = []
 var _muzzle_flashes: Array[MeshInstance3D] = []
@@ -68,11 +66,6 @@ func build_effects() -> void:
 	_flash.omni_range = 14.0
 	_flash.position = Vector3(0, -0.05, -5.2)
 	add_child(_flash)
-
-	_tracer_mesh = QuadMesh.new()
-	_tracer_mesh.size = Vector2.ONE * 2.0
-	_tracer_material = ShaderMaterial.new()
-	_tracer_material.shader = TRACER_SHADER
 
 	_muzzle_flash_mesh = SphereMesh.new()
 	_muzzle_flash_mesh.radius = 0.42
@@ -149,9 +142,9 @@ func far_fire(delta: float) -> void:
 		ammo -= 1
 		if not is_instance_valid(target) or target.dead:
 			return
-		var offset: Vector3 = target.current_position() - jet.global_position
 		var forward: Vector3 = -jet.global_basis.z
-		if offset.dot(forward) > 0.0 and offset.cross(forward).length() < TARGET_HIT_RADIUS:
+		var offset: Vector3 = TARGET.hull_point(target, jet.global_position, jet.global_position + forward * MAX_RANGE) - jet.global_position
+		if offset.dot(forward) > 0.0 and offset.cross(forward).length() < target.hit_radius:
 			target.take_damage(_damage())
 
 
@@ -169,14 +162,13 @@ func get_aim_ray() -> Dictionary:
 func predict_impact(target: Node3D) -> Vector3:
 	var aim := get_aim_ray()
 	var from: Vector3 = aim.origin
-	var mobile := target is CharacterBody3D
-	var target_pos: Vector3 = target.current_position() if mobile else target.global_position
+	var target_pos: Vector3 = target.current_position()
 	var lead := Vector3.ZERO
 	var distance := from.distance_to(target_pos)
-	if mobile:
-		for i in 4:
-			lead = target.path_ahead(distance / ROUND_SPEED)
-			distance = from.distance_to(target_pos + lead)
+	for i in 4:
+		var time := distance / ROUND_SPEED
+		lead = target.path_ahead(time) if target.is_aircraft else target.velocity * time
+		distance = from.distance_to(target_pos + lead)
 	return from + aim.direction * distance - lead
 
 
@@ -189,7 +181,8 @@ func _step_rounds(delta: float) -> void:
 	bounds = bounds.grow(TARGET_HIT_RADIUS)
 	var targets: Array[Node3D] = []
 	for node in get_tree().get_nodes_in_group(jet.target_group):
-		if node.alive and bounds.has_point(position_of(node)):
+		var area := bounds if node.is_aircraft else bounds.grow(node.hit_radius + node.half_length)
+		if node.alive and area.has_point(node.current_position()):
 			targets.append(node)
 
 	for i in range(_rounds.size() - 1, -1, -1):
@@ -201,10 +194,13 @@ func _step_rounds(delta: float) -> void:
 		var strike := end
 		for node in targets:
 			# An earlier round may have destroyed it. Ignore targets behind the gun.
-			if not is_instance_valid(node) or not node.alive or (position_of(node) - shot.from).dot(shot.direction) <= 0.0:
+			if not is_instance_valid(node) or not node.alive:
 				continue
-			var closest := Geometry3D.get_closest_point_to_segment(position_of(node), start, end)
-			if closest.distance_to(position_of(node)) <= TARGET_HIT_RADIUS \
+			var hull := TARGET.hull_point(node, start, end)
+			if (hull - shot.from).dot(shot.direction) <= 0.0:
+				continue
+			var closest := Geometry3D.get_closest_point_to_segment(hull, start, end)
+			if closest.distance_to(hull) <= node.hit_radius \
 					and (struck == null or closest.distance_squared_to(start) < strike.distance_squared_to(start)):
 				struck = node
 				strike = closest
@@ -219,10 +215,6 @@ func _step_rounds(delta: float) -> void:
 			_rounds.remove_at(i)
 			if not shot.ground.is_empty():
 				_strike_ground(shot.ground)
-
-
-func position_of(node: Node3D) -> Vector3:
-	return node.current_position() if node is CharacterBody3D else node.global_position
 
 
 func _strike_ground(hit: Dictionary) -> void:
@@ -254,7 +246,7 @@ func _fire() -> void:
 	var hit_target: Node3D = null
 	if not hit.is_empty():
 		end_pos = hit.position
-		if hit.collider.has_method("take_damage"):
+		if hit.collider.is_in_group(jet.target_group):
 			hit_target = hit.collider
 
 	# Generous arcade gun hitbox check along the firing segment against targets.
@@ -263,12 +255,12 @@ func _fire() -> void:
 		for node in get_tree().get_nodes_in_group(jet.target_group):
 			if not is_instance_valid(node) or node.get("alive") == false:
 				continue
-			var target_pos: Vector3 = node.current_position() if node is CharacterBody3D else node.global_position
+			var target_pos := TARGET.hull_point(node, from, end_pos)
 			# The segment's start cap can otherwise count targets behind the gun.
 			if (target_pos - from).dot(forward) <= 0.0:
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(target_pos, from, end_pos)
-			if closest.distance_to(target_pos) <= TARGET_HIT_RADIUS:
+			if closest.distance_to(target_pos) <= node.hit_radius:
 				var d := from.distance_to(closest)
 				if d < best_dist:
 					best_dist = d
@@ -276,8 +268,7 @@ func _fire() -> void:
 					end_pos = closest
 
 	if hit_target != null and is_instance_valid(hit_target):
-		if hit_target.has_method("take_damage"):
-			hit_target.take_damage(_damage())
+		hit_target.take_damage(_damage())
 		_spawn_spark(end_pos, Vector3.UP)
 	elif jet.pilot and not hit.is_empty():
 		_strike_ground(hit)
@@ -319,20 +310,9 @@ func _crack_past_camera(from: Vector3, to: Vector3) -> void:
 
 
 func _spawn_tracer(start: Vector3, dir: Vector3, distance: float, flight_time: float) -> MeshInstance3D:
-	var tracer := MeshInstance3D.new()
-	tracer.mesh = _tracer_mesh
-	tracer.material_override = _tracer_material
-	tracer.custom_aabb = TRACER_BOUNDS
-	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tracer := TRACER.new()
 	get_tree().current_scene.add_child(tracer)
-	tracer.global_position = start
-	if absf(dir.dot(Vector3.UP)) < 0.98:
-		tracer.look_at(start + dir, Vector3.UP)
-	else:
-		tracer.look_at(start + dir, Vector3.BACK)
-	var tween := tracer.create_tween()
-	tween.tween_property(tracer, "global_position", start + dir * distance, flight_time)
-	tween.tween_callback(tracer.queue_free)
+	tracer.fly(start, dir, distance, flight_time)
 	return tracer
 
 

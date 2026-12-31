@@ -8,6 +8,8 @@ extends Node
 const MISSIONS: Array[Dictionary] = [
 	{"id": "shakedown", "title": "SHAKEDOWN", "scene": "res://scenes/missions/shakedown.tscn",
 		"briefing": "Join your wingman, clear two flights of fighters and leave before more arrive."},
+	{"id": "live_fire", "title": "LIVE FIRE", "scene": "res://scenes/missions/live_fire.tscn",
+		"briefing": "Destroy a defended supply base, sink a patrol boat and protect an allied depot."},
 ]
 const SAVE_VERSION := 1
 

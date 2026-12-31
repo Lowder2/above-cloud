@@ -63,7 +63,8 @@ func _run() -> void:
 		world.stage = world.stage.duplicate()
 		world.stage.return_point = Vector3(0, 230, -2500)
 		for distant in [false, true]:
-			_check("A late Novice hits the tower on this course", not await _tower_run(PILOT.Difficulty.NOVICE, PILOT.Act.NONE, distant))
+			_check("A late Novice hits the tower on this course", not await _tower_run(PILOT.Difficulty.NOVICE, PILOT.Act.NONE, distant, true))
+			_check("%s Novice with nobody to fight clears the tower" % ("Distant" if distant else "Complete"), await _tower_run(PILOT.Difficulty.NOVICE, PILOT.Act.NONE, distant))
 		for level in [PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
 			for act in [PILOT.Act.NONE, PILOT.Act.LOW]:
 				for distant in [false, true]:
@@ -248,7 +249,7 @@ func _distant_impacts() -> void:
 
 
 ## Send a pilot straight at the tower, well below its top. Returns whether they got past.
-func _tower_run(level: int, act: int, distant: bool) -> bool:
+func _tower_run(level: int, act: int, distant: bool, chasing := false) -> bool:
 	var pose := Transform3D(Basis.IDENTITY, Vector3(0, 230, 2000))
 	var jet: CharacterBody3D
 	if distant:
@@ -261,6 +262,15 @@ func _tower_run(level: int, act: int, distant: bool) -> bool:
 	if act != PILOT.Act.NONE:
 		jet.pilot._begin_act(jet, act)
 		jet.pilot._act_left = 60.0
+	var bait: CharacterBody3D
+	if chasing:
+		# Someone to follow, held right in front of the tower.
+		bait = world._spawn_enemy(PILOT.Difficulty.PILOT, "f35a", Transform3D(Basis.IDENTITY, Vector3(0, 230, 80)))
+		bait.set_physics_process(false)
+		bait.velocity = Vector3.FORWARD * 250.0
+		jet.targeting.track(bait)
+		jet.pilot.hold_fire = true
+		jet.pilot._commit_left = 60.0 # No breaking off.
 	var over := INF # Height above the tower while passing it.
 	var seconds := 0.0
 	while is_instance_valid(jet) and not jet.dead and jet.position.z > -300.0 and seconds < 30.0:
@@ -276,6 +286,8 @@ func _tower_run(level: int, act: int, distant: bool) -> bool:
 	print("INFO tower run: %.1f s, %s" % [seconds, "%d m above the top" % over if over < INF else "never overhead"])
 	if is_instance_valid(jet):
 		jet.queue_free()
+	if bait:
+		bait.queue_free()
 	await _step(2)
 	world.battle.set_physics_process(true)
 	return passed

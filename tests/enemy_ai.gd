@@ -209,6 +209,7 @@ func _combat() -> void:
 	await _dive("mig21bis", PILOT.Difficulty.NOVICE)
 	await _lost_lock()
 	await _defensive_break()
+	await _idle_novices()
 
 
 func _teams() -> void:
@@ -463,6 +464,24 @@ func _dive(id: String, level: int) -> void:
 		_check("Late novice pullout crashes without awarding a kill", not is_instance_valid(enemy) and Global.score == before)
 	else:
 		_check("%s %s recovers by steering" % [id, PILOT.Difficulty.keys()[level]], is_instance_valid(enemy) and climbed and enemy.invulnerable == 0)
+	await _clear_fight()
+
+
+## The same dive as above, with nobody to fight.
+func _idle_novices() -> void:
+	var jets := []
+	for id in ["f14a", "f15c", "f35a", "mig21bis", "mig29a", "typhoon"]:
+		var pose := Transform3D(Basis(Vector3.RIGHT, -0.9), Vector3(jets.size() * 80.0 - 200.0, 560, 2800))
+		var jet: CharacterBody3D = world._spawn_ally(PILOT.Difficulty.NOVICE, id, pose)
+		jet.pilot._act_in = INF
+		jet.speed = 320.0
+		jet.throttle = 0.95
+		jets.append(jet)
+	await _step(200)
+	_check("Novices with nobody to fight pull out of a dive", jets.all(func(jet): return is_instance_valid(jet) and not jet.dead and jet.velocity.y > -20.0))
+	for jet in jets:
+		if is_instance_valid(jet):
+			jet.queue_free()
 	await _clear_fight()
 
 
@@ -947,7 +966,7 @@ func _outturning_missiles() -> void:
 		player.invulnerable = 0.0
 		player.global_transform = Transform3D(Basis(Vector3.BACK, PI * 0.48 if turning else 0.0), Vector3(0, 2500, 0))
 		player.speed = 480.0
-		var nozzle: Vector3 = player.to_local(player.exhaust_position())
+		var nozzle: Vector3 = player.to_local(player.aim_point())
 		_check("Missiles aim at the exhaust", nozzle.distance_to(player.aircraft_spec.exhaust_offsets[0]) < 0.01)
 		var volley := []
 		for bearing in [-30.0, 0.0, 30.0]:

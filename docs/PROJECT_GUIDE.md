@@ -44,7 +44,7 @@ The kill counts and radar releases the aircraft at the moment of defeat. The wre
 
 | AI skill | Pursuit and breakaway | Dodges a missile | Extra time holding full lock | Cannon bursts |
 | --- | --- | --- | --- | --- |
-| Novice | Follows old sightings, retreats for 5.5 s and reacts late to the ground | Never | 4.5 s | Rare, within 420 m |
+| Novice | Follows old sightings, retreats for 5.5 s and reacts late to the ground while chasing | Never | 4.5 s | Rare, within 420 m |
 | Pilot | Leads turns, opens space for 2.8 s when outmaneuvered and anticipates terrain | 50% | 1.85 s | Regular, within 790 m |
 | Ace | Cuts across the flight path, breaks for 1.4 s and anticipates terrain | 80% | 0.85 s | Frequent, within 875 m |
 
@@ -85,13 +85,13 @@ Measured on an RTX 4060 laptop with an i7-13620H at 1440p Ultra, 300 v 300 ran a
 
 ### Extending the setup menu
 
-The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../scripts/player/aircraft_catalog.gd) and [pilot profiles](../scripts/ai/enemy_pilot.gd). Add aircraft under `assets/models/` with unique IDs. Register a new difficulty in `Difficulty` and `PROFILES` to offer it on both sides. Its `threat` value sets its weight in the balance estimate, where Novice is 1. The optional profile field `name` overrides the title derived from the enum key. Keep IDs and enum keys stable across releases. Saved flights use those identifiers so list ordering can change safely.
+The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../scripts/player/aircraft_catalog.gd) and [pilot profiles](../scripts/ai/enemy_pilot.gd). Add aircraft under `assets/models/aircraft/` with unique IDs. Register a new difficulty in `Difficulty` and `PROFILES` to offer it on both sides. Its `threat` value sets its weight in the balance estimate, where Novice is 1. The optional profile field `name` overrides the title derived from the enum key. Keep IDs and enum keys stable across releases. Saved flights use those identifiers so list ordering can change safely.
 
 [Endless setup](../scripts/world/endless_setup.gd) validates settings, expands flights into spawn slots and defines the classic Progressive mix separately. Adding a new selectable tier leaves the mix unchanged until you explicitly tune `_progression()`.
 
 ## Campaign missions
 
-Choose **Deploy → Campaign → Select Mission** in the hangar. **Shakedown** is a short example mission with three phases. Objectives are listed under the score, an amber diamond in the view and on radar shows where to go, and the aircraft does not respawn.
+Choose **Deploy → Campaign → Select Mission** in the hangar. **Shakedown** is a short example mission with three phases, and **Live Fire** shows every ground and naval unit. Objectives are listed under the score, an amber diamond in the view and on radar shows where to go, and the aircraft does not respawn.
 
 A mission fails when you are shot down or crash, a protected aircraft is lost, time runs out, or you stay outside the map for 15 seconds. The warning counts down, and coming back resets it. The report then offers **Retry from Checkpoint** and **Restart Mission**, which are also in the pause menu. Winning saves the best score and time to `user://campaign.cfg`, separate from the settings.
 
@@ -114,7 +114,7 @@ A mission is a script in `scripts/missions/` that extends [mission_world.gd](../
 | `on_reached()` | A unit is within a distance of a point |
 | `on_timer()` | Some seconds have passed |
 | `on_destroyed()` | A group is gone, or only `left` of them remain |
-| `on_health_below()` | A unit is below a share of its hull and still flying |
+| `on_health_below()` | A unit is below a share of its hull and not lost yet |
 | `on_signal()` | Any other signal is emitted |
 
 A trigger fires once unless its `repeats` is set, and stops when its phase ends. `protect()` and `limit_time()` add failures to the current phase, and `mark()` sets the marker.
@@ -131,8 +131,8 @@ A new jet fights on its own. To direct it, call one of these on its `pilot`:
 | Order | What the pilot does |
 | --- | --- |
 | `follow_route(points)` | Flies over each point in turn without fighting. Optional arguments set the arrival radius, speed and looping |
-| `attack(target)` | Fights only this jet until it is lost |
-| `escort(unit)` | Flies beside the unit, fights hostiles within 2.5 km of it, and returns when they are gone or 3.5 km away |
+| `attack(target)` | Fights only this jet or surface unit until it is lost |
+| `escort(unit)` | Flies beside the unit, or circles above a [surface unit](#ground-and-naval-units). Fights hostile jets within 2.5 km of it, and returns when they are gone or 3.5 km away |
 | `hold_formation(leader, offset)` | Holds a position without fighting. X is right, Y up and Z behind |
 | `go_free()` | Fights on its own again |
 
@@ -143,9 +143,9 @@ on_signal(pilot.order_finished, next_phase)
 ```
 
 - **When an order ends:** `order_finished` fires after the last point of a route, or once the target, unit or leader is lost. The pilot is free again by then. Giving a new order does not fire it.
-- **What comes first:** avoiding the ground, dodging missiles and staying on the map. The order then resumes by itself. Even Novices avoid the ground under orders.
+- **What comes first:** avoiding the ground, dodging missiles and staying on the map. The order then resumes by itself. Novices avoid the ground under orders, during preset moves and whenever they have nobody to fight. Only a Novice chasing an opponent of their own choice reacts too late.
 - **Holding fire:** set `hold_fire` to stop a pilot from shooting. It works with every order and stays set until you clear it.
-- **Preset moves** are only flown when free or attacking.
+- **Preset moves** are only flown when free or attacking a jet.
 - **Route points** count as reached at any height, because jets climb over hills on the way. Points too close to the ground are raised to 260 m above it. Points less than 450 m from the edge of the map or 300 m from the ceiling are moved inside, with an error in the log.
 - **Attacking the player** counts toward the limit of six hunters. An ordered jet replaces one that chose the player itself. If all six are under orders, it circles until a place is free.
 
@@ -196,6 +196,55 @@ on_signal(scene.finished, next_phase)
 - **A scene ends early** when its phase ends or the mission fails. It then gives everything back but does not emit `finished`.
 - **Never set `pilot` on the player's jet.** It marks AI jets everywhere. `autopilot` is the separate control source for scenes.
 
+## Ground and naval units
+
+Missions place buildings, vehicles and ships with `add_surface(id, kind, position, compass, hostile)`. The height of the position is ignored, because units rest on the ground or the sea.
+
+```gdscript
+add_surface("sam", "sam", Vector3(-4180, 0, -1800), 120.0)
+var depot := add_surface("home", "depot", Vector3(3350, 0, -3050), 20.0, false)
+depot.max_health = 36.0
+protect(depot, "the depot")
+raider.pilot.attack(depot)
+```
+
+| Kind | Hull | Score | Shoots back |
+| --- | --- | --- | --- |
+| `depot` | 12 | 400 | No. Built from simple shapes until it gets a model |
+| `tank` | 6 | 200 | No |
+| `apc` | 3 | 150 | No |
+| `aa` | 3 | 250 | Gun, up to 1.7 km |
+| `sam` | 3 | 300 | Missiles, from 0.5 to 3.2 km, every 9 s |
+| `patrol_boat` | 9 | 400 | Gun, up to 1.5 km |
+
+A missile does 3 points and a cannon round 1, or 0.75 from an enemy.
+
+- **Named units** work with `unit("id")`, `protect()`, `on_destroyed()`, `on_health_below()`, `on_reached()` and cutscenes, like jets. The world emits `surface_lost` when one is destroyed. The wreck stays, and ships sink.
+- **Either side** can own any unit. Allied sites shoot at enemy jets, and allied units show in cyan on the HUD.
+- **Routes:** `follow_route(points, loops)` drives or sails through the points. There is no path finding, so keep ships in open water. `route_finished` fires at the end.
+- **Air defenses** fire at the nearest hostile jet they can see. Hills hide low flyers. Guns lead a jet that flies straight, so turning throws them off, and flares work against missiles.
+- **Locks:** missiles need a full lock on every surface unit. Only balloons do without.
+- **AI pilots leave surface units alone** unless given `attack()`. They then approach 700 m above the target, dive from 2.4 km, fire, pull out about 230 m above the ground and come around again. A run usually brings one missile hit per jet, about every 30 seconds.
+- **In large battles** surface units stay complete and are always on the HUD and radar. Distant jets and their missiles fight them as usual, but pass through buildings. Put tall structures in the [stage](#stages) instead.
+
+### Adding a unit
+
+Put the model in `assets/models/ground/` or `assets/models/naval/` and add an entry to [surface_catalog.gd](../scripts/surface/surface_catalog.gd), which explains each field. The nose points along `-Z` and the origin lies on the ground or the waterline. These node names are optional:
+
+| Node | Effect |
+| --- | --- |
+| `GunYaw`, with `GunPitch` and `Muzzle` below it | The gun turns to its target |
+| `Radar` | Spins |
+| `Wake...` | Leaves foam behind a moving ship |
+
+The tank, APC, AA and SAM models are single meshes, so their turrets do not turn yet.
+
+### What counts as a target
+
+[target.gd](../scripts/weapons/target.gd) lists what jets and surface units have in common. Weapons, sensors and the HUD rely on that list instead of checking for a type. Use `is_aircraft` where jets differ.
+
+A hull is a line with a radius around it, so hits on the bow of a long ship count. Keep `half_length + hit_radius` at least half as long as the model.
+
 ## Stages
 
 A stage describes one map: its size, terrain, trees, light, fog and starting point. Stages are [Stage](../scripts/world/stage.gd) resources, edited in the inspector. The current map is `stages/archipelago.tres`, which every mode uses unless its scene sets another `stage`.
@@ -210,7 +259,7 @@ To make a new one, duplicate the archipelago, change it, and create a scene whos
 **Objects** come from an optional scene. Every `StaticBody3D` on collision layer 1 is solid and must stay where it is. An [obstacle map](../scripts/world/obstacle_map.gd) records the outline and top of each collision shape for code that cannot use physics:
 
 - A shape blocks everything from the ground up to its top, including the air under a bridge. Build large structures from several simple shapes, so each part gets its own height.
-- Pilots and Aces climb over objects from five seconds away. Tests cover a tower 310 m high. Novices do not look ahead and can hit them, as with the ground.
+- Pilots and Aces climb over objects from five seconds away. Tests cover a tower 310 m high. Novices do not look ahead while chasing an opponent and can hit them, as with the ground.
 
 | Height function in [terrain.gd](../scripts/world/terrain.gd) | Returns | Used for |
 | --- | --- | --- |
@@ -263,7 +312,7 @@ The F-14A sweeps its wings from 20 to 68 degrees by itself. They start to move a
 
 ### Adding an aircraft
 
-Put the `.glb` in `assets/models/` and describe it in `KNOWN_MODELS` in the catalog. A second paint scheme only needs `variant_of`, an ID, names and a description. Moving parts are found by node name, listed in `PARTS` in the aircraft model, and must have their hinge along local X. Draw its damage display in [airframe_icon.gd](../scripts/ui/airframe_icon.gd). Without one it uses the F-35A's.
+Put the `.glb` in its own folder under `assets/models/aircraft/`, such as `aircraft/F15C/`, and describe it in `KNOWN_MODELS` in the catalog. A second paint scheme only needs `variant_of`, an ID, names and a description. Moving parts are found by node name, listed in `PARTS` in the aircraft model, and must have their hinge along local X. Draw its damage display in [airframe_icon.gd](../scripts/ui/airframe_icon.gd). Without one it uses the F-35A's.
 
 ## Reading the flight HUD
 
@@ -391,14 +440,14 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 - The jet points along local `-Z`. Positive `Y` is up. Positions are in metres and speed is in metres per second internally. The HUD converts speed to km/h.
 - Flight integration and weapon updates run in physics ticks. Gate scoring samples the jet in the gate's local aperture during the world's frame update. The visual ocean sits at sea level and the jet controller handles the low-altitude crash.
-- Collision bits are `1` for terrain, `2` for the player and allies, `4` for missiles, and `8` for balloons and enemy jets. All jets collide with terrain. Player and allied weapons query `targets` with mask `9`. Enemy weapons query `friendlies` with mask `3`. AI pilots only select aircraft.
+- Collision bits are `1` for terrain, `2` for the player and allies, `4` for missiles, and `8` for balloons and enemy jets. Surface units use `1` plus the bit of their side, so they are solid. All jets collide with terrain. Player and allied weapons query `targets` with mask `9`. Enemy weapons query `friendlies` with mask `3`. AI pilots only select aircraft, unless ordered to attack a surface unit.
 - Target acquisition, target persistence, and full lock are different states. A target can remain tracked out of the seeker cone. Inspect both the launcher and sensor when changing lock behavior, and both the camera and cannon when changing aiming.
 - Past the stage's `radius`, `_homing_turn()` in the flight controller steers every jet back at up to 20 degrees per second, on top of the pilot's own input. AI pilots turn back 450 m earlier by themselves.
 - Score and objective progress are in-memory run data. User settings persist across sessions.
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. Check every log for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
@@ -407,9 +456,10 @@ godot --headless --path . --fixed-fps 60 res://tests/stages.tscn
 godot --headless --path . --fixed-fps 60 res://tests/missions.tscn
 godot --headless --path . --fixed-fps 60 res://tests/orders.tscn
 godot --headless --path . --fixed-fps 60 res://tests/story.tscn
+godot --headless --path . --fixed-fps 60 res://tests/surface.tscn
 ```
 
-All six accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress` or `shakedown` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, and `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth.
+All seven accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress` or `shakedown` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, and `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

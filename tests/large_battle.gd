@@ -133,7 +133,7 @@ func _far_combat() -> void:
 	battle.launch(shooter.global_transform, 500.0, victim)
 	var missile: RefCounted = battle._missiles.back()
 	_check("Distant missiles warn their target", victim.missile_inbound())
-	missile.position = victim.exhaust_position() - missile.direction * missile.speed * 0.05
+	missile.position = victim.aim_point() - missile.direction * missile.speed * 0.05
 	var alive: bool = battle._step_missile(missile, 0.05)
 	_check("Distant missiles use the same damage", not alive and victim.health == victim.max_health - 3)
 	missile.target = null

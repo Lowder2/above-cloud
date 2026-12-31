@@ -13,6 +13,7 @@ const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
 const FLYBY := preload("res://scripts/fx/flyby.gd")
+const GUN := preload("res://scripts/weapons/gun_system.gd")
 const STAGE := preload("res://scripts/world/stage.gd")
 const FLARE_COOLDOWN := 4.0
 const PLAYER_HEALTH := 18
@@ -51,6 +52,12 @@ const MISSILE_KNOCK := 1.5
 const KNOCK_AXES := Vector3(0.45, 0.35, 1.0)
 const KNOCK_STIFFNESS := 190.0
 const KNOCK_DAMPING := 13.0
+
+# What target.gd asks for, along with health, velocity and the functions below.
+const is_aircraft := true
+const needs_lock := true
+const hit_radius := GUN.TARGET_HIT_RADIUS
+const half_length := 0.0
 
 var stage: STAGE # Set by the world before the jet enters the tree.
 var model: Node3D
@@ -105,6 +112,8 @@ var alive: bool:
 	get: return not dead
 var max_health: int:
 	get: return AI_HEALTH if pilot else PLAYER_HEALTH
+var short_name: String:
+	get: return aircraft_spec.short_name
 var health := float(PLAYER_HEALTH) # Enemy cannon rounds take fractions of a point.
 var pilot: AI_PILOT
 ## Flies the player's jet during a cutscene. Never set "pilot" for that, since it marks AI jets.
@@ -464,8 +473,8 @@ func current_position() -> Vector3:
 	return global_position if detailed else global_position + velocity * (battle.now - far_time)
 
 
-## The heat source that missiles chase.
-func exhaust_position() -> Vector3:
+## Missiles chase the heat of the exhaust.
+func aim_point() -> Vector3:
 	return current_position() + global_basis * _exhaust
 
 

@@ -4,6 +4,8 @@ extends Node3D
 signal enemy_lost(enemy: CharacterBody3D, shot_down: bool)
 ## Any AI jet of either side, right before it leaves the world.
 signal aircraft_lost(aircraft: CharacterBody3D, shot_down: bool)
+## A ground or naval unit of either side. Its wreck stays for a while.
+signal surface_lost(unit: SURFACE_UNIT)
 
 const JET := preload("res://scenes/player/jet.tscn")
 const HUD := preload("res://scenes/ui/hud.tscn")
@@ -11,6 +13,7 @@ const PAUSE := preload("res://scenes/ui/pause_menu.tscn")
 const STAGE := preload("res://scripts/world/stage.gd")
 const TERRAIN := preload("res://scripts/world/terrain.gd")
 const OCEAN := preload("res://scripts/world/ocean.gd")
+const SURFACE_UNIT := preload("res://scripts/surface/surface_unit.gd")
 const AIR_BATTLE := preload("res://scripts/world/air_battle.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
 
@@ -179,9 +182,7 @@ func _spawn_ai(difficulty: int, aircraft_id: String, pose: Transform3D, hostile:
 
 func _on_ai_crashed(_position: Vector3, _impact: float, aircraft: CharacterBody3D) -> void:
 	aircraft.queue_free()
-	for opponent in get_tree().get_nodes_in_group(aircraft.target_group):
-		if opponent is CharacterBody3D:
-			opponent.targeting.on_contact_destroyed(aircraft)
+	_drop_contact(aircraft)
 	var shot_down: bool = aircraft.health == 0
 	aircraft_lost.emit(aircraft, shot_down)
 	if not aircraft.is_enemy:
@@ -189,6 +190,30 @@ func _on_ai_crashed(_position: Vector3, _impact: float, aircraft: CharacterBody3
 	if shot_down:
 		Global.score += 500
 	enemy_lost.emit(aircraft, shot_down)
+
+
+## A ground or naval unit from surface_catalog.gd, resting on the ground or the sea.
+func _spawn_surface(kind: String, at: Vector3, compass: float, hostile: bool) -> SURFACE_UNIT:
+	var unit := SURFACE_UNIT.new()
+	unit.setup(kind, hostile, terrain, battle)
+	unit.place(at, compass)
+	unit.destroyed.connect(_on_surface_destroyed.bind(unit), CONNECT_ONE_SHOT)
+	add_child(unit)
+	return unit
+
+
+func _on_surface_destroyed(unit: SURFACE_UNIT) -> void:
+	_drop_contact(unit)
+	if unit.is_enemy:
+		Global.score += unit.spec.score
+	surface_lost.emit(unit)
+
+
+## Tell every jet that may have been after a unit that it is gone.
+func _drop_contact(unit: Node3D) -> void:
+	for opponent in get_tree().get_nodes_in_group(unit.target_group):
+		if opponent.is_aircraft:
+			opponent.targeting.on_contact_destroyed(unit)
 
 
 ## Scatter squads around origin, with each jet in formation on its leader and facing aim.

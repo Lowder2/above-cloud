@@ -10,6 +10,7 @@ const MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const FAR_MESH := preload("res://scripts/world/far_jet_mesh.gd")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
+const TARGET := preload("res://scripts/weapons/target.gd")
 
 const DETAILED := 24
 const DETAIL_SLACK := 8 # Stops jets at the boundary from switching back and forth.
@@ -134,10 +135,10 @@ class FarMissile:
 	const flare_chance := MISSILE.AI_FLARE_CHANCE # The player only fires complete missiles.
 	var target: Node3D:
 		set(value):
-			if is_instance_valid(target) and target is CharacterBody3D:
+			if is_instance_valid(target) and target.is_aircraft:
 				target.inbound.erase(self)
 			target = value
-			if is_instance_valid(target) and target is CharacterBody3D:
+			if is_instance_valid(target) and target.is_aircraft:
 				target.inbound[self] = true
 	var position: Vector3
 	var direction: Vector3
@@ -442,10 +443,10 @@ func add_flash(at: Vector3, size: float) -> void:
 
 
 ## Shots at the player always use a complete missile. So do nearby jets, up to a limit.
-func wants_light_missile(jet: CharacterBody3D, target: Node3D) -> bool:
+func wants_light_missile(shooter: Node3D, target: Node3D) -> bool:
 	if far.is_empty() or target == player or not is_instance_valid(target):
 		return false
-	return not jet.detailed or get_tree().get_node_count_in_group("missiles") >= MAX_FULL_MISSILES
+	return not shooter.detailed or get_tree().get_node_count_in_group("missiles") >= MAX_FULL_MISSILES
 
 
 func launch(from: Transform3D, speed: float, target: Node3D, hit_scale := 1.0) -> void:
@@ -491,6 +492,9 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 		return false
 	var previous := missile.position
 	missile.position += missile.direction * missile.speed * delta
+	# Before the ground, which is just behind the target.
+	if is_instance_valid(missile.target) and missile.target.is_in_group("surface") and _strikes_surface_unit(missile, previous):
+		return false
 	if missile.position.y < 0.0 or (missile.position.y < summit \
 			and missile.position.y < terrain.clearance_height(missile.position.x, missile.position.z)):
 		_blast(missile.position, 0.85, "ground_impact" if missile.position.y >= 0.0 else "water_impact")
@@ -501,18 +505,31 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 		missile.life = minf(missile.life, 1.5)
 		return true
 	var target := missile.target
-	var point := MISSILE.aim_point(target)
+	var point: Vector3 = target.aim_point()
 	var closest := MISSILE.closest_pass(target, previous, missile.position, delta)
-	if closest.distance_to(point) < MISSILE.fuse_radius(target) * missile.hit_scale:
-		var hit: bool = target is CharacterBody3D and target.take_damage(MISSILE.DAMAGE, true)
+	var on_surface := target.is_in_group("surface")
+	if not on_surface and closest.distance_to(point) < MISSILE.fuse_radius(target) * missile.hit_scale:
+		var hit: bool = target.is_aircraft and target.take_damage(MISSILE.DAMAGE, true)
 		_blast(closest, 1.6 if hit else 0.85, "missile_impact" if hit else "explosion")
 		return false
+	var turn_rate := MISSILE.SURFACE_TURN_RATE if on_surface else MISSILE.AI_TURN_RATE
 	var desired := (point - missile.position).normalized()
 	var angle := missile.direction.angle_to(desired)
 	if angle > PI * 0.5:
 		missile.target = null
 	elif angle > 0.0001:
-		missile.direction = missile.direction.slerp(desired, minf(MISSILE.AI_TURN_RATE * delta / angle, 1.0)).normalized()
+		missile.direction = missile.direction.slerp(desired, minf(turn_rate * delta / angle, 1.0)).normalized()
+	return true
+
+
+func _strikes_surface_unit(missile: FarMissile, from: Vector3) -> bool:
+	var target := missile.target
+	var hull := TARGET.hull_point(target, from, missile.position)
+	var closest := Geometry3D.get_closest_point_to_segment(hull, from, missile.position)
+	if target.dead or closest.distance_to(hull) > target.hit_radius:
+		return false
+	target.take_damage(MISSILE.DAMAGE, true)
+	_blast(closest, 1.6, "missile_impact")
 	return true
 
 
