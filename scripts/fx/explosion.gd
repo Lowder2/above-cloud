@@ -5,11 +5,14 @@ const BLAST_SHADER := preload("res://shaders/blast.gdshader")
 # Each one lights the scene and runs several particle systems.
 const MAX_ACTIVE_IN_LARGE_BATTLE := 10
 
+enum Surface { AIR, GROUND, WATER }
+
 static var _active := 0
 
 @export var blast_scale := 1.0
 var missile_hit := false
 var wreck_blast := false
+var surface := Surface.AIR
 var _key_light: OmniLight3D
 
 
@@ -22,9 +25,10 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	_play_sound()
 	var battle: Node3D = get_tree().current_scene.get("battle")
 	if battle and battle.is_large() and _active > MAX_ACTIVE_IN_LARGE_BATTLE:
-		battle.add_blast(global_position, blast_scale)
+		battle.draw_blast(global_position, blast_scale)
 		queue_free()
 		return
 	_build_particles(true, 0.70, 49.0, 2.8, 9.0)
@@ -42,24 +46,20 @@ func _ready() -> void:
 	var tween := create_tween()
 	tween.tween_property(_key_light, "light_energy", 0.0, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
-	if missile_hit:
-		# A confirmed impact must still cut through engine noise at seeker range.
-		var impact := AudioStreamPlayer.new()
-		impact.stream = AudioBank.stream("missile_impact")
-		add_child(impact)
-		impact.play()
-	else:
-		var boom := AudioStreamPlayer3D.new()
-		boom.stream = AudioBank.stream("explosion")
-		boom.unit_size = 150.0 if wreck_blast else 55.0
-		boom.max_distance = 3000.0
-		boom.volume_db = 4.0
-		boom.pitch_scale = randf_range(0.85, 1.1)
-		add_child(boom)
-		boom.play()
-
 	await get_tree().create_timer(3.6, false).timeout
 	queue_free()
+
+
+func _play_sound() -> void:
+	# These carry far enough to cut through the player's engine at seeker range.
+	if surface == Surface.GROUND:
+		AudioBank.play_at("ground_impact", global_position, 380.0 if wreck_blast else 300.0, 3.0)
+	elif surface == Surface.WATER:
+		AudioBank.play_at("water_impact", global_position, 340.0 if wreck_blast else 260.0, 3.0)
+	elif missile_hit:
+		AudioBank.play_at("missile_impact", global_position, 900.0, 6.0)
+	else:
+		AudioBank.play_at("explosion", global_position, 700.0 if wreck_blast else 200.0, 6.0 if wreck_blast else 3.0)
 
 
 func _build_particles(fire: bool, lifetime: float, speed: float, scale_min: float, scale_max: float) -> void:

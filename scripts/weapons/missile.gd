@@ -7,6 +7,7 @@ signal resolved(hit: bool)
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const TRAIL := preload("res://scripts/fx/missile_trail.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
+const FLYBY := preload("res://scripts/fx/flyby.gd")
 const NOZZLE_Z := 1.8
 const BOOST_TIME := 0.85
 const DAMAGE := 3
@@ -33,7 +34,7 @@ var _flight_time := 0.0
 var _trail: TRAIL
 var _plume: MeshInstance3D
 var _motor: AudioStreamPlayer3D
-var _last_distance := -1.0
+var _flyby: FLYBY
 
 
 func _ready() -> void:
@@ -99,11 +100,13 @@ func _build_body() -> void:
 	_build_exhaust()
 	_motor = AudioStreamPlayer3D.new()
 	_motor.stream = AudioBank.stream("missile_motor")
-	_motor.unit_size = 58.0
-	_motor.max_distance = 1500.0
+	_motor.unit_size = 65.0
+	_motor.max_distance = 1800.0
 	_motor.volume_db = -3.0
 	add_child(_motor)
 	_motor.play()
+	_flyby = FLYBY.new("missile_flyby", 0.2, 110.0, 150.0)
+	add_child(_flyby)
 
 	_trail = TRAIL.new()
 	_trail.source = self
@@ -144,15 +147,8 @@ func _update_motor(delta: float) -> void:
 	var sustain := smoothstep(BOOST_TIME - 0.15, BOOST_TIME + 0.18, _flight_time)
 	_set_plume_length(lerpf(5.4, 3.3, sustain))
 	_motor.volume_db = lerpf(-3.0, -6.0, sustain)
-	# Bound the flyby pitch shift at supersonic speed, including camera cuts.
-	var camera := get_viewport().get_camera_3d()
-	if camera:
-		var distance := global_position.distance_to(camera.global_position)
-		if _last_distance >= 0.0:
-			var closing := clampf((_last_distance - distance) / delta, -500.0, 500.0)
-			var pitch := 0.98 + closing * 0.00042 + 0.08 * speed / MAX_SPEED
-			_motor.pitch_scale = lerpf(_motor.pitch_scale, pitch, 1.0 - exp(-delta * 16.0))
-		_last_distance = distance
+	_flyby.update(direction * speed, delta)
+	_motor.pitch_scale = _flyby.doppler * (0.96 + 0.08 * speed / MAX_SPEED)
 
 
 func _physics_process(delta: float) -> void:
@@ -208,17 +204,22 @@ func _physics_process(delta: float) -> void:
 		var space := get_world_3d().direct_space_state
 		var query := PhysicsRayQueryParameters3D.create(previous, global_position, collision_mask, [get_rid()])
 		var hit := space.intersect_ray(query)
-		if not hit.is_empty():
+		# The sea has no collision body. Rounds would otherwise burst on the seabed.
+		var surface_y: float = hit.position.y if not hit.is_empty() else global_position.y
+		if surface_y <= 0.0 and previous.y > 0.0:
+			global_position = previous.lerp(global_position, previous.y / (previous.y - global_position.y))
+			_detonate(EXPLOSION.Surface.WATER)
+		elif not hit.is_empty():
 			global_position = hit.position
-			_detonate()
+			_detonate(EXPLOSION.Surface.GROUND if hit.collider.collision_layer & 1 else EXPLOSION.Surface.AIR)
 
 
-func _on_body_entered(_body: Node3D) -> void:
+func _on_body_entered(body: Node3D) -> void:
 	if _armed:
-		_detonate()
+		_detonate(EXPLOSION.Surface.GROUND if body.collision_layer & 1 else EXPLOSION.Surface.AIR)
 
 
-func _detonate() -> void:
+func _detonate(surface := EXPLOSION.Surface.AIR) -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	set_physics_process(false)
@@ -234,6 +235,7 @@ func _detonate() -> void:
 					shot_down = true
 	var boom := EXPLOSION.new()
 	boom.missile_hit = hit
+	boom.surface = surface
 	# Keep the lethal impact visible without hiding the departing wreck.
 	boom.blast_scale = 0.55 if shot_down else (2.0 if hit else 0.85)
 	var scene := get_tree().current_scene

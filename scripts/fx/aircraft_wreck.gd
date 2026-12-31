@@ -32,6 +32,14 @@ func launch(jet: CharacterBody3D) -> void:
 	smoke.wreck_trail = true
 	get_parent().add_child(smoke)
 
+	AudioBank.play_at("airframe_kill", global_position, 700.0, 5.0, self)
+	var burning := AudioStreamPlayer3D.new()
+	burning.stream = AudioBank.stream("wreck_fall")
+	burning.unit_size = 70.0
+	burning.max_distance = 1800.0
+	add_child(burning)
+	burning.play()
+
 
 func _physics_process(delta: float) -> void:
 	var step := minf(delta, time_left)
@@ -50,8 +58,11 @@ func _physics_process(delta: float) -> void:
 	var query := PhysicsRayQueryParameters3D.create(start, end, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	global_position = hit.position if not hit.is_empty() else end
-	if water or not hit.is_empty() or is_zero_approx(time_left):
-		_explode()
+	if not hit.is_empty():
+		_explode(EXPLOSION.Surface.GROUND)
+		return
+	if water or is_zero_approx(time_left):
+		_explode(EXPLOSION.Surface.WATER if water else EXPLOSION.Surface.AIR)
 		return
 
 	# Bank into the damaged side and let the nose drop independently of the roll.
@@ -62,8 +73,9 @@ func _physics_process(delta: float) -> void:
 		global_basis = global_basis.rotated(down_axis.normalized(), 0.19 * down_axis.length() * step)
 
 
-func _explode() -> void:
+func _explode(surface: EXPLOSION.Surface) -> void:
 	var boom := EXPLOSION.new()
+	boom.surface = surface
 	boom.position = position
 	boom.blast_scale = 2.1
 	boom.wreck_blast = true

@@ -54,6 +54,7 @@ func _run() -> void:
 	await _lost_lock()
 	await _defensive_break()
 	await _wrecks()
+	await _combat_sounds()
 	await _player_attack()
 	await _player_damage()
 	await _salvo_warning()
@@ -353,6 +354,75 @@ func _wrecks() -> void:
 		blasts = _wreck_blasts()
 		var at_surface: bool = blasts.size() == count + 1 and absf(blasts.back().position.y - floor_y) < 3.0
 		_check("Early %s impact ends the wreck at the surface" % ("terrain" if land else "water"), not is_instance_valid(falling) and at_surface and Global.score == before + 500)
+	await _clear_fight()
+
+
+func _voices(sound: String) -> Array:
+	return AudioBank._voices.filter(func(voice): return is_instance_valid(voice) and not voice.is_queued_for_deletion() and voice.stream == AudioBank.stream(sound))
+
+
+func _hush() -> void:
+	for voice in AudioBank._voices:
+		if is_instance_valid(voice):
+			voice.queue_free()
+	AudioBank._voices.clear()
+	AudioBank._last_rapid.clear()
+
+
+func _combat_sounds() -> void:
+	player.set_physics_process(false)
+	for loop in ["engine", "turbine", "afterburner", "wind", "gun", "missile_motor", "wreck_fall"]:
+		var stream: AudioStreamWAV = AudioBank.stream(loop)
+		_check("%s loops over its whole length" % loop, stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.loop_begin == 0 and absf(stream.loop_end - stream.get_length() * stream.mix_rate) < 3.0)
+
+	_hush()
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	enemy.set_physics_process(false)
+	enemy.position = player.position + Vector3.FORWARD * 350.0
+	await _step(2)
+	player.gun._fire()
+	_check("Cannon burst sounds while firing", player.gun._burst.playing and _voices("hull_hit").size() == 1)
+	await _step(12)
+	_check("Cannon burst ends when the trigger is released", not player.gun._burst.playing)
+	for i in 5:
+		player.gun._fire()
+	_check("Gun kill is heard at once and follows the wreck", _voices("airframe_kill").size() == 1 and _voices("airframe_kill")[0].get_parent() == enemy.wreck)
+	await _clear_fight()
+
+	for land in [true, false]:
+		_hush()
+		var site := Vector3(0, 0, 1500) if land else Vector3(6000, 0, 5200)
+		var floor_y: float = maxf(world.terrain.sample_height(site.x, site.z), 0.0)
+		var sound := "ground_impact" if land else "water_impact"
+		var missile: Area3D = preload("res://scenes/weapons/missile.tscn").instantiate()
+		missile.collision_mask = 9
+		missile.position = site + Vector3.UP * (floor_y + 260.0)
+		missile.direction = Vector3.DOWN
+		get_tree().current_scene.add_child(missile)
+		await _step(60)
+		_check("Missile striking %s plays its own impact at the surface" % ("land" if land else "water"), not is_instance_valid(missile) and _voices(sound).size() == 1 and absf(_voices(sound)[0].global_position.y - floor_y) < 3.0)
+
+	for close in [true, false]:
+		_hush()
+		var passing := _spawn(PILOT.Difficulty.PILOT, "f35a")
+		passing.set_physics_process(false)
+		await _step(40) # Let the camera settle after the respawn.
+		var camera := get_viewport().get_camera_3d()
+		passing.position = camera.global_position + Vector3(60.0 if close else 600.0, 0.0, -400.0)
+		var approaching := 0.0
+		for i in 160:
+			passing.position += Vector3.BACK * 300.0 / 60.0
+			passing._flyby.update(Vector3.BACK * 300.0, 1.0 / 60.0)
+			if i == 40:
+				approaching = passing._flyby.doppler
+			await _step(1)
+		if close:
+			_check("Close pass plays one flyby", _voices("jet_flyby").size() == 1)
+			_check("Doppler falls as a jet passes", approaching > 1.1 and passing._flyby.doppler < 0.9)
+		else:
+			_check("Distant pass stays quiet", _voices("jet_flyby").is_empty())
+		await _clear_fight()
+	player.set_physics_process(true)
 	await _clear_fight()
 
 

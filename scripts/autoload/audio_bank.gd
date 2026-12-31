@@ -1,11 +1,16 @@
 extends Node
-## Procedurally synthesised audio so the project needs no external assets.
-## Streams are generated once, lazily, and cached.
+## Engine, weapon and impact sounds are WAV files built by assets/audio/source/synthesize.py.
+## Warning tones and interface sounds are generated here once, lazily, and cached.
 
 const RATE := 22050
+## Most one-shot world sounds that can play together. A nearer sound replaces the farthest.
+const MAX_VOICES := 24
+## Milliseconds between repeats of cannon round sounds, so one burst cannot take every voice.
+const RAPID := {"hull_hit": 110, "bullet_ground": 140, "bullet_pass": 90}
 
 var _cache: Dictionary = {}
-var _ui_players: Array[AudioStreamPlayer] = []
+var _voices: Array[AudioStreamPlayer3D] = []
+var _last_rapid := {}
 var _rng := RandomNumberGenerator.new()
 ## Scratch PCM buffer. `AudioStreamWAV.data` is a copied property, so samples are
 ## written here and handed to the resource once the stream is finished.
@@ -14,12 +19,19 @@ var _buf := PackedByteArray()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Several deep blasts can overlap the engine. Keep their sum from clipping.
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.ceiling_db = -0.5
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Master"), limiter)
 
 
 func stream(sound: String) -> AudioStreamWAV:
 	if not _cache.has(sound):
 		var wav := _build(sound)
-		wav.data = _buf
+		if wav:
+			wav.data = _buf
+		else:
+			wav = load("res://assets/audio/%s.wav" % sound)
 		_cache[sound] = wav
 	return _cache[sound]
 
@@ -32,36 +44,60 @@ func play_ui(sound: String, pitch_variation: float = 0.0, volume_db: float = 0.0
 	add_child(player)
 	player.play()
 	player.finished.connect(player.queue_free)
-	_ui_players.append(player)
 
 
+## Play a one-shot in the world. It holds full volume out to `reach` metres and fades beyond.
+## With `carrier` it moves along with that node, otherwise it stays at the given point.
+func play_at(sound: String, at: Vector3, reach: float, volume_db := 0.0, carrier: Node3D = null) -> void:
+	if RAPID.has(sound):
+		var now := Time.get_ticks_msec()
+		if now - _last_rapid.get(sound, -1000) < RAPID[sound]:
+			return
+		_last_rapid[sound] = now
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or not _claim_voice(at, camera.global_position):
+		return
+	var player := AudioStreamPlayer3D.new()
+	player.stream = stream(sound)
+	player.unit_size = reach
+	player.max_distance = reach * 25.0
+	player.volume_db = volume_db
+	player.max_db = maxf(volume_db, 3.0)
+	player.pitch_scale = _rng.randf_range(0.93, 1.07)
+	var parent: Node = carrier if carrier else get_tree().current_scene
+	parent.add_child(player)
+	player.global_position = at
+	player.play()
+	player.finished.connect(player.queue_free)
+	_voices.append(player)
+
+
+func _claim_voice(at: Vector3, ear: Vector3) -> bool:
+	_voices = _voices.filter(func(voice): return is_instance_valid(voice) and not voice.is_queued_for_deletion())
+	if _voices.size() < MAX_VOICES:
+		return true
+	var farthest: AudioStreamPlayer3D = null
+	var distance := at.distance_squared_to(ear)
+	for voice in _voices:
+		var gap := voice.global_position.distance_squared_to(ear)
+		if gap > distance:
+			distance = gap
+			farthest = voice
+	if farthest == null:
+		return false
+	_voices.erase(farthest)
+	farthest.queue_free()
+	return true
+
+
+## Null means the sound is a file.
 func _build(sound: String) -> AudioStreamWAV:
 	_rng.seed = hash(sound)
 	match sound:
-		"engine":
-			return _engine_loop(3.0)
-		"turbine":
-			return _turbine_loop(3.0)
-		"afterburner":
-			return _afterburner_loop(2.5)
-		"wind":
-			return _wind_loop(3.0)
 		"drone":
 			return _drone_loop(4.0)
-		"gun":
-			return _gun_shot()
-		"flares":
-			return _flares()
-		"missile_launch":
-			return _missile_launch()
-		"missile_motor":
-			return _missile_motor()
 		"missile_warning":
 			return _missile_warning()
-		"missile_impact":
-			return _missile_impact()
-		"explosion":
-			return _explosion()
 		"beep":
 			return _tone(0.075, 1450.0, 0.32, true)
 		"lock":
@@ -74,7 +110,7 @@ func _build(sound: String) -> AudioStreamWAV:
 			return _alarm()
 		"ring":
 			return _ring()
-	return _tone(0.1, 440.0, 0.3, false)
+	return null
 
 
 func _wav(frames: int, loop: bool = false) -> AudioStreamWAV:
@@ -99,143 +135,6 @@ func _put(_wav: AudioStreamWAV, index: int, sample: float) -> void:
 	_buf[index * 2 + 1] = (v >> 8) & 0xFF
 
 
-func _apply_seamless_loop(samples: PackedFloat32Array, xfade_frames: int) -> PackedFloat32Array:
-	var n := samples.size()
-	var xf := mini(xfade_frames, n / 4)
-	var out := PackedFloat32Array()
-	out.resize(n - xf)
-	for i in out.size():
-		if i < xf:
-			var w := float(i) / float(xf)
-			# Equal-power crossfade so the loop seam is completely inaudible.
-			out[i] = samples[i] * sin(w * PI * 0.5) + samples[n - xf + i] * cos(w * PI * 0.5)
-		else:
-			out[i] = samples[i]
-	return out
-
-
-func _engine_loop(seconds: float) -> AudioStreamWAV:
-	# Realistic twin-turbofan exhaust roar: layered low rumble + broadband jet wash,
-	# zero sawtooth buzz. Extra tail frames are crossfaded for a seamless loop.
-	var xfade := int(RATE * 0.25)
-	var total := int(RATE * seconds) + xfade
-	var raw := PackedFloat32Array()
-	raw.resize(total)
-
-	# 3-pole pink-ish / brown noise filters for deep jet thrust body.
-	var b0 := 0.0
-	var b1 := 0.0
-	var b2 := 0.0
-	var hp_prev := 0.0
-	var hp_in := 0.0
-	var air_lp := 0.0
-	var air_lp2 := 0.0
-
-	for i in total:
-		var t := float(i) / RATE
-		var white := _rng.randf_range(-1.0, 1.0)
-
-		# Deep low-end exhaust rumble (~40-180 Hz).
-		b0 += (white - b0) * 0.025
-		b1 += (b0 - b1) * 0.045
-		b2 += (b1 - b2) * 0.085
-		var rumble := b2 * 2.4
-
-		# Mid-band rushing jet roar (soft bandpass ~220-1100 Hz).
-		air_lp += (white - air_lp) * 0.22
-		air_lp2 += (air_lp - air_lp2) * 0.18
-		var hp := air_lp2 - hp_prev + 0.96 * hp_in
-		hp_prev = air_lp2
-		hp_in = hp
-		var roar := hp * 0.95
-
-		# Very subtle airframe breath modulation so the roar feels alive.
-		var flutter := 0.92 + 0.08 * sin(TAU * 0.67 * t + sin(TAU * 0.21 * t))
-		raw[i] = clampf((rumble + roar * 0.65) * flutter * 0.85, -1.0, 1.0)
-
-	var looped := _apply_seamless_loop(raw, xfade)
-	var wav := _wav(looped.size(), true)
-	for i in looped.size():
-		_put(wav, i, looped[i])
-	return wav
-
-
-func _turbine_loop(seconds: float) -> AudioStreamWAV:
-	# Subtle high-frequency F404 compressor/fan whine layered over the roar.
-	var xfade := int(RATE * 0.2)
-	var total := int(RATE * seconds) + xfade
-	var raw := PackedFloat32Array()
-	raw.resize(total)
-
-	# Keep frequencies exact multiples of 1/seconds for phase continuity.
-	var base_freq := 1080.0
-	var lp := 0.0
-	var hp := 0.0
-	var prev := 0.0
-
-	for i in total:
-		var t := float(i) / RATE
-		var whine := sin(TAU * base_freq * t) * 0.16
-		whine += sin(TAU * (base_freq * 1.498) * t) * 0.06
-		whine += sin(TAU * (base_freq * 2.004) * t) * 0.045
-		# Airy intake hiss around the turbine whine.
-		var white := _rng.randf_range(-1.0, 1.0)
-		lp += (white - lp) * 0.35
-		hp = (lp - prev) * 0.92 + hp * 0.88
-		prev = lp
-		var mod := 0.94 + 0.06 * sin(TAU * 0.5 * t)
-		raw[i] = clampf((whine + hp * 0.22) * mod, -1.0, 1.0)
-
-	var looped := _apply_seamless_loop(raw, xfade)
-	var wav := _wav(looped.size(), true)
-	for i in looped.size():
-		_put(wav, i, looped[i])
-	return wav
-
-
-func _afterburner_loop(seconds: float) -> AudioStreamWAV:
-	# Heavy afterburner thunder & crackle that blends in at full thrust.
-	var xfade := int(RATE * 0.2)
-	var total := int(RATE * seconds) + xfade
-	var raw := PackedFloat32Array()
-	raw.resize(total)
-
-	var low := 0.0
-	var low2 := 0.0
-	var crack := 0.0
-	for i in total:
-		var white := _rng.randf_range(-1.0, 1.0)
-		low += (white - low) * 0.06
-		low2 += (low - low2) * 0.12
-		# Soft-clipped low-mid exhaust thunder.
-		var thunder := tanh(low2 * 3.8) * 0.72
-		# Subtle crackling high-end shock-diamond sizzle.
-		var burst := white * white * signf(white)
-		crack += (burst - crack) * 0.38
-		var sample := thunder + crack * 0.38
-		raw[i] = clampf(sample * 0.85, -1.0, 1.0)
-
-	var looped := _apply_seamless_loop(raw, xfade)
-	var wav := _wav(looped.size(), true)
-	for i in looped.size():
-		_put(wav, i, looped[i])
-	return wav
-
-
-func _wind_loop(seconds: float) -> AudioStreamWAV:
-	var frames := int(RATE * seconds)
-	var wav := _wav(frames, true)
-	var a := 0.0
-	var b := 0.0
-	for i in frames:
-		var t := float(i) / RATE
-		var noise := _rng.randf_range(-1.0, 1.0)
-		a += (noise - a) * 0.018
-		b += (a - b) * 0.05
-		_put(wav, i, b * (0.55 + 0.45 * sin(TAU * 0.17 * t)))
-	return wav
-
-
 func _drone_loop(seconds: float) -> AudioStreamWAV:
 	var frames := int(RATE * seconds)
 	var wav := _wav(frames, true)
@@ -250,78 +149,6 @@ func _drone_loop(seconds: float) -> AudioStreamWAV:
 	return wav
 
 
-func _gun_shot() -> AudioStreamWAV:
-	var frames := int(RATE * 0.11)
-	var wav := _wav(frames)
-	var lp := 0.0
-	for i in frames:
-		var t := float(i) / RATE
-		var env := exp(-t * 42.0)
-		lp += (_rng.randf_range(-1.0, 1.0) - lp) * 0.55
-		var thump := sin(TAU * 140.0 * t) * 0.5
-		_put(wav, i, (lp * 0.85 + thump) * env)
-	return wav
-
-
-func _flares() -> AudioStreamWAV:
-	# Two close dispenser pops followed by the hiss of burning flares.
-	var frames := int(RATE * 0.48)
-	var wav := _wav(frames)
-	var low := 0.0
-	for i in frames:
-		var t := float(i) / RATE
-		var noise := _rng.randf_range(-1.0, 1.0)
-		low += (noise - low) * 0.22
-		var pop := exp(-t * 60.0) + exp(-absf(t - 0.065) * 75.0)
-		var hiss := (noise - low) * 0.24 * exp(-t * 8.0)
-		_put(wav, i, (low + 0.3 * sin(TAU * 180.0 * t)) * pop + hiss)
-	return wav
-
-
-func _missile_launch() -> AudioStreamWAV:
-	# A short rail kick and the rush of ignition stay at the launch aircraft.
-	var frames := int(RATE * 0.52)
-	var wav := _wav(frames)
-	var wash := 0.0
-	var low := 0.0
-	var phase := 0.0
-	for i in frames:
-		var t := float(i) / RATE
-		var noise := _rng.randf_range(-1.0, 1.0)
-		wash += (noise - wash) * 0.48
-		low += (wash - low) * 0.09
-		phase += TAU * (72.0 + 170.0 * exp(-t * 45.0)) / RATE
-		var kick := (noise * 0.65 + sin(phase) * 0.55) * exp(-t * 39.0)
-		var rush := (wash * 0.78 + low * 2.2) * smoothstep(0.0, 0.045, t) * exp(-t * 6.0)
-		_put(wav, i, tanh(kick + rush) * (1.0 - smoothstep(0.38, 0.52, t)))
-	return wav
-
-
-func _missile_motor() -> AudioStreamWAV:
-	# Layer turbulent exhaust, low pressure fluctuations and high-frequency hiss.
-	var overlap := int(RATE * 0.14)
-	var raw := PackedFloat32Array()
-	raw.resize(int(RATE * 1.6) + overlap)
-	var low := 0.0
-	var body := 0.0
-	var air := 0.0
-	var flutter := 0.0
-	for i in raw.size():
-		var noise := _rng.randf_range(-1.0, 1.0)
-		air += (noise - air) * 0.62
-		body += (air - body) * 0.21
-		low += (body - low) * 0.056
-		flutter += (_rng.randf_range(-1.0, 1.0) - flutter) * 0.004
-		var roar := low * 2.4 + (body - low) * 1.65
-		var hiss := (air - body) * 0.42 + (noise - air) * 0.12
-		raw[i] = tanh(roar + hiss) * clampf(0.72 + flutter * 2.7, 0.45, 0.96)
-	var loop := _apply_seamless_loop(raw, overlap)
-	var wav := _wav(loop.size(), true)
-	for i in loop.size():
-		_put(wav, i, loop[i])
-	return wav
-
-
 func _missile_warning() -> AudioStreamWAV:
 	# Two descending pulses with silent gaps, distinct from the seeker and stall tones.
 	var frames := int(RATE * 0.56)
@@ -332,42 +159,6 @@ func _missile_warning() -> AudioStreamWAV:
 		var envelope := smoothstep(0.0, 0.006, age) * (1.0 - smoothstep(0.10, 0.135, age))
 		var phase := TAU * (1180.0 - 1500.0 * age) * age
 		_put(wav, i, (0.38 * sin(phase) + 0.10 * sin(phase * 2.0)) * envelope)
-	return wav
-
-
-func _missile_impact() -> AudioStreamWAV:
-	# Short broadband crack, downward pressure pulse and a rolling, noisy tail.
-	var frames := int(RATE * 1.8)
-	var wav := _wav(frames)
-	var mid := 0.0
-	var low := 0.0
-	var phase := 0.0
-	for i in frames:
-		var t := float(i) / RATE
-		var white := _rng.randf_range(-1.0, 1.0)
-		mid += (white - mid) * 0.32
-		low += (mid - low) * 0.055
-		phase += TAU * (47.0 + 105.0 * exp(-t * 19.0)) / RATE
-		var crack := (white - mid) * 1.15 * exp(-t * 32.0)
-		var thump := sin(phase) * 0.88 * exp(-t * 6.5)
-		var roar := mid * 1.75 * exp(-t * 5.8) + low * 3.8 * exp(-t * 2.65)
-		_put(wav, i, 0.95 * tanh(crack + thump + roar) * (1.0 - smoothstep(1.5, 1.8, t)))
-	return wav
-
-
-func _explosion() -> AudioStreamWAV:
-	var frames := int(RATE * 1.9)
-	var wav := _wav(frames)
-	var lp := 0.0
-	var lp2 := 0.0
-	for i in frames:
-		var t := float(i) / RATE
-		var env := exp(-t * 2.2) * clampf(t * 90.0, 0.0, 1.0)
-		var noise := _rng.randf_range(-1.0, 1.0)
-		lp += (noise - lp) * 0.12
-		lp2 += (lp - lp2) * 0.05
-		var boom := sin(TAU * (52.0 - t * 12.0) * t) * 0.65
-		_put(wav, i, (lp2 * 1.1 + boom) * env)
 	return wav
 
 

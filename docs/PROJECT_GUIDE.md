@@ -28,9 +28,9 @@ Press **RSB** (click the right stick) or **G** to release a pair of [flares](../
 
 Every jet can release flares once every **four seconds**, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown and odds.
 
-All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. The cannon fires along the nose, including while holding the target camera. When your missile detonates, **MISSILE HIT** confirms actual damage with a loud blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
+All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. The cannon fires along the nose, including while holding the target camera. When your missile detonates, **MISSILE HIT** confirms actual damage with a sharp blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
 
-Each missile leaves a [continuous smoke trail](../scripts/fx/missile_trail.gd) that follows its turns and disperses over 1.45 seconds. The animated exhaust shortens after the initial boost. Ignition plays at the launcher, while a separate 3D motor sound follows the missile and shifts pitch as it approaches or moves away.
+Each missile leaves a [continuous smoke trail](../scripts/fx/missile_trail.gd) that follows its turns and disperses over 1.45 seconds. The animated exhaust shortens after the initial boost. Ignition plays at the launcher, while a separate 3D motor sound follows the missile and shifts pitch as it approaches or moves away. Missiles that reach the ground or the sea burst at the surface.
 
 ### Aircraft shootdowns
 
@@ -54,7 +54,7 @@ Battles of up to 24 AI jets run every aircraft in full. Beyond that, [air battle
 
 - **Same pilot and flight model.** `far_step()` in the [jet controller](../scripts/player/jet_controller.gd) runs them at 20 Hz for up to 480 distant jets. The rate falls gradually to about 10 Hz at 1000.
 - **Drawn in batches.** Each aircraft type is one MultiMesh, using a [simplified mesh](../scripts/world/far_jet_mesh.gd) merged from the LODs Godot creates on import. Shaders move jets between steps, so motion stays smooth.
-- **Lighter effects.** Distant jets have no audio, tracers, vapor or physics body. Their missiles follow the same guidance and damage rules without nodes. Missiles aimed at you are always complete.
+- **Lighter effects.** Distant jets have no engine or cannon audio, tracers, vapor or physics body. Their missiles follow the same guidance and damage rules without nodes. Missiles aimed at you are always complete.
 - **Limited pursuit of the player.** About 12 enemies chase you at once while they have allied targets to choose from. Smaller battles have no such limit.
 - **Radar.** Distant contacts appear as short strokes and are not pinned to the edge of the scope.
 
@@ -115,7 +115,16 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to both jets and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, afterburners, and vapor. |
 | Weapons and targets | [Targeting](../scripts/weapons/targeting.gd) selects and tracks contacts, tests line of sight, and accumulates seeker lock separately from tracking. [Cannon](../scripts/weapons/gun_system.gd) uses a nose-aligned hitscan and draws tracers from alternating muzzle markers. [Launcher](../scripts/weapons/missile_launcher.gd) owns hardpoints, ammo, cooldown and reload. [Missile](../scripts/weapons/missile.gd) advances each physics tick and checks collision along its travel segment plus target proximity. [Balloons](../scripts/world/target_drone.gd) are bobbing practice targets with three hit points by default. |
 | Terrain and rendering | [Terrain](../scripts/world/terrain.gd) uses seeded height sampling, 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player in grid-sized steps. Both modes use a [depth-aware cloud volume](../scripts/world/cloud_volume.gd) whose density also drives light buffeting and speed loss. The menu uses the shared [sky shader](../shaders/sky.gdshader) and [cloud billboards](../scripts/world/cloud_field.gd). |
-| Feedback | [HUD](../scripts/ui/hud.gd) draws flight instruments, radar, target markers and lock, weapons, messages, and score. [AudioBank](../scripts/autoload/audio_bank.gd) synthesizes and caches WAV streams. [Explosion](../scripts/fx/explosion.gd) and [spark](../scripts/fx/spark.gd) build transient effects. |
+| Feedback | [HUD](../scripts/ui/hud.gd) draws flight instruments, radar, target markers and lock, weapons, messages, and score. [AudioBank](../scripts/autoload/audio_bank.gd) caches and plays sounds. See [Sound](#sound). [Explosion](../scripts/fx/explosion.gd) and [spark](../scripts/fx/spark.gd) build transient effects. |
+
+## Sound
+
+Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [synthesis script](../assets/audio/source/synthesize.py) that needs Python and NumPy. Edit a sound's function there, run `python assets/audio/source/synthesize.py <name>`, and let Godot reimport the file. AudioBank generates warning tones and interface sounds itself.
+
+- **One-shots in the world** go through `AudioBank.play_at()`. `reach` is the distance in metres at which the sound starts to fade. Up to 24 play at once, and a nearer sound replaces the farthest. A limiter on the Master bus prevents clipping.
+- **Impacts** differ for ground, sea, airbursts and missile hits. Set `surface` on the [explosion](../scripts/fx/explosion.gd) before adding it to the scene. A destroyed jet explodes audibly at once, burns as it falls, then explodes again.
+- **[Flybys](../scripts/fx/flyby.gd)** shift the engine pitch of AI jets and missiles, and play a rush of air when one passes close to the camera at high relative speed.
+- **Cannon** fire is a loop held while the trigger is down, followed by an echo. Enemy rounds crack as they pass the camera, thud into the ground and clang on the hull. The hit marker tone only confirms your own hits.
 
 ## Conventions and coupling
 
@@ -127,7 +136,7 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`, and check both logs for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`, and check both logs for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
