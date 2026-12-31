@@ -188,7 +188,7 @@ func apply_aircraft(aircraft_id: String) -> void:
 	# Sync missile hardpoints.
 	if launcher != null:
 		var hardpoints: Array = spec.get("hardpoint_offsets", [])
-		var points := launcher.get_children().filter(func(c): return c is Marker3D)
+		var points: Array[Marker3D] = launcher.hardpoints
 		for i in mini(points.size(), hardpoints.size()):
 			points[i].position = hardpoints[i]
 

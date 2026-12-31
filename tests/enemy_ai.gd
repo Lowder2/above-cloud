@@ -34,7 +34,9 @@ func _run() -> void:
 	await _step(2)
 	var practice_targets := get_tree().get_nodes_in_group("targets")
 	_check("Free Flight has nine gates and twelve stationary targets", world.rings.size() == 9 and practice_targets.size() == 12 and practice_targets.all(func(target): return target is StaticBody3D))
+	_radar_bounds()
 	await _missile_exhaust()
+	await _last_missile()
 	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
 		await _opening_pass(level)
 		await _gun_pass(level)
@@ -56,11 +58,22 @@ func _run() -> void:
 	get_tree().quit(1 if failures else 0)
 
 
+func _radar_bounds() -> void:
+	var scope := Rect2(92, 724, 304, 304)
+	var center := scope.position + Vector2(152, 192)
+	var ahead := Vector2(0, -150)
+	_check("Forward contacts retain their range", world.hud._radar_position(center, scope, ahead) == center + ahead)
+	for offset in [Vector2(0, 250), Vector2(250, -80), Vector2(-220, 140), Vector2(0, -280)]:
+		var pos: Vector2 = world.hud._radar_position(center, scope, offset)
+		_check("Radar edge preserves bearing %s" % offset, scope.grow(-10).has_point(pos) and center.direction_to(pos).is_equal_approx(offset.normalized()))
+
+
 func _missile_exhaust() -> void:
 	player.set_physics_process(false)
 	player.position = Vector3(0, 3500, 3200)
 	player.targeting.track(null)
 	player.launcher._launch()
+	_check("Missile indicators empty on launch", player.launcher.readiness() == 0.0)
 	var missile := get_tree().get_first_node_in_group("missiles") as Area3D
 	var trail: MeshInstance3D = missile._trail
 	var motor: AudioStreamPlayer3D = missile._motor
@@ -68,7 +81,10 @@ func _missile_exhaust() -> void:
 	var nozzle: Vector3 = missile.global_position + missile.global_basis.z * missile.NOZZLE_Z
 	_check("Trail starts at launch nozzle", (trail.global_position + trail._samples[0].center).is_equal_approx(nozzle))
 	_check("Ignition and looping flight motor are separate", motor.stream != player.launcher._sfx.stream and motor.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD)
-	await _step(105)
+	await _step(16)
+	_check("Indicators refill during the firing delay", absf(player.launcher.readiness() - 0.5) < 0.05)
+	await _step(89)
+	_check("Missile ready after firing delay", player.launcher.readiness() == 1.0)
 	var path: Array = trail._samples
 	var tail: Vector3 = trail.global_position + path.back().center
 	nozzle = missile.global_position + missile.global_basis.z * missile.NOZZLE_Z
@@ -81,6 +97,20 @@ func _missile_exhaust() -> void:
 	await _step(90)
 	_check("Spent trail clears itself", not is_instance_valid(trail))
 	player.set_physics_process(true)
+
+
+func _last_missile() -> void:
+	var launcher: Node3D = player.launcher
+	launcher.ammo = 1
+	# The exhaust check fired from the first of the four alternating rails.
+	_check("Last store is on the next firing rail", launcher.rail_loaded(1) and not launcher.rail_loaded(0) and not launcher.rail_loaded(2) and not launcher.rail_loaded(3))
+	launcher._launch()
+	_check("Last missile starts magazine reload", launcher.reloading and launcher.readiness() == 0.0)
+	get_tree().get_first_node_in_group("missiles").life = 0.01
+	await _step(150)
+	_check("Reload indicators use the longer magazine timer", absf(launcher.readiness() - 0.5) < 0.01)
+	await _step(152)
+	_check("Reload restores all stores", launcher.ammo == launcher.max_ammo and launcher.readiness() == 1.0 and not launcher.reloading)
 
 
 func _spawn(level: int, aircraft: String) -> CharacterBody3D:
