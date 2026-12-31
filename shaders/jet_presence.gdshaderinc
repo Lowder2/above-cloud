@@ -6,9 +6,8 @@ const float RIM_NEAR = 0.05; // Close up, the paint should speak for itself.
 const float RIM_FAR = 0.85;
 const vec2 RIM_RANGE = vec2(250.0, 1100.0);
 
-const float FOG_DENSITY = 0.00019; // Matches flight_world.gd.
+global uniform vec4 jet_fog_air; // Color and density of the stage's fog, set by flight_world.gd.
 const float FOG_SHARE = 0.4; // Of the haze the scenery gets at the same range.
-const vec3 FOG_TINT = vec3(0.39, 0.55, 0.77);
 
 vec3 team_color(float team) {
 	return mix(ALLY_RIM, ENEMY_RIM, step(0.5, team));
@@ -22,5 +21,5 @@ vec3 jet_rim(vec3 normal, vec3 view, float range, float team) {
 }
 
 vec4 jet_fog(float range) {
-	return vec4(FOG_TINT, (1.0 - exp(-range * FOG_DENSITY)) * FOG_SHARE);
+	return vec4(jet_fog_air.rgb, (1.0 - exp(-range * jet_fog_air.a)) * FOG_SHARE);
 }

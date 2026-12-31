@@ -78,9 +78,9 @@ func _squad_poses(count: int, origin: Vector2, forward: Vector2, spread: float, 
 		for offset in WING_FORMATION.slice(0, count - poses.size()):
 			var point: Vector2 = leader + back.orthogonal() * offset.x + back * offset.y
 			points.append(point)
-			floor_y = maxf(floor_y, terrain.sample_height(point.x, point.y) + 360.0)
+			floor_y = maxf(floor_y, terrain.clearance_height(point.x, point.y) + 360.0)
 		# One height for the whole squad keeps the formation level over uneven ground.
-		var height := clampf(jet.global_position.y + randf_range(-100.0, 400.0), floor_y, jet.CEILING - 450.0)
+		var height := clampf(jet.global_position.y + randf_range(-100.0, 400.0), floor_y, stage.ceiling - 450.0)
 		var facing := Basis.looking_at(aim - Vector3(leader.x, height, leader.y))
 		for point in points:
 			poses.append(Transform3D(facing, Vector3(point.x, height, point.y)))
@@ -90,7 +90,7 @@ func _squad_poses(count: int, origin: Vector2, forward: Vector2, spread: float, 
 func _open_airspace(leaders: Array[Vector2], origin: Vector2, forward: Vector2, spread: float, distance: Vector2) -> Vector2:
 	# Try several random points and keep the one farthest from other squads.
 	# This always finds a spot, so squadron size needs no cap.
-	var limit: float = jet.WORLD_RADIUS - 900.0
+	var limit := stage.radius - 900.0
 	var best := (origin + forward * distance.y).limit_length(limit)
 	var best_gap := -1.0
 	for attempt in 24 if leaders.size() < 32 else 8:
@@ -119,7 +119,7 @@ func _spawn_wave() -> void:
 	if forward.is_zero_approx():
 		forward = Vector2.UP
 	# When the player is heading out of bounds, bring the squadron in from over the map.
-	var ingress_limit: float = jet.WORLD_RADIUS - 2050.0
+	var ingress_limit := stage.radius - 2050.0
 	if (origin + forward * INGRESS_DISTANCE).length() > ingress_limit:
 		forward = -origin.normalized()
 	var center := (origin + forward * INGRESS_DISTANCE).limit_length(ingress_limit)

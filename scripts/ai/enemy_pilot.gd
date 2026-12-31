@@ -52,6 +52,7 @@ const SPRINT_TIME := Vector2(5.0, 8.0)
 const CRUISE_TIME := Vector2(2.0, 3.0)
 const BRAKE_LIMIT := 7.0 # Seconds to slow down before giving up.
 const STALL_MARGIN := 17.0 # The nose starts to drop below this.
+const OBSTACLE_WARNING := 5.0 # Seconds. Objects rise more steeply than hills.
 
 var stick := Vector3.ZERO
 var power := 0.0
@@ -147,11 +148,11 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	var profile: Dictionary = jet.aircraft_spec.flight_profile
 	var cruise: float = profile.corner_speed + 60.0
 	var heading := -jet.global_basis.z
-	var home := Vector3(0.0, 950.0, 0.0) - jet.global_position
+	var home: Vector3 = jet.stage.return_point - jet.global_position
 	var direction := home.normalized()
 	var desired_speed := cruise
 	var recovering := _needs_pullout(jet, profile)
-	var returning: bool = Vector2(jet.position.x, jet.position.z).length() > jet.WORLD_RADIUS - 450.0 or jet.position.y > jet.CEILING - 300.0
+	var returning: bool = Vector2(jet.position.x, jet.position.z).length() > jet.stage.radius - 450.0 or jet.position.y > jet.stage.ceiling - 300.0
 	if recovering:
 		mode = Mode.RECOVER
 		_extend_left = 0.0
@@ -295,7 +296,7 @@ func _pick_act(jet: CharacterBody3D) -> Act:
 	var height := jet.global_position.y
 	var odds: Dictionary = _skill.acts.duplicate()
 	odds.erase(_last_act)
-	if height > jet.CEILING - 1400.0:
+	if height > jet.stage.ceiling - 1400.0:
 		odds.erase(Act.CLIMB)
 	if height < _terrain.summit + DIVE_ROOM:
 		odds.erase(Act.DIVE)
@@ -371,13 +372,13 @@ func _low_slope(jet: CharacterBody3D) -> float:
 	for i in range(1, 8):
 		var reach := maxf(jet.speed, 100.0) * 0.35 * i
 		var point := pos + _act_heading * reach
-		var ground: float = maxf(_terrain.sample_height(point.x, point.z), 0.0)
+		var ground: float = maxf(_terrain.safe_height(point.x, point.z), 0.0)
 		slope = maxf(slope, (ground + _skill.low_height - pos.y) / reach)
 	return minf(slope, 1.0)
 
 
 func _floor_below(jet: CharacterBody3D) -> float:
-	return maxf(_terrain.sample_height(jet.global_position.x, jet.global_position.z), 0.0)
+	return maxf(_terrain.clearance_height(jet.global_position.x, jet.global_position.z), 0.0)
 
 
 func _flat(heading: Vector3) -> Vector3:
@@ -406,7 +407,7 @@ func _loiter_direction(jet: CharacterBody3D) -> Vector3:
 	var error := outward.length() / _orbit_radius - 1.0
 	outward = outward.normalized()
 	var direction := (outward.cross(Vector3.UP) * _orbit_side - outward * clampf(error * 2.0, -2.0, 2.0)).normalized()
-	var height := clampf(center.y + _orbit_height, _terrain.summit + 150.0, jet.CEILING - 450.0)
+	var height := clampf(center.y + _orbit_height, _terrain.summit + 150.0, jet.stage.ceiling - 450.0)
 	direction.y = clampf((height - jet.global_position.y) / 800.0, -0.35, 0.35)
 	return direction.normalized()
 
@@ -414,7 +415,8 @@ func _loiter_direction(jet: CharacterBody3D) -> Vector3:
 func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 	var pos := jet.global_position
 	var forward := -jet.global_basis.z
-	if act == Act.LOW and _act_left > 0.0:
+	var obstacle: float = _terrain.obstacle_ahead(pos, forward * jet.speed * OBSTACLE_WARNING)
+	if act == Act.LOW and _act_left > 0.0 and obstacle < pos.y:
 		return false # The low pass follows the terrain by itself.
 	# Preset moves are rehearsed, so even a Novice starts their pullout in time.
 	if difficulty == Difficulty.NOVICE and act == Act.NONE:
@@ -431,10 +433,10 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 		buffer += 90.0
 	if pos.y >= _terrain.summit + buffer + arc_drop:
 		return false
-	var floor_y := 0.0
+	var floor_y := maxf(obstacle, 0.0)
 	for i in 7:
 		var point: Vector3 = pos + forward * jet.speed * 0.5 * i
-		floor_y = maxf(floor_y, _terrain.sample_height(point.x, point.z))
+		floor_y = maxf(floor_y, _terrain.safe_height(point.x, point.z))
 	return pos.y < floor_y + buffer + arc_drop
 
 

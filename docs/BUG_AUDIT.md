@@ -21,8 +21,8 @@
 ### Boundary steering fails on a straight outbound heading
 
 - **Reproduction:** With wings level and no input, place the jet at `(0, 900, -6850)` pointing north along `-Z`. Five seconds later it was at approximately `(0, 900, -7683)`, still heading 0° with the out-of-bounds flag set.
-- **Cause:** The [correction](../scripts/player/jet_controller.gd#L291) uses only the cross product between heading and the direction home. That value is zero when the vectors point exactly opposite ways, so the fallback never turns the jet in this case.
-- **Fix direction:** Use a signed heading error with a stable turn direction at 180°. Verify direct outbound, angled outbound, and already inbound headings.
+- **Cause:** The [correction](../scripts/player/jet_controller.gd) used only the cross product between heading and the direction home. That value is zero when the vectors point exactly opposite ways, so the fallback never turned the jet in this case.
+- **Fixed:** The controller now uses the signed angle and keeps its first turn direction near 180°. The [stage checks](../tests/stages.gd) cover straight, angled and inbound headings.
 
 ### Respawn carries over the angular velocity from the crash
 

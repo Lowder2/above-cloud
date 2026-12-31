@@ -89,6 +89,40 @@ The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../
 
 [Endless setup](../scripts/world/endless_setup.gd) validates settings, expands flights into spawn slots and defines the classic Progressive mix separately. Adding a new selectable tier leaves the mix unchanged until you explicitly tune `_progression()`.
 
+## Stages
+
+A stage describes one map: its size, terrain, trees, light, fog and starting point. Stages are [Stage](../scripts/world/stage.gd) resources, edited in the inspector. The current map is `stages/archipelago.tres`, which every mode uses unless its scene sets another `stage`.
+
+To make a new one, duplicate the archipelago, change it, and create a scene whose root uses `flight_world.gd` or a mode script with your stage assigned. `tests/stages/strait.tscn` is a small working example. Open it and press **F6** to fly there.
+
+**Terrain** comes from one of two sources:
+
+- **Islands.** A list of centers, radii and peaks shaped by seeded noise. The height is a smooth function that the mesh follows to within 2 m.
+- **A heightmap image.** Red is the height between `heightmap_low` and `heightmap_high`, and north is up. Select **Image** as the import type and prefer EXR, since 8-bit files only hold 256 heights. Heights match the mesh exactly. Keep the edges below the sea, because only open water lies beyond.
+
+**Objects** come from an optional scene. Every `StaticBody3D` on collision layer 1 is solid and must stay where it is. An [obstacle map](../scripts/world/obstacle_map.gd) records the outline and top of each collision shape for code that cannot use physics:
+
+- A shape blocks everything from the ground up to its top, including the air under a bridge. Build large structures from several simple shapes, so each part gets its own height.
+- Pilots and Aces climb over objects from five seconds away. Tests cover a tower 310 m high. Novices do not look ahead and can hit them, as with the ground.
+
+| Height function in [terrain.gd](../scripts/world/terrain.gd) | Returns | Used for |
+| --- | --- | --- |
+| `sample_height()` | The ground itself | Placing trees, gates and balloons |
+| `clearance_height()` | The ground or the object on top of it | Impacts of distant jets, missiles and wrecks, and squad spawns |
+| `safe_height()` | The same, with objects 50 m wider | Pullouts and low passes |
+
+**Fog** is set for High quality and the other presets scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea's reflection, clouds and ground colors are the same in every stage for now.
+
+**Size.** The largest supported `radius` is 12 km. These limits matter as a stage grows:
+
+- The camera draws 14 km ahead, so farther land appears suddenly at that range.
+- Radar and target markers reach 6 to 6.5 km, and a target is dropped at 6.8 km. On larger maps, bring squadrons in near the player.
+- Distant jets and their missiles can vanish from view once the camera is 20 km from the center on any axis.
+- The ocean covers 9 km around the player, on a stage of any size.
+- `resolution` should grow with `terrain_size`. The archipelago has 53 m cells.
+
+The archipelago loads in about 0.45 s on an i7-13620H, the same as before stages existed. A 24 km map at 512 cells takes 1.1 s.
+
 ## Aircraft handling
 
 The [aircraft profiles](../scripts/player/aircraft_catalog.gd) follow a [community data sheet](https://docs.google.com/spreadsheets/d/1BKWbxQ8D6JemnWy4QNVH3Kn1WwUVxyXw7yZbXjsaCow/htmlview) of Ace Combat 7, scaled to this map. AI pilots fly the same numbers. The F-35A uses its F-35C. The others have an exact match.
@@ -177,10 +211,10 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | Area | Ownership |
 | --- | --- |
 | App and preferences | [Main menu](../scripts/ui/main_menu.gd) builds an animated 3D backdrop and deploys the selected flight mode scene. [Pause menu](../scripts/ui/pause_menu.gd) handles continuing, restarting, returning to the menu, and editing settings. `Settings` registers input actions at startup and saves preferences to `user://settings.cfg`. Nodes in the `quality` group respond to preset changes. |
-| Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the shared map, player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. Future mission scenes can extend the flight world, set up objectives in `_start_mode()`, and listen to `enemy_lost`. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. |
+| Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the [stage](#stages), player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. Future mission scenes can extend the flight world, set up objectives in `_start_mode()`, and listen to `enemy_lost`. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. |
 | Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to every jet and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, swing wings, afterburners, and vapor. |
 | Weapons and targets | [Targeting](../scripts/weapons/targeting.gd) selects and tracks contacts, tests line of sight, and accumulates seeker lock separately from tracking. [Cannon](../scripts/weapons/gun_system.gd) fires along the nose and draws tracers from alternating muzzle markers. Player rounds travel with their tracers, and `predict_impact()` places the HUD reticle. AI rounds hit instantly. [Launcher](../scripts/weapons/missile_launcher.gd) owns hardpoints, ammo, cooldown and reload. [Missile](../scripts/weapons/missile.gd) advances each physics tick and checks collision along its travel segment plus target proximity. `aim_point()` and `fuse_radius()` give jets their exhaust and a six-meter fuse, and every other target its center and 15 meters. `PLAYER_HIT_SCALE` and `ENEMY_HIT_SCALE` adjust both, along with the blast. [Balloons](../scripts/world/target_drone.gd) are bobbing practice targets with three hit points by default. |
-| Terrain and rendering | [Terrain](../scripts/world/terrain.gd) uses seeded height sampling, 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player in grid-sized steps. Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
+| Terrain and rendering | [Terrain](../scripts/world/terrain.gd) builds a [stage](#stages) from seeded islands or a heightmap, with 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player in grid-sized steps. Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
 | Feedback | [HUD](../scripts/ui/hud.gd) draws flight instruments, radar, target markers and lock, weapons, messages, and score. [AudioBank](../scripts/autoload/audio_bank.gd) caches and plays sounds. See [Sound](#sound). [Explosion](../scripts/fx/explosion.gd) and [spark](../scripts/fx/spark.gd) build transient effects. |
 
 ## Clouds
@@ -221,7 +255,7 @@ On an RTX 4060 laptop at 1440p Ultra, whole frames in these views take 3 to 5.6 
 Allied and enemy jets carry extra light so they stand out against cloud and sea. The player's own aircraft and falling wrecks do not.
 
 - **Rim light** in cyan for allies and red for enemies grows from barely visible within 250 m to full strength at 1100 m. Colors, strength and range are at the top of [jet presence](../shaders/jet_presence.gdshaderinc).
-- **Thinner haze.** Jets get 40% of the fog that scenery gets at the same range, set by `FOG_SHARE`. Keep `FOG_DENSITY` equal to the value in [flight_world.gd](../scripts/world/flight_world.gd).
+- **Thinner haze.** Jets get 40% of the fog that scenery gets at the same range, set by `FOG_SHARE`. The fog itself comes from the [stage](#stages).
 - **Engine glow and sun glint** are [sprites](../shaders/jet_spark.gdshaderinc) that never shrink below a few pixels. The glow has a team-colored halo, brightens with afterburner and is weaker from ahead. The glint flashes when the wings line up to mirror the sun.
 - **Wingtip trails** of AI jets start at lower G and last 1.4 seconds. See the `AI_TRAIL` constants in the [aircraft model](../scripts/player/glb_jet_model.gd) and `AI_TIP_VAPOR_G` in the flight controller. In large battles they fade out by `VAPOR_RANGE`.
 
@@ -252,18 +286,20 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 - Flight integration and weapon updates run in physics ticks. Gate scoring samples the jet in the gate's local aperture during the world's frame update. The visual ocean sits at sea level and the jet controller handles the low-altitude crash.
 - Collision bits are `1` for terrain, `2` for the player and allies, `4` for missiles, and `8` for balloons and enemy jets. All jets collide with terrain. Player and allied weapons query `targets` with mask `9`. Enemy weapons query `friendlies` with mask `3`. AI pilots only select aircraft.
 - Target acquisition, target persistence, and full lock are different states. A target can remain tracked out of the seeker cone. Inspect both the launcher and sensor when changing lock behavior, and both the camera and cannon when changing aiming.
+- Past the stage's `radius`, `_homing_turn()` in the flight controller steers every jet back at up to 20 degrees per second, on top of the pilot's own input. AI pilots turn back 450 m earlier by themselves.
 - Score and objective progress are in-memory run data. User settings persist across sessions.
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`, and check both logs for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
 godot --headless --path . --fixed-fps 60 res://tests/large_battle.tscn
+godot --headless --path . --fixed-fps 60 res://tests/stages.tscn
 ```
 
-Both accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second.
+All three accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, and `archipelago`, `strait` or `tower` for the third.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

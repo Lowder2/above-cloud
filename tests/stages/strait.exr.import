@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://gfdy13jlxytd"
+path="res://.godot/imported/strait.exr-fa25341441d7cfb1c4687a6d22a6eeba.image"
+
+[deps]
+
+source_file="res://tests/stages/strait.exr"
+dest_files=["res://.godot/imported/strait.exr-fa25341441d7cfb1c4687a6d22a6eeba.image"]
+
+[params]
+

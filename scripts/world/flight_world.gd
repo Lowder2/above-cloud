@@ -1,19 +1,23 @@
 extends Node3D
-## Shared archipelago, aircraft, and flight systems. Mode scenes own their objectives.
+## Builds a stage, the aircraft and the shared flight systems. Mode scenes own their objectives.
 
 signal enemy_lost(enemy: CharacterBody3D, shot_down: bool)
 
 const JET := preload("res://scenes/player/jet.tscn")
 const HUD := preload("res://scenes/ui/hud.tscn")
 const PAUSE := preload("res://scenes/ui/pause_menu.tscn")
+const STAGE := preload("res://scripts/world/stage.gd")
 const TERRAIN := preload("res://scripts/world/terrain.gd")
 const OCEAN := preload("res://scripts/world/ocean.gd")
 const AIR_BATTLE := preload("res://scripts/world/air_battle.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
 
-const SPAWN := Vector3(0.0, 640.0, 5820.0)
+## Share of the stage's fog at Low to Ultra quality.
+const FOG_QUALITY := [0.34 / 0.19, 0.25 / 0.19, 1.0, 0.15 / 0.19]
+const JET_FOG_TINT := 1.22 # Other jets fade into slightly brighter haze than the scenery.
 
 @export var mode_name: String
+@export var stage: STAGE = preload("res://stages/archipelago.tres")
 
 var jet: Node3D
 var hud: CanvasLayer
@@ -51,12 +55,15 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = preload("res://shaders/sky.gdshader")
+	sky_material.set_shader_parameter("zenith_color", stage.zenith_color)
+	sky_material.set_shader_parameter("horizon_color", stage.horizon_color)
+	sky_material.set_shader_parameter("haze_color", stage.fog_color)
 	sky.sky_material = sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.5
+	environment.ambient_light_energy = stage.ambient_energy
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
 	environment.tonemap_exposure = 1.02
@@ -65,9 +72,9 @@ func _build_environment() -> void:
 	environment.glow_bloom = 0.08
 	environment.glow_hdr_threshold = 1.05
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.60, 0.70, 0.82)
+	environment.fog_light_color = stage.fog_color
 	environment.fog_light_energy = 0.9
-	environment.fog_density = 0.00019
+	environment.fog_density = stage.fog_density
 	environment.fog_aerial_perspective = 0.75
 	environment.fog_sky_affect = 0.35
 	environment.adjustment_enabled = true
@@ -79,9 +86,9 @@ func _build_environment() -> void:
 	add_child(world_environment)
 
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-43.0, 38.0, 0.0)
-	sun.light_color = Color(1.0, 0.9, 0.76)
-	sun.light_energy = 1.55
+	sun.rotation_degrees = stage.sun_angles
+	sun.light_color = stage.sun_color
+	sun.light_energy = stage.sun_energy
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 3200.0
@@ -94,11 +101,11 @@ func _build_environment() -> void:
 	add_child(sun)
 	# Keep the visible sun disc, cloud lighting and shadows on one direction.
 	sky_material.set_shader_parameter("sun_direction", sun.global_basis.z.normalized())
-	sky_material.set_shader_parameter("sun_color", Color(1.0, 0.88, 0.72))
+	sky_material.set_shader_parameter("sun_color", stage.sun_disc_color)
 
 	probe = ReflectionProbe.new()
-	probe.size = Vector3(3400, 2800, 3400)
-	probe.position = Vector3(0, 1150, 400)
+	probe.size = stage.probe_size
+	probe.position = stage.probe_position
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	probe.intensity = 0.65
 	probe.max_distance = 9000.0
@@ -110,9 +117,11 @@ func _build_environment() -> void:
 
 func _build_world() -> void:
 	terrain = TERRAIN.new()
+	terrain.stage = stage
 	add_child(terrain)
 
 	ocean = OCEAN.new()
+	ocean.stage = stage
 	add_child(ocean)
 
 	clouds = CLOUD_VOLUME.new()
@@ -122,10 +131,11 @@ func _build_world() -> void:
 
 func _build_jet() -> void:
 	jet = JET.instantiate()
+	jet.stage = stage
 	jet.cloud_volume = clouds
 	jet.get_node("ReflectionProbe").cull_mask &= ~CLOUD_VOLUME.RENDER_LAYER
 	add_child(jet)
-	jet.spawn_transform = Transform3D(Basis.IDENTITY, SPAWN)
+	jet.spawn_transform = stage.spawn_pose()
 	jet.global_transform = jet.spawn_transform
 	jet.crashed.connect(_on_jet_crashed)
 	jet.respawned.connect(_on_jet_respawned)
@@ -150,6 +160,7 @@ func _spawn_ally(difficulty: int, aircraft_id: String, pose: Transform3D) -> Cha
 
 func _spawn_ai(difficulty: int, aircraft_id: String, pose: Transform3D, hostile: bool) -> CharacterBody3D:
 	var aircraft: CharacterBody3D = JET.instantiate()
+	aircraft.stage = stage
 	aircraft.name = "Bandit" if hostile else "Wingman"
 	aircraft.configure_ai(difficulty, aircraft_id, terrain, hostile)
 	aircraft.cloud_volume = clouds
@@ -218,4 +229,6 @@ func on_quality_changed(level: int) -> void:
 		sun.directional_shadow_max_distance = [1200.0, 1800.0, 2600.0, 3200.0][clampi(level, 0, 3)]
 	if environment:
 		environment.glow_enabled = level > 0
-		environment.fog_density = [0.00034, 0.00025, 0.00019, 0.00015][clampi(level, 0, 3)]
+		environment.fog_density = stage.fog_density * FOG_QUALITY[clampi(level, 0, 3)]
+		var tint := stage.fog_color.srgb_to_linear() * JET_FOG_TINT
+		RenderingServer.global_shader_parameter_set("jet_fog_air", Vector4(tint.r, tint.g, tint.b, environment.fog_density))
