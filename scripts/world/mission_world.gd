@@ -139,6 +139,7 @@ func _end_phase() -> void:
 		trigger.stop()
 	triggers.clear()
 	_time_left = INF
+	hud.guarded.clear()
 	mark()
 	for objective in objectives:
 		objective.listed = objective.state == OBJECTIVE.State.ACTIVE
@@ -384,8 +385,9 @@ static func _alive(who: Variant) -> bool:
 
 # --- Conditions of the current phase ---
 
-## Losing this unit fails the mission.
+## Losing this unit fails the mission. The HUD shows its name and hull.
 func protect(who: Node3D, title: String) -> void:
+	hud.guard(who, title.trim_prefix("the ").to_upper())
 	on_destroyed([who], func(): fail(Failure.UNIT_LOST, title.to_upper() + " WAS LOST"))
 
 

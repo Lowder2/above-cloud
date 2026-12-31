@@ -92,6 +92,15 @@ godot --path . -- --mission=milk_run --phase=guard
 - Look for flat land for ground units. The height does not matter, because units rest on the ground.
 - Keep the way out more than 450 m from the edge of the map, or AI jets will not reach it.
 
+**Press F3 in flight to read positions.** It shows where the jet is and which spot the middle of the view is aimed at, with the height and slope of the ground there. **F4** copies both as code, also while paused:
+
+```text
+Vector3(2300, 1000, 1200), 14.0 # The jet
+Vector3(3300, 0, -2950) # Aimed at: 106 m high, slope 2 degrees
+```
+
+The first line fits `start_player()` and the second `add_surface()`. Both keys work in every mode when the game runs from the editor. An exported release does not have them.
+
 ## Rules for phases
 
 1. **Call `save_checkpoint()` first**, or leave it out. Then a retry goes back to the last phase that has it.
@@ -113,6 +122,7 @@ godot --path . -- --mission=milk_run --phase=guard
 
 - **Hull:** set `max_health` on any unit after adding it. AI jets start with 6 and the player has 18. A missile takes 3 and an enemy cannon round 0.75.
 - **An ace kills a jet that flies straight within seconds.** Broken Wing lets the ace break off after each pass, which gives the player time to step in.
+- **`protect()` shows the unit's name and hull on the HUD**, so the player can see how it is doing.
 - **Do nothing for once.** If an escort succeeds without the player, it is too easy. Lose it a few seconds before the end, and any help makes the difference.
 - **Try it with different aircraft.** The player brings the one selected in the hangar.
 

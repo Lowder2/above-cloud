@@ -1,6 +1,6 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/missions.tscn.
-## Add -- --part=flow, failures, progress or shakedown to run one part.
+## Add -- --part=flow, failures, progress, shakedown or readout to run one part.
 ## tests/missions/drill.gd is the small mission most checks fly.
 
 const MENU := "res://scenes/ui/main_menu.tscn"
@@ -50,6 +50,8 @@ func _run() -> void:
 		await _progress()
 	if _wants("shakedown"):
 		await _shakedown()
+	if _wants("readout"):
+		await _readout()
 	_erase_save()
 	print("MISSIONS RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
@@ -121,9 +123,11 @@ func _flow() -> void:
 	transport.position = Vector3(3000, 900, 50)
 	await _step(2)
 	_check("A unit reaching a point is noticed once", world.log.count("reached") == 1)
+	_check("The HUD names the unit to protect", world.hud.guarded.size() == 1 and world.hud.guarded[0].title == "TRANSPORT" and world.hud.guarded[0].flash == 0.0)
 	transport.take_damage(2)
 	await _step(2)
 	_check("Light damage does not count as badly hurt", not world.log.has("hurt"))
+	_check("The HUD shows the hit", world.hud.guarded[0].health == transport.health and world.hud.guarded[0].flash > 0.0)
 	transport.take_damage(2)
 	await _step(2)
 	_check("Falling below half its hull does", world.log.count("hurt") == 1)
@@ -141,6 +145,7 @@ func _flow() -> void:
 	_check("Destroying the group ends the phase", world.phase == "race" and _state("escort") == OBJECTIVE.State.COMPLETE and Global.score == 3000)
 	_check("The checkpoint holds score, time and objectives", Campaign.checkpoint.score == 3000 and absf(Campaign.checkpoint.time - world.elapsed) < 0.1 and Campaign.checkpoint.objectives.size() == 3)
 	_check("A unit may survive into the next phase", world.unit("transport") == transport)
+	_check("It is not marked for protection there", world.hud.guarded.is_empty())
 	_check("The race is on the clock", world.hud.time_left > 2.5 and world.hud.time_left < 3.0)
 
 	var listeners: int = world.called.get_connections().size()
@@ -306,6 +311,46 @@ func _progress() -> void:
 	_check("Choosing a mission starts it in the selected aircraft", world.mission_id == "shakedown" and world.phase == "ingress" and player.aircraft_spec.id == aircraft)
 	world.pause_menu._to_menu()
 	await get_tree().scene_changed
+
+
+## The position readout that debug builds have.
+func _readout() -> void:
+	await _play("drill")
+	player.set_physics_process(false)
+	var readout: CanvasLayer = world.find_children("*", "CanvasLayer", true, false).filter(func(node): return node.has_method("as_code"))[0]
+	_check("The readout is hidden at first", not readout.visible and not readout.is_physics_processing())
+	_press(KEY_F3)
+	await _step(2)
+	_check("F3 shows it", readout.visible and not readout._label.text.is_empty())
+	var rig: Camera3D = player.camera_rig
+	rig.set_physics_process(false)
+	rig.set_process(false)
+	player.global_transform = Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(-1200, 900, 700))
+	var spot := Vector3(400, 0, 1300) # On the main island.
+	spot.y = world.terrain.surface_height(spot.x, spot.z)
+	rig.look_at_from_position(spot + Vector3(-700, 600, 300), spot)
+	await _step(2)
+	var aim: Variant = readout.aimed_at()
+	_check("It finds the ground in the middle of the view: %s" % aim, aim != null and aim.distance_to(spot) < 3.0)
+	var code: PackedStringArray = readout.as_code().split("\n")
+	_check("The code can be pasted: %s" % code, code.size() == 2 and code[0] == "Vector3(-1200, 900, 700), 90.0 # The jet" and code[1].begins_with("Vector3(%d, 0, %d) # Aimed at: %d m high" % [roundi(aim.x), roundi(aim.z), roundi(world.terrain.surface_height(aim.x, aim.z))]))
+	rig.look_at_from_position(Vector3(0, 500, 6500), Vector3(0, 0, 6600))
+	await _step(2)
+	_check("It reports the sea", readout.aimed_at().is_equal_approx(Vector3(0, 0, 6600)) and readout._label.text.contains("sea, "))
+	rig.look_at_from_position(Vector3(0, 500, 6500), Vector3(0, 900, 6600))
+	await _step(2)
+	_check("And the sky", readout.aimed_at() == null and readout.as_code().count("\n") == 0)
+	get_tree().paused = true
+	_press(KEY_F3)
+	await _step(1)
+	_check("It also works while paused", not readout.visible)
+
+
+func _press(key: Key) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = true
+	get_viewport().push_input(event)
 
 
 func _skip_scene() -> void:

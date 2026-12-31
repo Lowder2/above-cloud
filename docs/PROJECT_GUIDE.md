@@ -119,12 +119,13 @@ A mission is a script in `scripts/missions/` that extends [mission_world.gd](../
 | `on_health_below()` | A unit is below a share of its hull and not lost yet |
 | `on_signal()` | Any other signal is emitted |
 
-A trigger fires once unless its `repeats` is set, and stops when its phase ends. `protect()` and `limit_time()` add failures to the current phase, and `mark()` sets the marker.
+A trigger fires once unless its `repeats` is set, and stops when its phase ends. `protect()` and `limit_time()` add failures to the current phase, and `mark()` sets the marker. The HUD shows the name and hull of every protected unit below the objectives.
 
 - **Make battles feel bigger with reinforcements.** Call `on_destroyed()` with `left` set and send the next `add_squadron()` while the last few jets are still fighting.
 - **In callbacks, use `unit("name")`** instead of a variable holding a jet. The jet may be gone by then, and `unit()` returns null.
 - **Named units stay complete.** Jets from `add_unit()` keep their model and physics body in a large battle, however far away they are. Squadrons do not.
 - **Set `max_health`** on any AI jet or surface unit to make it tougher or weaker. This also repairs it.
+- **To find positions**, press **F3** in flight and **F4** to copy them. Only debug builds have this [readout](../scripts/ui/position_readout.gd).
 - **To test any phase directly**, run `godot --path . -- --mission=shakedown --phase=egress`. Wins from such a run are not saved.
 
 ### Orders for AI jets
@@ -463,7 +464,7 @@ godot --headless --path . --fixed-fps 60 res://tests/surface.tscn
 godot --headless --path . --fixed-fps 60 res://tests/broken_wing.tscn
 ```
 
-All eight accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress` or `shakedown` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, and `phases`, `retries`, `flown` or `guide` for the eighth.
+All eight accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, and `phases`, `retries`, `flown` or `guide` for the eighth.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 
