@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://d160iq7sicml7"
+path="res://.godot/imported/shape.png-751f302fa9fdb400da500341581e6aa3.image"
+
+[deps]
+
+source_file="res://assets/clouds/shape.png"
+dest_files=["res://.godot/imported/shape.png-751f302fa9fdb400da500341581e6aa3.image"]
+
+[params]
+

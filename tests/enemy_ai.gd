@@ -90,26 +90,24 @@ func _missile_exhaust() -> void:
 	player.launcher._launch()
 	_check("Missile indicators empty on launch", player.launcher.readiness() == 0.0)
 	var missile := get_tree().get_first_node_in_group("missiles") as Area3D
-	var trail: MeshInstance3D = missile._trail
+	var trail: MultiMeshInstance3D = missile._trail
 	var motor: AudioStreamPlayer3D = missile._motor
 	var boost_length: float = missile._plume.scale.z
 	var nozzle: Vector3 = missile.global_position + missile.global_basis.z * missile.NOZZLE_Z
-	_check("Trail starts at launch nozzle", (trail.global_position + trail._samples[0].center).is_equal_approx(nozzle))
+	_check("Trail starts at launch nozzle", trail.global_position.is_equal_approx(nozzle))
 	_check("Ignition and looping flight motor are separate", motor.stream != player.launcher._sfx.stream and motor.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD)
 	await _step(16)
 	_check("Indicators refill during the firing delay", absf(player.launcher.readiness() - 0.5) < 0.05)
 	await _step(89)
 	_check("Missile ready after firing delay", player.launcher.readiness() == 1.0)
-	var path: Array = trail._samples
-	var tail: Vector3 = trail.global_position + path.back().center
 	nozzle = missile.global_position + missile.global_basis.z * missile.NOZZLE_Z
-	_check("Trail follows nozzle at maximum speed", missile.speed == missile.MAX_SPEED and tail.is_equal_approx(nozzle))
-	_check("One continuous strip with bounded history", trail.mesh.get_surface_count() == 1 and path.size() > 2 and path.size() <= ceili(60 * trail.LIFETIME) + 1)
+	_check("Trail follows nozzle at maximum speed", missile.speed == missile.MAX_SPEED and trail.head.is_equal_approx(nozzle))
+	_check("Smoke reaches the nozzle within a fixed budget", trail._emitted > 100 and trail._emitted <= trail.multimesh.instance_count and trail._anchor.distance_to(trail.head - trail.global_position) <= trail.SPACING)
 	_check("Sustained flame and motor after boost", missile._plume.scale.z < boost_length and missile._plume.scale.z > 0.0 and motor.playing)
 	missile.life = 0.01
 	await _step(3)
 	_check("Smoke outlasts the motor and missile", not is_instance_valid(motor) and not is_instance_valid(missile) and is_instance_valid(trail))
-	await _step(90)
+	await _step(ceili(60 * trail.LIFETIME) + 4)
 	_check("Spent trail clears itself", not is_instance_valid(trail))
 	player.set_physics_process(true)
 

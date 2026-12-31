@@ -1,89 +1,137 @@
-extends MeshInstance3D
-## A connected, camera-facing strip in world space. The scene owns the smoke
-## so it can finish dispersing after the missile, flare or wreck disappears.
+extends MultiMeshInstance3D
+## Volumetric smoke behind a missile, flare or wreck. The scene owns the smoke
+## so it can finish dispersing after its source disappears.
+##
+## Each puff covers a stretch of the path and is written once. smoke_trail.gdshader
+## grows, drifts, lights and fades it from there, so old smoke costs no script time.
 
-const LIFETIME := 1.45
-const SMOKE_SHADER := preload("res://shaders/missile_trail.gdshader")
+const LIFETIME := 5.0
+const SMOKE_SHADER := preload("res://shaders/smoke_trail.gdshader")
+## Longest stretch of path one puff covers.
+const SPACING := 8.0
 
-class Sample:
-	var center: Vector3
-	var distance: float
-	var born: float
+enum Kind { MISSILE, FLARE, WRECK }
 
 var source: Node3D
 var nozzle_z := 0.0
+var kind := Kind.MISSILE
 var lifetime := LIFETIME
-var width_scale := 1.0
-var hot_trail := false
-var wreck_trail := false
-var _samples: Array[Sample] = []
+## Where the source last emitted smoke, in world space.
+var head := Vector3.ZERO
+var _spacing := SPACING
+var _drift := 2.2
+var _anchor := Vector3.ZERO
+var _anchor_time := 0.0
+var _emitted := 0
 var _time := 0.0
-var _strip := ImmediateMesh.new()
+var _last_smoke := 0.0
+var _bounds := AABB()
+var _smoke := ShaderMaterial.new()
+## Smoke must not disturb the global random stream, which decides gameplay rolls.
+var _random := RandomNumberGenerator.new()
+
+static var _quad: QuadMesh
 
 
 func _ready() -> void:
 	top_level = true
-	global_transform = Transform3D(Basis.IDENTITY, source.global_position)
 	process_physics_priority = 1 # Sample after guidance and movement.
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh = _strip
-	var smoke := ShaderMaterial.new()
-	smoke.shader = SMOKE_SHADER
-	smoke.set_shader_parameter("hot_trail", hot_trail)
-	smoke.set_shader_parameter("wreck_trail", wreck_trail)
-	smoke.render_priority = 101
-	material_override = smoke
-	_record_nozzle()
+	_smoke.shader = SMOKE_SHADER
+	_smoke.render_priority = 101
+	var fastest := 920.0
+	match kind:
+		Kind.FLARE:
+			lifetime = 1.5
+			fastest = 330.0
+			_spacing = 2.4
+			_drift = 0.8
+			_smoke.set_shader_parameter("radius", Vector2(0.35, 2.6))
+			_smoke.set_shader_parameter("rise", 1.5)
+			_smoke.set_shader_parameter("thickness", 1.3)
+			_smoke.set_shader_parameter("heat_time", 0.10)
+			_smoke.set_shader_parameter("near_fade", Vector2(3.0, 22.0))
+		Kind.WRECK:
+			lifetime = 3.6
+			fastest = 520.0
+			_spacing = 4.5
+			_drift = 3.0
+			_smoke.set_shader_parameter("radius", Vector2(1.5, 11.0))
+			_smoke.set_shader_parameter("rise", 16.0)
+			_smoke.set_shader_parameter("thickness", 2.6)
+			_smoke.set_shader_parameter("albedo", Vector3(0.085, 0.078, 0.072))
+			_smoke.set_shader_parameter("heat_time", 0.05)
+			_smoke.set_shader_parameter("near_fade", Vector2(2.0, 14.0))
+	_smoke.set_shader_parameter("lifetime", lifetime)
+	material_override = _smoke
+
+	if _quad == null:
+		_quad = QuadMesh.new()
+		_quad.size = Vector2.ONE * 2.0
+	multimesh = MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = true
+	multimesh.mesh = _quad
+	# Room for every puff alive at top speed, and at least one per physics step.
+	var step := 1.0 / Engine.physics_ticks_per_second
+	var per_step := ceilf(fastest * step / _spacing)
+	multimesh.instance_count = ceili(lifetime / step * per_step) + 2
+	var empty := PackedFloat32Array()
+	empty.resize(multimesh.instance_count * 16)
+	multimesh.buffer = empty
+
+	head = _nozzle()
+	global_transform = Transform3D(Basis.IDENTITY, head)
 
 
-func _record_nozzle() -> void:
-	var point := Sample.new()
-	point.center = source.global_position + source.global_basis.z * nozzle_z - global_position
-	point.born = _time
-	if not _samples.is_empty():
-		var last := _samples.back() as Sample
-		var step := point.center.distance_to(last.center)
-		if step < 0.01:
-			return
-		point.distance = last.distance + step
-	_samples.append(point)
+func _nozzle() -> Vector3:
+	return source.global_position + source.global_basis.z * nozzle_z
 
 
 func _physics_process(delta: float) -> void:
 	_time += delta
-	while not _samples.is_empty() and _time - _samples[0].born >= lifetime:
-		_samples.pop_front()
 	if is_instance_valid(source) and not source.is_queued_for_deletion():
-		_record_nozzle()
-	elif _samples.size() < 2:
+		_extend()
+	elif _time - _last_smoke >= lifetime:
 		queue_free()
 
 
 func _process(_delta: float) -> void:
-	var camera := get_viewport().get_camera_3d()
-	_strip.clear_surfaces()
-	if camera == null or _samples.size() < 2:
+	_smoke.set_shader_parameter("now", _time)
+
+
+## Stretch the newest puff to the nozzle, starting others as it fills up.
+func _extend() -> void:
+	head = _nozzle()
+	var target := head - global_position
+	var path := target - _anchor
+	if path.length() < 0.01:
 		return
-	var eye := camera.global_position - global_position
-	var previous := Vector3.ZERO
-	_strip.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i in _samples.size():
-		var point := _samples[i]
-		var before := _samples[maxi(i - 1, 0)].center
-		var after := _samples[mini(i + 1, _samples.size() - 1)].center
-		var across := (after - before).cross(eye - point.center).normalized()
-		if across.is_zero_approx():
-			across = camera.global_basis.x
-		# Keep the same edge order even when looking straight down the trail.
-		if across.dot(previous) < 0.0:
-			across = -across
-		previous = across
-		var age := clampf((_time - point.born) / lifetime, 0.0, 1.0)
-		var center := point.center + Vector3.UP * age * age * (12.0 if wreck_trail else 1.8)
-		var offset := across * (0.32 + 3.8 * sqrt(age)) * width_scale
-		_strip.surface_set_color(Color(1, 1, 1, age))
-		_strip.surface_set_uv(Vector2(0.0, point.distance))
-		_strip.surface_add_vertex(center - offset)
-		_strip.surface_set_uv(Vector2(1.0, point.distance))
-		_strip.surface_add_vertex(center + offset)
-	_strip.surface_end()
+	_last_smoke = _time
+	var pieces := ceili(path.length() / _spacing)
+	var began := _anchor
+	var began_time := _anchor_time
+	for i in pieces:
+		var weight := float(i + 1) / pieces
+		var finish := began.lerp(target, weight)
+		_place_puff(_anchor, finish, lerpf(began_time, _time, weight))
+		if i < pieces - 1 or path.length() > _spacing * 0.5:
+			_emitted += 1
+			_anchor = finish
+			_anchor_time = lerpf(began_time, _time, weight)
+	_bounds = _bounds.expand(target)
+	custom_aabb = _bounds.grow(32.0)
+
+
+func _place_puff(from: Vector3, to: Vector3, born: float) -> void:
+	var slot := slot_of(_emitted)
+	# Seeded per puff, so the newest one keeps its drift while it stretches.
+	_random.seed = hash(get_instance_id() + _emitted)
+	var random := Vector3(_random.randfn(), _random.randfn(), _random.randfn()) * _drift
+	multimesh.set_instance_transform(slot, Transform3D(Basis((to - from) * 0.5, random, Vector3.ZERO), (from + to) * 0.5))
+	multimesh.set_instance_custom_data(slot, Color(born, _random.randf(), 0.0, 0.0))
+
+
+## Newer puffs take lower slots. They draw first, behind older smoke, when chasing the source.
+func slot_of(puff: int) -> int:
+	return multimesh.instance_count - 1 - puff % multimesh.instance_count

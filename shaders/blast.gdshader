@@ -1,9 +1,14 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 
+#include "res://shaders/clouds.gdshaderinc"
+
 uniform float brightness = 1.0;
 
+varying flat float veil;
+
 void vertex() {
+	veil = cloud_veil(CAMERA_POSITION_WORLD, MODEL_MATRIX[3].xyz);
 	// Billboarding replaces the transform, so preserve the explosion's particle size.
 	VERTEX.xy *= length(MODEL_MATRIX[0].xyz);
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
@@ -28,5 +33,5 @@ void fragment() {
 	float edge = length(uv) + (1.0 - noise) * 0.34;
 	float fade = 1.0 - smoothstep(3000.0, 6200.0, length(VERTEX));
 	ALBEDO = brightness * COLOR.rgb * (0.55 + noise);
-	ALPHA = (1.0 - smoothstep(0.24, 1.0, edge)) * COLOR.a * fade;
+	ALPHA = (1.0 - smoothstep(0.24, 1.0, edge)) * COLOR.a * fade * veil;
 }

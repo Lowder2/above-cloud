@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://qvhe1e6qledw"
+path="res://.godot/imported/weather.png-85e2b31f8e9259f6dcf14b5f12dca3a7.image"
+
+[deps]
+
+source_file="res://assets/clouds/weather.png"
+dest_files=["res://.godot/imported/weather.png-85e2b31f8e9259f6dcf14b5f12dca3a7.image"]
+
+[params]
+

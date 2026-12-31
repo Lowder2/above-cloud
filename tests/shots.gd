@@ -56,7 +56,7 @@ func _run() -> void:
 	await _step(55)
 	await _shot("chase_spawn")
 
-	# Under the deck, nose up: raymarched slab from below plus billboards.
+	# Under the deck, nose up: cloud bases from below.
 	_place(jet, Vector3(300, 1120, 3000), -26.0, 0.0, 6.0)
 	await _step(50)
 	await _shot("clouds_below")

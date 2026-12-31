@@ -25,14 +25,14 @@ const SPEED_MAX := 372.0
 const SPEED_AB := 505.0
 const CEILING := 4300.0
 const WORLD_RADIUS := 6800.0
-const BODY_VAPOR_SPEED_START := 280.0
-const BODY_VAPOR_SPEED_FULL := 360.0
-const BODY_VAPOR_G_START := 9.0
-const BODY_VAPOR_G_FULL := 14.0
-const TIP_VAPOR_SPEED_START := 250.0
-const TIP_VAPOR_SPEED_FULL := 330.0
-const TIP_VAPOR_G_START := 7.0
-const TIP_VAPOR_G_FULL := 12.0
+const BODY_VAPOR_SPEED_START := 150.0
+const BODY_VAPOR_SPEED_FULL := 240.0
+const BODY_VAPOR_G_START := 7.0
+const BODY_VAPOR_G_FULL := 12.5
+const TIP_VAPOR_SPEED_START := 130.0
+const TIP_VAPOR_SPEED_FULL := 210.0
+const TIP_VAPOR_G_START := 5.0
+const TIP_VAPOR_G_FULL := 9.0
 const MAX_CLOUD_SPEED_LOSS := 0.03
 
 var model: Node3D
@@ -608,11 +608,12 @@ func _update_effects(delta: float) -> void:
 	if pilot and not battle.shows_vapor(self):
 		model.clear_trails()
 		return
-	# Wingtip vortices appear before the broader condensation over the wing roots.
+	# Wingtip vortices appear before the broader condensation over the wings. Damp air near cloud helps both.
+	var damp_g := g_load + cloud_density * 3.0
 	var lex_vapor := smoothstep(BODY_VAPOR_SPEED_START, BODY_VAPOR_SPEED_FULL, speed) \
-		* smoothstep(BODY_VAPOR_G_START, BODY_VAPOR_G_FULL, g_load)
+		* smoothstep(BODY_VAPOR_G_START, BODY_VAPOR_G_FULL, damp_g)
 	var tip_vapor := smoothstep(TIP_VAPOR_SPEED_START, TIP_VAPOR_SPEED_FULL, speed) \
-		* smoothstep(TIP_VAPOR_G_START, TIP_VAPOR_G_FULL, g_load)
+		* smoothstep(TIP_VAPOR_G_START, TIP_VAPOR_G_FULL, damp_g)
 	var exhaust_level := lerpf(0.25, 1.0, afterburner_level)
 	model.update_trails(lex_vapor, tip_vapor, exhaust_level, delta)
 	if pilot:

@@ -1,5 +1,7 @@
 shader_type spatial;
-render_mode unshaded, blend_add, cull_back, depth_draw_never, shadows_disabled;
+render_mode unshaded, blend_premul_alpha, cull_back, depth_draw_never, shadows_disabled, fog_disabled;
+
+#include "res://shaders/clouds.gdshaderinc"
 
 uniform float ab_level : hint_range(0.0, 1.0) = 0.0;
 uniform float phase_offset = 0.0;
@@ -10,10 +12,12 @@ const vec3 PLUME_BOUNDS = vec3(1.0, 1.0, 0.5);
 
 varying vec3 local_position;
 varying vec3 local_eye;
+varying flat float veil;
 
 void vertex() {
 	local_position = VERTEX;
 	local_eye = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	veil = cloud_veil(CAMERA_POSITION_WORLD, MODEL_MATRIX[3].xyz);
 }
 
 void fragment() {
@@ -29,6 +33,7 @@ void fragment() {
 	float plume_length = mix(0.30, 1.0, ab_level);
 	float flicker = 0.94 + 0.06 * sin(TIME * 31.0 + phase_offset);
 	vec3 glow = vec3(0.0);
+	float body = 0.0;
 
 	for (int i = 0; i < PLUME_STEPS; i++) {
 		float distance_from_nozzle = sample_pos.z + PLUME_BOUNDS.z;
@@ -54,6 +59,7 @@ void fragment() {
 		vec3 outer = mix(vec3(1.0, 0.27, 0.05), vec3(0.50, 0.70, 1.0), near_nozzle);
 		vec3 hot = mix(vec3(1.0, 0.74, 0.42), vec3(0.86, 0.93, 1.0), near_nozzle);
 		glow += mix(outer, hot, shock) * density * (0.65 + 1.25 * shock);
+		body += density;
 		sample_pos += ray * step_length;
 	}
 
@@ -61,6 +67,7 @@ void fragment() {
 	if (max(radiance.r, max(radiance.g, radiance.b)) < 0.001) {
 		discard;
 	}
-	ALBEDO = radiance * plume_tint;
-	ALPHA = 1.0;
+	ALBEDO = radiance * plume_tint * veil;
+	// Hide part of the background, or the flame washes out against bright cloud.
+	ALPHA = (1.0 - exp(-body * step_length * 2.6)) * 0.72 * ab_level * veil;
 }
