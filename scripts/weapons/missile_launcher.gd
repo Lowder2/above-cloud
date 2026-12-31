@@ -6,6 +6,7 @@ signal fired(count: int)
 signal missile_result(hit: bool)
 
 const MISSILE := preload("res://scenes/weapons/missile.tscn")
+const MISSILE_RULES := preload("res://scripts/weapons/missile.gd")
 
 @export var jet: Node3D
 @export var max_ammo := 120
@@ -93,7 +94,7 @@ func _launch() -> void:
 	# Always launch faster than the firing aircraft so the missile streaks cleanly ahead.
 	var launch_speed := maxf(jet.speed + 95.0, 320.0)
 	if jet.pilot and jet.battle.wants_light_missile(jet, jet.targeting.tracked):
-		jet.battle.launch(spawn, launch_speed, jet.targeting.tracked)
+		jet.battle.launch(spawn, launch_speed, jet.targeting.tracked, MISSILE_RULES.ENEMY_HIT_SCALE if jet.is_enemy else 1.0)
 		_spend_round()
 		return
 
@@ -102,6 +103,9 @@ func _launch() -> void:
 		missile.resolved.connect(missile_result.emit)
 		missile.air_turn_rate = missile.PLAYER_TURN_RATE
 		missile.flare_chance = missile.PLAYER_FLARE_CHANCE
+		missile.hit_scale = missile.PLAYER_HIT_SCALE
+	elif jet.is_enemy:
+		missile.hit_scale = missile.ENEMY_HIT_SCALE
 	missile.target_group = jet.target_group
 	missile.collision_mask = jet.weapon_mask
 	missile.add_to_group("missiles")

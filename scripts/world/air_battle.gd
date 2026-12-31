@@ -19,7 +19,8 @@ const STEP_TICKS := 3 # Distant jets think at 20 Hz until MAX_STEPS stretches th
 const MAX_STEPS := 160
 const MISSILE_STEP_TICKS := 3
 const MAX_FULL_MISSILES := 10
-const VAPOR_RANGE := 500.0 # Wing vapor is thinner than a pixel beyond this.
+const VAPOR_RANGE := 1200.0 # In large battles. Trails fade out over the last quarter.
+const BURNER := 0.4 # Matches battle_motion.gdshaderinc.
 const PLAYER_HUNTERS := 6
 const WRECK_TIME := 2.6
 const MAX_BLASTS := 256
@@ -138,6 +139,7 @@ class FarMissile:
 	var speed: float
 	var life := 9.0
 	var flight_time := 0.0
+	var hit_scale := 1.0
 	var slot: int
 
 
@@ -243,7 +245,7 @@ func _draw(jet: CharacterBody3D) -> void:
 	var rates: Vector3 = jet.turn_rates()
 	var motion: Vector3 = jet.velocity
 	_flocks[jet.aircraft_spec.id].write(jet.far_slot, jet.global_transform,
-		Color(rates.x, rates.y, rates.z, 1.0 if jet.is_enemy else 0.0),
+		Color(rates.x, rates.y, rates.z, (1.0 if jet.is_enemy else 0.0) + jet.afterburner_level * BURNER),
 		Color(motion.x, motion.y, motion.z, jet.far_time))
 
 
@@ -332,8 +334,10 @@ func _weakest_hunter() -> CharacterBody3D:
 	return weakest
 
 
-func shows_vapor(jet: CharacterBody3D) -> bool:
-	return far.is_empty() or jet.global_position.distance_squared_to(player.global_position) < VAPOR_RANGE * VAPOR_RANGE
+func vapor_level(jet: CharacterBody3D) -> float:
+	if far.is_empty():
+		return 1.0
+	return 1.0 - smoothstep(VAPOR_RANGE * 0.75, VAPOR_RANGE, jet.global_position.distance_to(player.global_position))
 
 
 func take_model(id: String) -> Node3D:
@@ -410,12 +414,13 @@ func wants_light_missile(jet: CharacterBody3D, target: Node3D) -> bool:
 	return not jet.detailed or get_tree().get_node_count_in_group("missiles") >= MAX_FULL_MISSILES
 
 
-func launch(from: Transform3D, speed: float, target: Node3D) -> void:
+func launch(from: Transform3D, speed: float, target: Node3D, hit_scale := 1.0) -> void:
 	var missile := FarMissile.new()
 	missile.position = from.origin
 	missile.direction = -from.basis.z
 	missile.speed = speed
 	missile.target = target
+	missile.hit_scale = hit_scale
 	missile.slot = _missile_batch.take()
 	_missiles.append(missile)
 	_draw_missile(missile)
@@ -462,9 +467,9 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 		missile.life = minf(missile.life, 1.5)
 		return true
 	var target := missile.target
-	var point: Vector3 = target.current_position() if target is CharacterBody3D else target.global_position
-	var closest := Geometry3D.get_closest_point_to_segment(point, previous, missile.position)
-	if closest.distance_to(point) < MISSILE.PROXIMITY_RADIUS:
+	var point := MISSILE.aim_point(target)
+	var closest := MISSILE.closest_pass(target, previous, missile.position, delta)
+	if closest.distance_to(point) < MISSILE.fuse_radius(target) * missile.hit_scale:
 		var hit: bool = target is CharacterBody3D and target.take_damage(MISSILE.DAMAGE, true)
 		_blast(closest, 1.6 if hit else 0.85, "missile_impact" if hit else "explosion")
 		return false

@@ -101,9 +101,23 @@ func _swapping() -> void:
 	var speed: float = jet.speed
 	battle._swap(jet)
 	_check("Approaching jet becomes complete in place", jet.detailed and jet.model != null and jet.model.is_visible_in_tree() and jet.position.distance_to(spot) < 0.01 and jet.speed == speed and jet.far_slot == -1 and battle.near.has(jet))
+	var hull: Material = jet.model._painted[0].get_active_material(0)
+	_check("Complete jets carry their team's rim light", jet.model._team == 1.0 and hull is ShaderMaterial and jet.model._painted[0].get_instance_shader_parameter("team") == 1.0 and jet.model._spark.visible)
+	for i in 300:
+		jet.model.update_trails(0.0, 1.0, 1.0, 1.0 / 60.0)
+	_check("Long wingtip trails keep few samples: %d" % jet.model._trail_samples.size(), jet.model._trail_samples.size() <= 31)
+	_check("The player's aircraft keeps its own look", player.model._team < 0.0 and player.model._spark == null and player.model._painted[0].get_active_material(0) is StandardMaterial3D)
 	spot = jet.position
 	battle._swap(jet)
 	_check("Departing jet returns its model for reuse", not jet.detailed and jet.model == null and not battle._models[id].is_empty() and jet.current_position().distance_to(spot) < 0.01 and battle.far.has(jet))
+	var spare: Node3D = battle.take_model(id)
+	player.add_child(spare)
+	spare.set_team(0.0)
+	_check("A reused model takes its new team", spare._painted[0].get_instance_shader_parameter("team") == 0.0)
+	spare.set_team(-1.0)
+	_check("A wreck stops standing out", not spare._spark.visible and spare._painted[0].get_active_material(0) is StandardMaterial3D)
+	player.remove_child(spare)
+	battle.return_model(id, spare)
 	player.targeting.track(jet)
 	battle._sort_by_distance()
 	await _step(40)
@@ -119,7 +133,7 @@ func _far_combat() -> void:
 	battle.launch(shooter.global_transform, 500.0, victim)
 	var missile: RefCounted = battle._missiles.back()
 	_check("Distant missiles warn their target", victim.missile_inbound())
-	missile.position = victim.current_position() - missile.direction * 30.0
+	missile.position = victim.exhaust_position() - missile.direction * missile.speed * 0.05
 	var alive: bool = battle._step_missile(missile, 0.05)
 	_check("Distant missiles use the same damage", not alive and victim.health == victim.max_health - 3)
 	missile.target = null

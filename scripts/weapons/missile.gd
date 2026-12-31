@@ -15,11 +15,17 @@ const BLAST_RADIUS := 19.0
 const MAX_SPEED := 920.0
 const ACCEL := 620.0
 const PROXIMITY_RADIUS := 15.0
+## Against aircraft the seeker chases the exhaust and the fuse needs a close pass, so a
+## missile dragged wide by a hard turn slides behind the tail without exploding.
+const JET_PROXIMITY_RADIUS := 6.0
 ## Homing against aircraft. The player's missiles steer harder and mostly ignore flares.
 const PLAYER_TURN_RATE := 0.72
 const AI_TURN_RATE := PLAYER_TURN_RATE * 0.8
 const PLAYER_FLARE_CHANCE := 0.10
 const AI_FLARE_CHANCE := 0.90
+## Scales the fuse, body and blast radius. Allied missiles keep the normal size.
+const PLAYER_HIT_SCALE := 1.3
+const ENEMY_HIT_SCALE := 0.8
 
 var target: Node3D:
 	set(value):
@@ -32,6 +38,7 @@ var target: Node3D:
 var target_group: StringName = &"targets"
 var air_turn_rate := AI_TURN_RATE
 var flare_chance := AI_FLARE_CHANCE
+var hit_scale := 1.0 # Set before entering the tree.
 var direction := Vector3.FORWARD
 var speed := 340.0
 var life := 9.0
@@ -58,7 +65,7 @@ func _exit_tree() -> void:
 func _build_body() -> void:
 	var collision := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 1.5
+	sphere.radius = 1.5 * hit_scale
 	collision.shape = sphere
 	add_child(collision)
 
@@ -171,13 +178,10 @@ func _physics_process(delta: float) -> void:
 	speed = minf(speed + boost * delta, MAX_SPEED)
 
 	var previous := global_position
+	var chased: Node3D # Still fuses this tick if the seeker drops it while passing.
 	if is_instance_valid(target) and target.get("alive") != false:
-		var to_target: Vector3 = target.global_position - global_position
-		var dist := to_target.length()
-		if dist < PROXIMITY_RADIUS:
-			_detonate()
-			return
-		var desired := to_target.normalized()
+		chased = target
+		var desired := (aim_point(target) - global_position).normalized()
 		# Slightly wider steering right after launch, full high-G homing once clear.
 		var turn_gain := 0.45 if _flight_time < 0.16 else 1.0
 		# A hard break can defeat a shot against either jet. Keep the existing
@@ -199,9 +203,9 @@ func _physics_process(delta: float) -> void:
 	_update_motor(delta)
 
 	# Continuous segment proximity check so fast missiles never tunnel past targets.
-	if is_instance_valid(target) and target.get("alive") != false:
-		var closest := Geometry3D.get_closest_point_to_segment(target.global_position, previous, global_position)
-		if closest.distance_to(target.global_position) < PROXIMITY_RADIUS:
+	if chased:
+		var closest := closest_pass(chased, previous, global_position, delta)
+		if closest.distance_to(aim_point(chased)) < fuse_radius(chased) * hit_scale:
 			global_position = closest
 			_detonate()
 			return
@@ -217,15 +221,33 @@ func _physics_process(delta: float) -> void:
 			_detonate(EXPLOSION.Surface.WATER)
 		elif not hit.is_empty():
 			global_position = hit.position
-			_detonate(EXPLOSION.Surface.GROUND if hit.collider.collision_layer & 1 else EXPLOSION.Surface.AIR)
+			_detonate(EXPLOSION.Surface.GROUND if hit.collider.collision_layer & 1 else EXPLOSION.Surface.AIR, hit.collider)
+
+
+## Jets are chased by their exhaust, everything else by its center.
+static func aim_point(prey: Node3D) -> Vector3:
+	return prey.exhaust_position() if prey is CharacterBody3D else prey.global_position
+
+
+static func fuse_radius(prey: Node3D) -> float:
+	return JET_PROXIMITY_RADIUS if prey is CharacterBody3D else PROXIMITY_RADIUS
+
+
+## Where a missile came nearest during a step, relative to where its prey is now.
+## A jet can cover more than the fuse radius in one step, so its own motion counts.
+static func closest_pass(prey: Node3D, from: Vector3, to: Vector3, delta: float) -> Vector3:
+	var drift: Vector3 = prey.velocity * delta if prey is CharacterBody3D else Vector3.ZERO
+	return Geometry3D.get_closest_point_to_segment(aim_point(prey), from + drift, to)
 
 
 func _on_body_entered(body: Node3D) -> void:
 	if _armed:
-		_detonate(EXPLOSION.Surface.GROUND if body.collision_layer & 1 else EXPLOSION.Surface.AIR)
+		_detonate(EXPLOSION.Surface.GROUND if body.collision_layer & 1 else EXPLOSION.Surface.AIR, body)
 
 
-func _detonate(surface := EXPLOSION.Surface.AIR) -> void:
+## A direct hit always damages what it struck. Physics bodies trail fast jets by a tick,
+## so contact can happen outside a small blast radius.
+func _detonate(surface := EXPLOSION.Surface.AIR, struck: Node3D = null) -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	set_physics_process(false)
@@ -234,7 +256,7 @@ func _detonate(surface := EXPLOSION.Surface.AIR) -> void:
 	var hit := false
 	var shot_down := false
 	for node in get_tree().get_nodes_in_group(target_group):
-		if is_instance_valid(node) and node.global_position.distance_to(global_position) < BLAST_RADIUS:
+		if is_instance_valid(node) and (node == struck or node.global_position.distance_to(global_position) < BLAST_RADIUS * hit_scale):
 			if node.take_damage(DAMAGE, true):
 				hit = true
 				if node is CharacterBody3D and node.dead:

@@ -2,6 +2,7 @@ extends RefCounted
 ## Merges an imported aircraft into one light mesh for distant drawing. It uses the
 ## LODs Godot already generated on import, so any model in the catalog works.
 
+const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MAX_ERROR := 1.3 # Metres of LOD deviation. Under two pixels from 1 km away.
 const SKIPPED := ["cockpit", "chase_target"]
 
@@ -66,7 +67,27 @@ static func build(spec: Dictionary) -> ArrayMesh:
 	marker.shader = preload("res://shaders/far_marker.gdshader")
 	marker.render_priority = 120
 	mesh.surface_set_material(1, marker)
+
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, spark_arrays())
+	var spark := ShaderMaterial.new()
+	spark.shader = preload("res://shaders/far_jet_spark.gdshader")
+	spark.set_shader_parameter("exhaust", CATALOG.exhaust_center(spec))
+	spark.render_priority = 102
+	mesh.surface_set_material(2, spark)
 	return mesh
+
+
+## One quad for the engine glow at z = 0 and one for the sun glint at z = 1.
+static func spark_arrays() -> Array:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	var corners := PackedVector3Array()
+	for z in 2:
+		for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			corners.append(Vector3(corner.x, corner.y, z))
+	arrays[Mesh.ARRAY_VERTEX] = corners
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7])
+	return arrays
 
 
 static func _lod_indices(mesh: Mesh, surface: int, source: Array) -> PackedInt32Array:
