@@ -9,16 +9,6 @@ shader_parameter/sun_color = Color(1, 0.88, 0.72, 1)
 shader_parameter/zenith_color = Color(0.16, 0.34, 0.66, 1)
 shader_parameter/horizon_color = Color(0.68, 0.78, 0.88, 1)
 shader_parameter/haze_color = Color(0.6, 0.7, 0.82, 1)
-shader_parameter/shadow_color = Color(0.44, 0.5, 0.6, 1)
-shader_parameter/render_clouds = true
-shader_parameter/cloud_coverage = 0.52
-shader_parameter/cloud_density = 1.0
-shader_parameter/cloud_bottom = 1350.0
-shader_parameter/cloud_top = 3100.0
-shader_parameter/cloud_steps = 24
-shader_parameter/wind_speed = 1.0
-shader_parameter/eye_position = Vector3(0, 640, 0)
-shader_parameter/cloud_max_distance = 26000.0
 
 [sub_resource type="Sky" id="Sky_default"]
 sky_material = SubResource("ShaderMaterial_sky")

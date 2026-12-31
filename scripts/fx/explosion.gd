@@ -102,10 +102,7 @@ func _build_particles(fire: bool, lifetime: float, speed: float, scale_min: floa
 	quad.size = Vector2.ONE * 2.0
 	var material := ShaderMaterial.new()
 	material.shader = BLAST_SHADER
-	# The cloud volume draws at 100 and cannot read transparent particle depth.
-	# Composite the impact above it, retaining the regular terrain depth test.
-	if missile_hit or wreck_blast:
-		material.render_priority = 102 if fire else 101
+	material.render_priority = 102 if fire else 101
 	material.set_shader_parameter("brightness", 3.5 if fire else 1.0)
 	quad.material = material
 	particles.draw_pass_1 = quad
@@ -151,14 +148,10 @@ func _build_fragments() -> void:
 	streaks.process_material = process
 	var shard := BoxMesh.new()
 	shard.size = Vector3(0.7, 9.0, 0.7)
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.vertex_color_use_as_albedo = true
-	material.disable_fog = true
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/glow.gdshader")
 	material.render_priority = 103
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	material.albedo_color = Color(4.0, 3.0, 1.5)
+	material.set_shader_parameter("tint", Color(4.0, 3.0, 1.5))
 	shard.material = material
 	streaks.draw_pass_1 = shard
 	add_child(streaks)

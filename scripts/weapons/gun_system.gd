@@ -4,7 +4,9 @@ extends Node3D
 signal heat_changed(heat: float, overheated: bool)
 signal ammo_changed(count: int)
 
-const TRACER_MATERIAL_COLOR := Color(2.4, 1.65, 0.65, 0.95)
+const GLOW_SHADER := preload("res://shaders/glow.gdshader")
+const TRACER_SHADER := preload("res://shaders/tracer.gdshader")
+const TRACER_BOUNDS := AABB(Vector3.ONE * -16.0, Vector3.ONE * 32.0)
 const MAX_AMMO := 2400
 const FIRE_INTERVAL := 0.055
 const MAX_RANGE := 3200.0
@@ -26,9 +28,9 @@ var _burst_tail: AudioStreamPlayer3D
 var _burst_left := 0.0
 var _flash: OmniLight3D
 var _muzzle_flash_mesh: SphereMesh
-var _tracer_mesh: BoxMesh
-var _tracer_material: StandardMaterial3D
-var _flash_material: StandardMaterial3D
+var _tracer_mesh: QuadMesh
+var _tracer_material: ShaderMaterial
+var _flash_material: ShaderMaterial
 var _muzzle_points: Array[Marker3D] = []
 var _muzzle_flashes: Array[MeshInstance3D] = []
 
@@ -55,29 +57,17 @@ func build_effects() -> void:
 	_flash.position = Vector3(0, -0.05, -5.2)
 	add_child(_flash)
 
-	_tracer_mesh = BoxMesh.new()
-	_tracer_mesh.size = Vector3(0.32, 0.32, 18.0)
-	_tracer_material = StandardMaterial3D.new()
-	_tracer_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_tracer_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_tracer_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_tracer_material.albedo_color = TRACER_MATERIAL_COLOR
-	_tracer_material.emission_enabled = true
-	_tracer_material.emission = Color(1.0, 0.68, 0.25)
-	_tracer_material.emission_energy_multiplier = 3.2
-	_tracer_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tracer_mesh = QuadMesh.new()
+	_tracer_mesh.size = Vector2.ONE * 2.0
+	_tracer_material = ShaderMaterial.new()
+	_tracer_material.shader = TRACER_SHADER
 
 	_muzzle_flash_mesh = SphereMesh.new()
 	_muzzle_flash_mesh.radius = 0.42
 	_muzzle_flash_mesh.height = 1.4
-	_flash_material = StandardMaterial3D.new()
-	_flash_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_flash_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_flash_material.albedo_color = Color(2.2, 1.55, 0.6, 0.9)
-	_flash_material.emission_enabled = true
-	_flash_material.emission = Color(1.0, 0.72, 0.28)
-	_flash_material.emission_energy_multiplier = 3.5
+	_flash_material = ShaderMaterial.new()
+	_flash_material.shader = GLOW_SHADER
+	_flash_material.set_shader_parameter("tint", Color(2.2, 1.55, 0.6, 0.9))
 
 	for child in get_children():
 		if child is Marker3D:
@@ -238,6 +228,7 @@ func _spawn_tracer(start: Vector3, dir: Vector3, distance: float) -> void:
 	var tracer := MeshInstance3D.new()
 	tracer.mesh = _tracer_mesh
 	tracer.material_override = _tracer_material
+	tracer.custom_aabb = TRACER_BOUNDS
 	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	get_tree().current_scene.add_child(tracer)
 	tracer.global_position = start

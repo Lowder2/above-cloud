@@ -30,7 +30,7 @@ Every jet can release flares once every **four seconds**, with unlimited bursts.
 
 All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. The cannon fires along the nose, including while holding the target camera. When your missile detonates, **MISSILE HIT** confirms actual damage with a sharp blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
 
-Each missile leaves a [continuous smoke trail](../scripts/fx/missile_trail.gd) that follows its turns and disperses over 1.45 seconds. The animated exhaust shortens after the initial boost. Ignition plays at the launcher, while a separate 3D motor sound follows the missile and shifts pitch as it approaches or moves away. Missiles that reach the ground or the sea burst at the surface.
+Each missile leaves a [thick gray smoke trail](../scripts/fx/missile_trail.gd) that follows its turns, widens and disperses over five seconds. The animated exhaust shortens after the initial boost. Ignition plays at the launcher, while a separate 3D motor sound follows the missile and shifts pitch as it approaches or moves away. Missiles that reach the ground or the sea burst at the surface.
 
 ### Aircraft shootdowns
 
@@ -114,8 +114,51 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the shared map, player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. Future mission scenes can extend the flight world, set up objectives in `_start_mode()`, and listen to `enemy_lost`. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. |
 | Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to both jets and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, afterburners, and vapor. |
 | Weapons and targets | [Targeting](../scripts/weapons/targeting.gd) selects and tracks contacts, tests line of sight, and accumulates seeker lock separately from tracking. [Cannon](../scripts/weapons/gun_system.gd) uses a nose-aligned hitscan and draws tracers from alternating muzzle markers. [Launcher](../scripts/weapons/missile_launcher.gd) owns hardpoints, ammo, cooldown and reload. [Missile](../scripts/weapons/missile.gd) advances each physics tick and checks collision along its travel segment plus target proximity. [Balloons](../scripts/world/target_drone.gd) are bobbing practice targets with three hit points by default. |
-| Terrain and rendering | [Terrain](../scripts/world/terrain.gd) uses seeded height sampling, 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player in grid-sized steps. Both modes use a [depth-aware cloud volume](../scripts/world/cloud_volume.gd) whose density also drives light buffeting and speed loss. The menu uses the shared [sky shader](../shaders/sky.gdshader) and [cloud billboards](../scripts/world/cloud_field.gd). |
+| Terrain and rendering | [Terrain](../scripts/world/terrain.gd) uses seeded height sampling, 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player in grid-sized steps. Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
 | Feedback | [HUD](../scripts/ui/hud.gd) draws flight instruments, radar, target markers and lock, weapons, messages, and score. [AudioBank](../scripts/autoload/audio_bank.gd) caches and plays sounds. See [Sound](#sound). [Explosion](../scripts/fx/explosion.gd) and [spark](../scripts/fx/spark.gd) build transient effects. |
+
+## Clouds
+
+One layer of drifting cumulus sits between 1350 m and 3100 m. Its shape comes from three tiling noise textures in `assets/clouds/`, built by a [bake script](../assets/clouds/source/bake.py) that needs Python, NumPy and Pillow. Run `python assets/clouds/source/bake.py weather` to rebake one of them, then let Godot reimport it.
+
+Each frame is drawn in four steps:
+
+1. The [march](../shaders/cloud_march.gdshader) renders the clouds into a buffer at 34% to 60% of the screen resolution and blends it with the reprojected previous frames. Its noise is only meant to be seen after about 15 frames of blending.
+2. The [shadow map](../shaders/cloud_shadow.gdshader) records how much sun gets through the layer over 22 km around the camera. It updates every sixth frame.
+3. The [god rays](../shaders/cloud_rays.gdshader) follow each view ray through the air at a quarter of the resolution and record how much of it the sun reaches, using the shadow map below the layer and a short march inside it. Low quality skips them.
+4. The [composite](../shaders/cloud_composite.gdshader) lays clouds, shadows and god rays over the opaque scene. Aircraft inside the layer get their own short march, so they sink into cloud at the right depth.
+
+Things to know when changing them:
+
+- **Transparent effects draw after the clouds** and have no depth for the clouds to test. Every new effect shader should include [clouds.gdshaderinc](../shaders/clouds.gdshaderinc) and multiply its opacity by `cloud_veil()`, or it will shine through cloud. Use [glow.gdshader](../shaders/glow.gdshader) for simple additive light.
+- **Shape changes go in two places:** `cloud_density()` in the include and `density_at()` in the script. The cloud check below fails if they differ.
+- **God ray strength** is `RAY_ENERGY` in the script for lit air and `ray_shade` in the composite for shaded air. `CLOUD_HAZE` in the include sets how quickly shafts build up with distance.
+- **Reflection probes** must exclude `RENDER_LAYER`, because the composite only suits the main camera.
+- **Cost** is set by `QUALITY` in the script: buffer scale, step length, step limit, light samples and god ray steps.
+
+[Cloud check](../tests/clouds.gd) captures fixed views, reports frame times and compares the two densities. It needs a graphical renderer. Run it alone when measuring:
+
+```powershell
+godot --path . res://tests/clouds.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
+```
+
+On an RTX 4060 laptop at 1440p Ultra, whole frames in these views take 3 to 5.6 ms. God rays account for about 0.2 ms of that.
+
+## Smoke, tracers and vapor
+
+- **[Smoke trails](../scripts/fx/missile_trail.gd)** serve missiles, flares and wrecks, chosen by `kind`. Each puff is placed once, then the [smoke shader](../shaders/smoke_trail.gdshader) grows, lights and fades it as a small volume.
+- **[Tracers](../shaders/tracer.gdshader)** have a core bright enough to trigger the environment glow, plus a halo of their own, because Low quality turns glow off. They keep a minimum width on screen so distant rounds stay visible.
+- **[Wing vapor](../shaders/wing_vapor.gdshader)** is a volume over the wings that appears in hard turns. Wingtip trails start at lower G. The `VAPOR` constants in the [flight controller](../scripts/player/jet_controller.gd) set the speeds and G loads. Damp air near cloud makes both appear sooner.
+
+Effects must not call the global random functions while a fight is running. Gameplay rolls such as flare diversion share that stream, so use a separate `RandomNumberGenerator`.
+
+[Effect check](../tests/effects.gd) captures each effect from fixed viewpoints and needs a graphical renderer. `--only=launch,guns_side` limits the views:
+
+```powershell
+godot --path . res://tests/effects.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
+```
+
+On an RTX 4060 laptop at 1440p Ultra, full wing vapor adds about 0.3 ms. Flying through 16 smoke trails at once adds about 4.5 ms.
 
 ## Sound
 

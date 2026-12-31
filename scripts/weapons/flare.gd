@@ -21,9 +21,7 @@ func _ready() -> void:
 
 	var trail := TRAIL.new()
 	trail.source = self
-	trail.lifetime = 0.65
-	trail.width_scale = 0.48
-	trail.hot_trail = true
+	trail.kind = TRAIL.Kind.FLARE
 	get_tree().current_scene.add_child(trail)
 
 

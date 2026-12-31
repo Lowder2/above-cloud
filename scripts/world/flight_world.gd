@@ -51,7 +51,6 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = preload("res://shaders/sky.gdshader")
-	sky_material.set_shader_parameter("render_clouds", false)
 	sky.sky_material = sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL

@@ -27,9 +27,7 @@ func launch(jet: CharacterBody3D) -> void:
 	add_child(fire)
 	var smoke := TRAIL.new()
 	smoke.source = fire
-	smoke.lifetime = 2.2
-	smoke.width_scale = 2.4
-	smoke.wreck_trail = true
+	smoke.kind = TRAIL.Kind.WRECK
 	get_parent().add_child(smoke)
 
 	AudioBank.play_at("airframe_kill", global_position, 700.0, 5.0, self)

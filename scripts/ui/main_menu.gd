@@ -9,7 +9,8 @@ const FLIGHT_MODES := [
 const ENDLESS_MENU := preload("res://scripts/ui/endless_menu.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
-const CLOUDS := preload("res://scripts/world/cloud_field.gd")
+const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
+const ALTITUDE := 2750.0 # Level with the taller cloud tops.
 
 var _world: Node3D
 var _jet: Node3D
@@ -18,6 +19,7 @@ var _camera: Camera3D
 var _sky_material: ShaderMaterial
 var _env: Environment
 var _sun: DirectionalLight3D
+var _clouds: CLOUD_VOLUME
 var _time := 0.0
 var _hangar_cam_blend := 0.0
 var _controls_panel: PanelContainer
@@ -78,10 +80,6 @@ func _build_backdrop() -> void:
 	var sky := Sky.new()
 	_sky_material = ShaderMaterial.new()
 	_sky_material.shader = preload("res://shaders/sky.gdshader")
-	_sky_material.set_shader_parameter("cloud_coverage", 0.52)
-	_sky_material.set_shader_parameter("cloud_density", 0.6)
-	_sky_material.set_shader_parameter("cloud_bottom", 1350.0)
-	_sky_material.set_shader_parameter("cloud_top", 3100.0)
 	_sky_material.set_shader_parameter("haze_color", Color(0.60, 0.70, 0.82))
 	sky.sky_material = _sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
@@ -127,27 +125,28 @@ func _build_backdrop() -> void:
 	ocean.position.y = -120.0
 	world.add_child(ocean)
 
-	var clouds: Node3D = CLOUDS.new()
-	world.add_child(clouds)
-	clouds.set_sun(_sun.global_basis.z, Color(0.62, 0.72, 0.84))
+	_clouds = CLOUD_VOLUME.new()
+	world.add_child(_clouds)
+	_clouds.set_lighting(_sun.global_basis.z, Color(1.0, 0.86, 0.70))
 
 	_spawn_preview_jet(_selected_id)
 
 	var probe := ReflectionProbe.new()
 	probe.size = Vector3(1700, 900, 1700)
-	probe.position = Vector3(0, 940, 0)
+	probe.position = Vector3(0, ALTITUDE - 70.0, 0)
 	probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
 	probe.intensity = 0.7
 	probe.box_projection = true
+	probe.cull_mask &= ~CLOUD_VOLUME.RENDER_LAYER
 	world.add_child(probe)
 
 	_camera = Camera3D.new()
 	_camera.fov = 58.0
-	_camera.far = 16000.0
+	_camera.far = 24000.0
 	_camera.near = 0.5
 	world.add_child(_camera)
 	_camera.current = true
-	_camera.position = Vector3(-40, 990, -160)
+	_camera.position = Vector3(-40, ALTITUDE - 20.0, -160)
 
 
 
@@ -688,10 +687,8 @@ func _process(delta: float) -> void:
 	_time += delta
 	if _jet == null or _camera == null:
 		return
-	if _sky_material:
-		_sky_material.set_shader_parameter("eye_position", _camera.global_position)
 	var angle := _time * 0.16
-	var jet_pos := Vector3(cos(angle) * 220.0, 1010.0 + sin(angle * 1.9) * 26.0, sin(angle) * 220.0)
+	var jet_pos := Vector3(cos(angle) * 220.0, ALTITUDE + sin(angle * 1.9) * 26.0, sin(angle) * 220.0)
 	var tangent := Vector3(-sin(angle), cos(angle * 1.9) * 0.22, cos(angle)).normalized()
 	_jet.position = jet_pos
 	_jet.look_at(jet_pos + tangent, Vector3.UP)
@@ -705,7 +702,7 @@ func _process(delta: float) -> void:
 	var b := smoothstep(0.0, 1.0, _hangar_cam_blend)
 
 	var cam_angle := angle - 1.1
-	var orbit_cam := Vector3(cos(cam_angle) * 170.0, 1000.0 + sin(_time * 0.21) * 18.0, sin(cam_angle) * 170.0)
+	var orbit_cam := Vector3(cos(cam_angle) * 170.0, ALTITUDE - 10.0 + sin(_time * 0.21) * 18.0, sin(cam_angle) * 170.0)
 	# Hero showcase angle when picking an aircraft: elevated top-3/4 framing offset so the jet sits clear of the right panel.
 	var side_dir := tangent.cross(Vector3.UP).normalized()
 	var showcase_cam := jet_pos + tangent * 34.0 + side_dir * 42.0 + Vector3.UP * 36.0
@@ -718,7 +715,7 @@ func _process(delta: float) -> void:
 
 
 func on_quality_changed(level: int) -> void:
-	if _sky_material:
-		_sky_material.set_shader_parameter("cloud_steps", [7, 9, 13, 17][clampi(level, 0, 3)])
+	if _clouds:
+		_clouds.set_quality(level)
 	if _sun:
 		_sun.directional_shadow_max_distance = [250.0, 500.0, 800.0, 1100.0][clampi(level, 0, 3)]

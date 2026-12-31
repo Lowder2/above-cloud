@@ -8,7 +8,9 @@ extends Node3D
 
 const AFTERBURNER_SHADER := preload("res://shaders/afterburner.gdshader")
 const VAPOR_TRAIL_SHADER := preload("res://shaders/vapor_trail.gdshader")
-const TRAIL_HISTORY := 0.28
+const WING_VAPOR_SHADER := preload("res://shaders/wing_vapor.gdshader")
+const TRAIL_HISTORY := 0.55
+const VAPOR_FLOW := 34.0 # Meters per second. True airspeed would only strobe.
 
 var aircraft_spec: Dictionary = {}
 
@@ -59,12 +61,15 @@ var _core_base_energies: Array[float] = []
 # Vapor & exhaust trails
 class TrailSample:
 	var pose: Transform3D
-	var strength: Vector3
+	var strength: Vector2 # Wingtips, exhaust.
 	var age := 0.0
 
 var _trail_samples: Array[TrailSample] = []
 var _trail_mesh := ImmediateMesh.new()
 var _trail_styles: Array[Dictionary] = []
+var _wing_vapor: MeshInstance3D
+var _wing_vapor_level := 0.0
+var _wing_vapor_flow := float(get_instance_id() % 1000) * 0.1
 
 
 func configure(spec: Dictionary) -> void:
@@ -345,8 +350,7 @@ func _build_trails(exhaust_positions: Array[Vector3]) -> void:
 			exhaust_anchor = Vector3(0.0, 0.0, box.end.z)
 
 	_trail_styles = [
-		{ "anchor": body_anchor, "mirrored": true, "lifetime": 0.11, "width": Vector2(0.44, 1.25), "color": Color(0.95, 0.98, 1.0, 0.22) },
-		{ "anchor": tip_anchor, "mirrored": true, "lifetime": TRAIL_HISTORY, "width": Vector2(0.14, 0.44), "color": Color(0.95, 0.98, 1.0, 0.28) },
+		{ "anchor": tip_anchor, "mirrored": true, "lifetime": TRAIL_HISTORY, "width": Vector2(0.10, 0.95), "color": Color(0.84, 0.88, 0.93, 0.42) },
 		{ "anchor": exhaust_anchor, "mirrored": absf(exhaust_anchor.x) > 0.08, "lifetime": 0.14, "width": Vector2(0.28, 0.72), "color": Color(0.83, 0.87, 0.94, 0.16) },
 	]
 
@@ -357,9 +361,50 @@ func _build_trails(exhaust_positions: Array[Vector3]) -> void:
 	vapor_mat.shader = VAPOR_TRAIL_SHADER
 	trails.material_override = vapor_mat
 	add_child(trails)
+	_build_wing_vapor(body_anchor, tip_anchor)
+
+
+func _build_wing_vapor(root: Vector3, tip: Vector3) -> void:
+	var from := Vector3(-tip.x - 0.4, minf(root.y, tip.y) - 0.5, root.z - 2.6)
+	var to := Vector3(tip.x + 0.4, root.y + 2.6, tip.z + 7.0)
+	var box := BoxMesh.new()
+	box.size = to - from
+	# Bake the offset into the mesh so the shader works in the jet's own space.
+	var arrays := box.get_mesh_arrays()
+	var corners: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in corners.size():
+		corners[i] += (from + to) * 0.5
+	arrays[Mesh.ARRAY_VERTEX] = corners
+	var volume := ArrayMesh.new()
+	volume.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	var material := ShaderMaterial.new()
+	material.shader = WING_VAPOR_SHADER
+	material.set_shader_parameter("root", root)
+	material.set_shader_parameter("tip", tip)
+	material.set_shader_parameter("box_from", from)
+	material.set_shader_parameter("box_to", to)
+	_wing_vapor = MeshInstance3D.new()
+	_wing_vapor.mesh = volume
+	_wing_vapor.material_override = material
+	_wing_vapor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wing_vapor.visible = false
+	add_child(_wing_vapor)
+
+
+func _update_wing_vapor(level: float, delta: float) -> void:
+	# Condensation snaps in with the pull and lingers for a moment after it.
+	_wing_vapor_level = lerpf(_wing_vapor_level, level, 1.0 - exp(-(14.0 if level > _wing_vapor_level else 5.0) * delta))
+	_wing_vapor.visible = _wing_vapor_level > 0.02
+	if _wing_vapor.visible:
+		_wing_vapor_flow = fmod(_wing_vapor_flow + VAPOR_FLOW * delta, 10000.0)
+		var material := _wing_vapor.material_override as ShaderMaterial
+		material.set_shader_parameter("level", _wing_vapor_level)
+		material.set_shader_parameter("flow", _wing_vapor_flow)
 
 
 func update_trails(body_level: float, tip_level: float, exhaust_level: float, delta: float) -> void:
+	_update_wing_vapor(body_level, delta)
 	for sample in _trail_samples:
 		sample.age += delta
 	while not _trail_samples.is_empty() and _trail_samples.back().age >= TRAIL_HISTORY:
@@ -367,7 +412,7 @@ func update_trails(body_level: float, tip_level: float, exhaust_level: float, de
 
 	var sample := TrailSample.new()
 	sample.pose = global_transform
-	sample.strength = Vector3(body_level, tip_level, exhaust_level)
+	sample.strength = Vector2(tip_level, exhaust_level)
 	_trail_samples.push_front(sample)
 
 	_trail_mesh.clear_surfaces()
@@ -432,6 +477,8 @@ func _draw_trail(channel: int, side: float, eye: Vector3, to_local_space: Transf
 
 
 func clear_trails() -> void:
+	_wing_vapor_level = 0.0
+	_wing_vapor.visible = false
 	if _trail_samples.is_empty():
 		return
 	_trail_samples.clear()
