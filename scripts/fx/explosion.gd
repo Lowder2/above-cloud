@@ -5,6 +5,7 @@ const BLAST_SHADER := preload("res://shaders/blast.gdshader")
 
 @export var blast_scale := 1.0
 var missile_hit := false
+var wreck_blast := false
 var _key_light: OmniLight3D
 
 
@@ -12,7 +13,7 @@ func _ready() -> void:
 	_build_particles(true, 0.70, 49.0, 2.8, 9.0)
 	_build_particles(false, 2.8, 16.0, 6.0, 12.0)
 	_build_debris()
-	if missile_hit:
+	if wreck_blast or (missile_hit and blast_scale >= 1.0):
 		_build_fragments()
 
 	_key_light = OmniLight3D.new()
@@ -33,7 +34,7 @@ func _ready() -> void:
 	else:
 		var boom := AudioStreamPlayer3D.new()
 		boom.stream = AudioBank.stream("explosion")
-		boom.unit_size = 55.0
+		boom.unit_size = 150.0 if wreck_blast else 55.0
 		boom.max_distance = 3000.0
 		boom.volume_db = 4.0
 		boom.pitch_scale = randf_range(0.85, 1.1)
@@ -86,7 +87,7 @@ func _build_particles(fire: bool, lifetime: float, speed: float, scale_min: floa
 	material.shader = BLAST_SHADER
 	# The cloud volume draws at 100 and cannot read transparent particle depth.
 	# Composite the impact above it, retaining the regular terrain depth test.
-	if missile_hit:
+	if missile_hit or wreck_blast:
 		material.render_priority = 102 if fire else 101
 	material.set_shader_parameter("brightness", 3.5 if fire else 1.0)
 	quad.material = material

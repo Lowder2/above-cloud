@@ -33,6 +33,7 @@ var stick := Vector3.ZERO
 var power := 0.0
 var fire_gun := false
 var fire_missile := false
+var drop_flares := false
 var mode := Mode.SEARCH
 var difficulty: Difficulty
 var aircraft_id: String
@@ -75,6 +76,7 @@ func on_target_changed(_target: Node3D) -> void:
 func update(jet: CharacterBody3D, delta: float) -> void:
 	fire_gun = false
 	fire_missile = false
+	drop_flares = false
 	_commit_left -= delta
 	_extend_left -= delta
 	_salvo_left -= delta
@@ -82,19 +84,21 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_pause_left -= delta
 	_sample_in -= delta
 	_age += delta
+	# The inbound warning works even without an offensive target.
+	var sampling := _sample_in <= 0.0
+	var evade := false
+	if sampling:
+		_sample_in = _skill.reaction
+		drop_flares = jet.missile_inbound()
+		evade = drop_flares and not _warned
+		_warned = drop_flares
+
 	# The flight controller ticks before its sensor can discard a freed contact.
 	var target: Variant = jet.targeting.tracked
-	var evade := false
 	if not is_instance_valid(target) or target.dead or target.invulnerable > 0.0:
 		_age = INF
 		_extend_left = 0.0
-	elif _sample_in <= 0.0:
-		_sample_in = _skill.reaction
-		# The same warning as the HUD, sampled at this pilot's reaction interval.
-		# No knowledge of the shooter's controls or the missile's trajectory.
-		var incoming: bool = jet.missile_inbound()
-		evade = incoming and not _warned
-		_warned = incoming
+	elif sampling:
 		if jet.targeting.has_line_of_sight(target):
 			_contact = target.global_position
 			_motion = target.velocity

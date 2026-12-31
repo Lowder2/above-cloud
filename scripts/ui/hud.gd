@@ -115,6 +115,9 @@ func _draw_hud() -> void:
 	var view := canvas.size
 	if view.x < 64.0 or view.y < 64.0:
 		return
+	if jet.dead:
+		_draw_crash(view)
+		return
 	_draw_center(view)
 	_draw_gun_reticle(view)
 	_draw_ladder(view)
@@ -127,8 +130,6 @@ func _draw_hud() -> void:
 	_draw_score(view)
 	_draw_message(view)
 	_draw_help(view)
-	if jet.dead:
-		_draw_crash(view)
 
 
 func _text(pos: Vector2, text: String, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
@@ -488,11 +489,14 @@ func _draw_stores(view: Vector2) -> void:
 	var damage := damage_percent()
 	var damage_color := RED if damage >= 75 else AMBER if damage >= 50 else GREEN
 	var missile_color := AMBER if launcher.reloading or ready < 1.0 else GREEN
-	_draw_counter(origin, "GUN", str(gun.ammo), RED if gun.ammo == 0 or gun.overheated else GREEN)
-	_draw_counter(origin + Vector2(0, 34), "MSL", str(launcher.ammo), missile_color)
+	_draw_counter(origin - Vector2(0, 34), "GUN", str(gun.ammo), RED if gun.ammo == 0 or gun.overheated else GREEN)
+	_draw_counter(origin, "MSL", str(launcher.ammo), missile_color)
+	var cooling := not is_zero_approx(jet.flare_cooldown)
+	var status := "%.1fs" % (ceilf(jet.flare_cooldown * 10.0) / 10.0) if cooling else "READY"
+	_draw_counter(origin + Vector2(0, 34), "FLR", status, AMBER if cooling else GREEN)
 	_draw_counter(origin + Vector2(0, 68), "DMG", "%d%%" % damage, damage_color)
 	if launcher.reloading:
-		_text(origin + Vector2(70, 34), "RLD", 16, AMBER)
+		_text(origin + Vector2(70, 0), "RLD", 16, AMBER)
 
 	var nose := origin + Vector2(88, 94)
 	_draw_airframe(nose, jet.aircraft_spec.id.begins_with("mig21"), damage)
@@ -621,13 +625,14 @@ func _draw_help(view: Vector2) -> void:
 	if help_time <= 0.0:
 		return
 	var alpha := clampf(help_time * 0.6, 0.0, 1.0)
-	var panel := Rect2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE - 160, RADAR_SIZE, 118)
+	var panel := Rect2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE - 180, RADAR_SIZE, 138)
 	canvas.draw_rect(panel, Color(0.01, 0.05, 0.04, 0.55 * alpha))
 	canvas.draw_rect(panel, Color(0.4, 0.9, 0.6, 0.3 * alpha), false, 1.0)
 	var lines := [
 		"W/S  PITCH      A/D  ROLL",
 		"Q/E  RUDDER     SHIFT  THROTTLE",
 		"SPACE  MISSILE  RMB/F  CANNON",
+		"G / RSB  FLARES",
 		"C  CAMERA   M  MOUSE FLIGHT",
 		"R  RESPAWN  ESC  PAUSE & SETTINGS",
 	]
@@ -639,6 +644,6 @@ func _draw_help(view: Vector2) -> void:
 
 func _draw_crash(view: Vector2) -> void:
 	canvas.draw_rect(Rect2(Vector2.ZERO, view), Color(0.25, 0.02, 0.01, 0.16))
-	var c := Vector2(view.x * 0.5, view.y * 0.46)
+	var c := Vector2(view.x * 0.5, view.y * 0.18)
 	_text(Vector2(c.x - 300.0, c.y), "AIRFRAME LOST", 40, RED, HORIZONTAL_ALIGNMENT_CENTER, 600.0)
 	_text(Vector2(c.x - 300.0, c.y + 40.0), "RECOVERY IN %.1f  -  R TO RESPAWN" % maxf(jet._respawn_left, 0.0), 15, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 600.0)
