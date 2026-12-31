@@ -116,8 +116,8 @@ func _launch() -> void:
 	missile.direction = -spawn.basis.z
 	var targeting := jet.get_node("Targeting")
 	missile.target = targeting.tracked if is_instance_valid(targeting.tracked) else null
-	# Either pilot needs a full lock for guidance against aircraft.
-	if missile.target is CharacterBody3D and not targeting.has_firing_lock():
+	# Either pilot needs a full lock for guidance. Only balloons do without.
+	if missile.target and missile.target.needs_lock and not targeting.has_firing_lock():
 		missile.target = null
 	missile.speed = launch_speed
 	scene.add_child(missile)

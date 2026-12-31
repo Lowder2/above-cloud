@@ -1,8 +1,8 @@
 extends RefCounted
 ## Registry of selectable GLB aircraft models for Free Flight and the main menu preview.
-## Auto-discovers .glb / .gltf models placed in res://assets/models/.
+## Auto-discovers .glb / .gltf models placed in the folders of res://assets/models/aircraft/.
 
-const MODELS_DIR := "res://assets/models"
+const MODELS_DIR := "res://assets/models/aircraft"
 const DEFAULT_ID := "f35a"
 
 ## Handling follows Ace Combat 7. Top speeds, acceleration, High-G gain, turn, roll and yaw
@@ -458,10 +458,8 @@ static func get_all() -> Array[Dictionary]:
 	if not _entries.is_empty():
 		return _entries
 	var list: Array[Dictionary] = []
-	var files := _list_model_files()
-	files.sort()
-	for file_name: String in files:
-		list.append(_entry_for_file(file_name))
+	for path in _list_model_files():
+		list.append(_entry_for_file(path))
 	_entries = list
 	return list
 
@@ -500,29 +498,21 @@ static func wing_sweep(spec: Dictionary, speed: float) -> float:
 	return deg_to_rad(wing.angle) * smoothstep(wing.from, wing.to, speed)
 
 
+## Paths of all models, sorted by file name. Each aircraft has a folder for its paint schemes and textures.
 static func _list_model_files() -> Array[String]:
-	var found: Dictionary = {}
+	var found: Array[String] = []
 	# ResourceLoader.list_directory works in both editor and exported builds (Godot 4.4+).
-	for raw_name: String in ResourceLoader.list_directory(MODELS_DIR):
-		var clean := _normalize_model_filename(raw_name)
-		if not clean.is_empty():
-			found[clean] = true
-	# Also check DirAccess so freshly dropped files appear in editor before re-export.
-	var dir := DirAccess.open(MODELS_DIR)
-	if dir:
-		dir.list_dir_begin()
-		var entry := dir.get_next()
-		while entry != "":
-			if not dir.current_is_dir():
-				var clean := _normalize_model_filename(entry)
-				if not clean.is_empty():
-					found[clean] = true
-			entry = dir.get_next()
-		dir.list_dir_end()
-	var result: Array[String] = []
-	for key: String in found.keys():
-		result.append(key)
-	return result
+	for folder: String in ResourceLoader.list_directory(MODELS_DIR):
+		if not folder.ends_with("/"):
+			continue
+		var path := MODELS_DIR.path_join(folder)
+		# Also check DirAccess so freshly dropped files appear in editor before re-export.
+		for raw_name: String in ResourceLoader.list_directory(path) + DirAccess.get_files_at(path):
+			var clean := _normalize_model_filename(raw_name)
+			if not clean.is_empty() and not found.has(path.path_join(clean)):
+				found.append(path.path_join(clean))
+	found.sort_custom(func(a, b): return a.get_file() < b.get_file())
+	return found
 
 
 static func _normalize_model_filename(raw_name: String) -> String:
@@ -537,8 +527,8 @@ static func _normalize_model_filename(raw_name: String) -> String:
 	return ""
 
 
-static func _entry_for_file(file_name: String) -> Dictionary:
-	var model_path := MODELS_DIR.path_join(file_name)
+static func _entry_for_file(model_path: String) -> Dictionary:
+	var file_name := model_path.get_file()
 	var base: String = file_name.get_basename()
 	var fallback_id := base.to_lower().replace(" ", "_").replace("-", "_")
 	var entry: Dictionary = {
@@ -547,7 +537,7 @@ static func _entry_for_file(file_name: String) -> Dictionary:
 		"short_name": base.to_upper(),
 		"role": "CUSTOM AIRFRAME",
 		"propulsion": "GLB MODEL",
-		"description": "External 3D model loaded from assets/models/%s." % file_name,
+		"description": "External 3D model loaded from %s." % model_path.trim_prefix("res://"),
 		"source_label": "GLB MODEL  •  %s" % file_name,
 		"model_path": model_path,
 		"cockpit_offset": Vector3(0.0, 1.05, -5.5),

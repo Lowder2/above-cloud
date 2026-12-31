@@ -102,7 +102,7 @@ func _find_target() -> Node3D:
 			continue
 		var to_target: Vector3 = node.global_position - jet.global_position
 		var score := forward.dot(to_target.normalized()) - to_target.length() / max_range * 0.35
-		if node is CharacterBody3D:
+		if node.is_aircraft:
 			score += 1.0
 		if score > best_score:
 			best_score = score
@@ -111,17 +111,20 @@ func _find_target() -> Node3D:
 
 
 ## The ordered target, or the hostile jet nearest to the unit being escorted.
-func _find_ordered_target() -> CharacterBody3D:
+func _find_ordered_target() -> Node3D:
 	if not is_instance_valid(jet.pilot.subject):
 		return null
 	var subject: Node3D = jet.pilot.subject
 	var contacts: Array = [subject] if jet.pilot.order == jet.pilot.Order.ATTACK else get_tree().get_nodes_in_group(jet.target_group)
-	var best: CharacterBody3D
+	var best: Node3D
 	var closest := INF
 	for node in contacts:
-		if not node is CharacterBody3D or node.dead or node.invulnerable > 0.0 or not jet.pilot.may_fight(jet, node):
+		# Pilots only fight surface units they were told to attack.
+		if not node.is_aircraft and node != subject:
 			continue
-		if not node.pilot and not jet.battle.can_hunt_player(jet):
+		if node.dead or node.invulnerable > 0.0 or not jet.pilot.may_fight(jet, node):
+			continue
+		if node == jet.battle.player and not jet.battle.can_hunt_player(jet):
 			continue
 		var distance: float = node.global_position.distance_to(subject.global_position)
 		if distance < closest and _is_valid_target(node, 180.0, persist_range):
@@ -141,7 +144,7 @@ func _find_ai_target() -> CharacterBody3D:
 	var sampled := nodes.size() > MAX_CANDIDATES
 	for i in mini(nodes.size(), MAX_CANDIDATES):
 		var node: Node = nodes.pick_random() if sampled else nodes[i]
-		if not node is CharacterBody3D or not node.pilot or node.dead or node.invulnerable > 0.0:
+		if not node.is_aircraft or not node.pilot or node.dead or node.invulnerable > 0.0:
 			continue
 		var distance: float = position.distance_to(node.global_position)
 		if distance > persist_range:

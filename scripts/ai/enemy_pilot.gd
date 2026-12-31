@@ -74,6 +74,14 @@ const STATION_LEAD := 2.5 # Seconds ahead of the station to aim for.
 const ESCORT_REACH := 2500.0 # Hostiles this close to the protected unit are engaged.
 const ESCORT_LEASH := 3500.0 # Beyond this, the escort breaks off and returns.
 const ESCORT_OFFSET := Vector3(90.0, 20.0, 90.0)
+## Attack runs on surface units: fly in high, dive from the range where missiles lock,
+## pass over the target and open enough distance for the next run.
+const STRIKE_HEIGHT := 700.0
+const STRIKE_DIVE := 2400.0
+const STRIKE_TURN := 2700.0
+const STRIKE_BREAK := 500.0
+const STRIKE_ANGLE := 1.0 # Radians off the nose at which a run is given up.
+const STRIKE_AIM := 0.6 # Share of the usual wait before a missile, since a run is short.
 
 var stick := Vector3.ZERO
 var power := 0.0
@@ -124,6 +132,8 @@ var _route_loops := false
 var _leg := 0
 var _offset := Vector3.ZERO
 var _lead_heading := Vector3.FORWARD
+var _strike_away := false # Leaving the target after a run.
+var _diving := false # From the start of a dive until level again, even if the order ends.
 
 
 func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
@@ -158,13 +168,14 @@ func follow_route(points: Array, radius := ROUTE_RADIUS, speed := 0.0, loops := 
 	_leg = 0
 
 
-## Fight only this jet until it is lost.
-func attack(target: CharacterBody3D) -> void:
+## Fight only this target until it is lost. It may be a jet or a surface unit.
+func attack(target: Node3D) -> void:
 	_take_order(Order.ATTACK, target)
 
 
-## Fly beside a jet, fight hostiles that come near it, then return to it.
-func escort(unit: CharacterBody3D, offset := ESCORT_OFFSET) -> void:
+## Fly beside a jet, or circle above a surface unit. Fight hostile jets that come near it,
+## then return to it.
+func escort(unit: Node3D, offset := ESCORT_OFFSET) -> void:
 	_take_order(Order.ESCORT, unit)
 	_offset = offset
 
@@ -197,6 +208,7 @@ func _take_order(new_order: Order, about: Node3D = null) -> void:
 	subject = about
 	_extend_left = 0.0
 	_commit_left = 0.0
+	_strike_away = false
 	if not _shows_off():
 		act = Act.NONE
 		_act_left = 0.0
@@ -207,9 +219,13 @@ func _has_orders() -> bool:
 	return order == Order.FOLLOW_ROUTE or is_instance_valid(subject)
 
 
-## Only pilots who fight on their own terms fly preset moves.
+## Only pilots who fight other jets on their own terms fly preset moves.
 func _shows_off() -> bool:
-	return order == Order.FREE or order == Order.ATTACK
+	return order == Order.FREE or (order == Order.ATTACK and not _strikes_surface())
+
+
+func _strikes_surface() -> bool:
+	return order == Order.ATTACK and is_instance_valid(subject) and not subject.is_aircraft
 
 
 ## Pilots never reach points beyond the edge of the map or inside a hill.
@@ -251,10 +267,33 @@ func _order_course(jet: CharacterBody3D, profile: Dictionary) -> Vector3:
 			var pace: float = _route_speed if _route_speed > 0.0 else profile.corner_speed + 60.0
 			return _toward(jet, _route[_leg] - jet.global_position, profile) * pace
 		Order.ATTACK:
-			if not subject.pilot and not jet.battle.can_hunt_player(jet):
-				return _loiter_direction(jet) * (profile.corner_speed + 60.0)
+			if subject == jet.battle.player and not jet.battle.can_hunt_player(jet):
+				return _loiter_direction(jet, subject.global_position) * (profile.corner_speed + 60.0)
 			return _toward(jet, subject.current_position() - jet.global_position, profile) * profile.speed_max
+		Order.ESCORT:
+			if not subject.is_aircraft:
+				return _loiter_direction(jet, subject.current_position()) * (profile.corner_speed + 60.0)
 	return _station_course(jet, profile)
+
+
+## One pass after another over a surface unit. Its position is known without seeing it.
+func _strike_course(jet: CharacterBody3D, profile: Dictionary) -> Vector3:
+	var offset: Vector3 = subject.aim_point() - jet.global_position
+	var distance := Vector2(offset.x, offset.z).length()
+	var heading := -jet.global_basis.z
+	if _strike_away:
+		_strike_away = distance < STRIKE_TURN
+	elif distance < STRIKE_BREAK or (distance < STRIKE_DIVE and heading.angle_to(offset) > STRIKE_ANGLE):
+		_strike_away = true
+		_extend_heading = _flat(heading)
+	mode = Mode.ORDER
+	if _strike_away:
+		return _toward(jet, _extend_heading * STRIKE_DIVE + Vector3.UP * (offset.y + STRIKE_HEIGHT), profile) * profile.speed_max
+	if distance > STRIKE_DIVE:
+		return _toward(jet, offset + Vector3.UP * STRIKE_HEIGHT, profile) * profile.speed_max
+	mode = Mode.PURSUE
+	_diving = true
+	return offset.normalized() * (profile.corner_speed + 60.0)
 
 
 ## Head for a point, climbing early enough to clear the ground on the way.
@@ -344,6 +383,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	var home: Vector3 = jet.stage.return_point - jet.global_position
 	var direction := home.normalized()
 	var desired_speed := cruise
+	_diving = _diving and (_strikes_surface() or heading.y < -0.05)
 	var recovering := _needs_pullout(jet, profile)
 	var returning: bool = Vector2(jet.position.x, jet.position.z).length() > jet.stage.radius - EDGE_MARGIN or jet.position.y > jet.stage.ceiling - CEILING_MARGIN
 	if recovering:
@@ -362,6 +402,11 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		_extend_left = 0.0
 		direction = _act_direction(jet)
 		desired_speed = _act_speed(jet, profile)
+	elif not returning and _strikes_surface():
+		_extend_left = 0.0
+		var course := _strike_course(jet, profile)
+		direction = course.normalized()
+		desired_speed = course.length()
 	elif not returning and _age > 2.5 and _has_orders():
 		mode = Mode.ORDER
 		_extend_left = 0.0
@@ -373,7 +418,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		act = Act.NONE
 		_extend_left = 0.0
 		if jet.is_enemy and target == null and not returning:
-			direction = _loiter_direction(jet)
+			direction = _loiter_direction(jet, jet.battle.player.global_position)
 	elif _extend_left > 0.0:
 		mode = Mode.EXTEND
 		direction = _extend_heading
@@ -613,9 +658,9 @@ func _break_direction(jet: CharacterBody3D, incoming: Vector3) -> Vector3:
 	return across.normalized()
 
 
-## Circle near the player while waiting for a place among the hunters or an ally to fight.
-func _loiter_direction(jet: CharacterBody3D) -> Vector3:
-	var center: Vector3 = jet.battle.player.global_position
+## Circle around a unit being guarded, or around the player while waiting for a place among
+## the hunters or an ally to fight.
+func _loiter_direction(jet: CharacterBody3D, center: Vector3) -> Vector3:
 	var outward := Vector3(jet.global_position.x - center.x, 0.0, jet.global_position.z - center.z)
 	var error := outward.length() / _orbit_radius - 1.0
 	outward = outward.normalized()
@@ -631,8 +676,9 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 	var obstacle: float = _terrain.obstacle_ahead(pos, forward * jet.speed * OBSTACLE_WARNING)
 	if act == Act.LOW and _act_left > 0.0 and obstacle < pos.y:
 		return false # The low pass follows the terrain by itself.
-	# Preset moves and orders are rehearsed, so even a Novice starts their pullout in time.
-	if difficulty == Difficulty.NOVICE and act == Act.NONE and order == Order.FREE:
+	# A Novice only forgets the ground while chasing someone in a fight of their own.
+	var chasing := order == Order.FREE and act == Act.NONE and not _diving and _age <= 2.5
+	if difficulty == Difficulty.NOVICE and chasing:
 		return pos.y < 24.0 and forward.y < 0.0
 
 	# Allow time to roll and arrest the descent. The slower-turning MiG must
@@ -688,7 +734,8 @@ func _engage(jet: CharacterBody3D, delta: float) -> void:
 	var distance := offset.length()
 	if distance > 280.0 and jet.targeting.has_firing_lock():
 		_lock_time += delta
-		if _lock_time >= _skill.missile_delay and _salvo_left <= 0.0 and jet.launcher.can_fire():
+		var delay: float = _skill.missile_delay * (STRIKE_AIM if _strikes_surface() else 1.0)
+		if _lock_time >= delay and _salvo_left <= 0.0 and jet.launcher.can_fire():
 			fire_missile = true
 			_salvo_left = _skill.salvo_gap
 			_lock_time = 0.0

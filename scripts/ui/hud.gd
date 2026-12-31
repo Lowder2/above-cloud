@@ -4,6 +4,7 @@ extends CanvasLayer
 const AIRFRAME_ICON := preload("res://scripts/ui/airframe_icon.gd")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const OBJECTIVE := preload("res://scripts/missions/objective.gd")
+const TARGET := preload("res://scripts/weapons/target.gd")
 const GREEN := Color("86ff9a")
 const DIM := Color("b0e7c1")
 const WHITE := Color("edf9f7")
@@ -283,7 +284,7 @@ func _draw_gun_reticle(view: Vector2) -> void:
 		return
 
 	# Amber means a round fired now will hit if the target holds its turn.
-	var aligned: bool = aim_world.distance_to(gun.position_of(gun_target)) <= gun.TARGET_HIT_RADIUS
+	var aligned: bool = aim_world.distance_to(TARGET.hull_point(gun_target, aim_world, aim_world)) <= gun_target.hit_radius
 	var color := AMBER if aligned else GREEN
 	var r := 16.0 if aligned else 13.0
 	var range_frac := clampf(1.0 - (target_dist / gun_range), 0.05, 1.0)
@@ -442,8 +443,8 @@ func _draw_radar(view: Vector2) -> void:
 		var relative := Vector2(offset.x, offset.z).rotated(-heading) * (RADAR_PX_PER_KM / 1000.0)
 		var pos := _radar_position(c, scope, relative)
 		var clipped := not pos.is_equal_approx(c + relative)
-		if node is CharacterBody3D:
-			var color := CYAN if node.is_in_group("allies") else RED
+		var color := CYAN if node.is_in_group("allies") else RED
+		if node.is_aircraft:
 			var axis := Vector2.UP.rotated(deg_to_rad(node.get_heading_degrees()) - heading)
 			var wing := axis.orthogonal() * 4.0
 			var triangle := PackedVector2Array([pos + axis * 7, pos - axis * 5 + wing, pos - axis * 5 - wing])
@@ -454,7 +455,7 @@ func _draw_radar(view: Vector2) -> void:
 				canvas.draw_colored_polygon(triangle, color)
 		else:
 			var square := Rect2(pos - Vector2(4, 4), Vector2(8, 8))
-			canvas.draw_rect(square, RED if node == tracked else AMBER, not clipped)
+			canvas.draw_rect(square, color if node.needs_lock or node == tracked else AMBER, not clipped)
 		if node == tracked:
 			_arc(pos, 8, 0, TAU, 32, WHITE, 1.4)
 	if waypoint != null:
@@ -463,12 +464,12 @@ func _draw_radar(view: Vector2) -> void:
 		_diamond(_radar_position(c, scope, relative), 6.0, AMBER, 1.8)
 
 
-## Contacts to draw one by one. In a large battle that is only the detailed jets.
+## Contacts to draw one by one. In a large battle that is the detailed jets and the surface units.
 ## The rest use far_marker.gdshader in the view and _draw_far_radar on the scope.
 func _contacts(group: StringName) -> Array:
 	if not jet.battle.is_large():
 		return get_tree().get_nodes_in_group(group)
-	return jet.battle.near.filter(func(node): return node.is_in_group(group))
+	return (jet.battle.near + get_tree().get_nodes_in_group("surface")).filter(func(node): return node.is_in_group(group))
 
 
 func _place_far_blips(scope: Rect2, center: Vector2, heading: float) -> void:
@@ -512,10 +513,10 @@ func _draw_target(view: Vector2) -> void:
 		if distance > HUD_TARGET_RANGE or not Rect2(Vector2.ZERO, view).has_point(pos):
 			continue
 		_stroke(PackedVector2Array([pos + Vector2(-12, -5), pos + Vector2(0, -13), pos + Vector2(12, -5)]), CYAN, 2.0)
-		_text(pos + Vector2(-60, -20), "ALLY  %d m" % int(distance), 13, CYAN, HORIZONTAL_ALIGNMENT_CENTER, 120)
+		_text(pos + Vector2(-80, -20), "%s  %d m" % ["ALLY" if ally.is_aircraft else ally.short_name, int(distance)], 13, CYAN, HORIZONTAL_ALIGNMENT_CENTER, 160)
 
 	# Leave the combat sight clear of overlapping practice markers.
-	var fighting := is_instance_valid(tracked) and tracked is CharacterBody3D
+	var fighting: bool = is_instance_valid(tracked) and tracked.needs_lock
 	var fighter_pos := Vector2.INF
 	if fighting and not camera.is_position_behind(tracked.global_position):
 		fighter_pos = camera.unproject_position(tracked.global_position)
@@ -524,7 +525,7 @@ func _draw_target(view: Vector2) -> void:
 			continue
 		if node == tracked:
 			continue
-		var bandit := node is CharacterBody3D
+		var bandit: bool = node.needs_lock
 		var dist: float = node.global_position.distance_to(jet.global_position)
 		if dist > HUD_TARGET_RANGE or (not bandit and fighting and dist > 2000.0):
 			continue
@@ -543,7 +544,9 @@ func _draw_target(view: Vector2) -> void:
 		var stroke := 2.6 if bandit else 1.6
 		canvas.draw_rect(box, Color(INK, marker_color.a), false, stroke + 2.0)
 		canvas.draw_rect(box, marker_color, false, stroke)
-		if not bandit:
+		if bandit and not node.is_aircraft:
+			_text(pos + Vector2(-60.0, box_half + 13.0), node.short_name, 11, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
+		elif not bandit:
 			_text(pos + Vector2(-46.0, box_half + 13.0), "%d m" % int(dist), 10, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 92.0)
 
 	if not is_instance_valid(tracked) or tracked.get("alive") == false:
@@ -566,7 +569,7 @@ func _draw_target(view: Vector2) -> void:
 		canvas.draw_rect(Rect2(pos + Vector2(-71, size + 10), Vector2(142, 37)), PANEL)
 	_text(pos + Vector2(-70.0, size + 24.0), "%d m" % int(distance), 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
 	if fighting:
-		var status := "%s   %d%%" % [tracked.aircraft_spec.short_name, roundi(100.0 * tracked.health / tracked.max_health)]
+		var status := "%s   %d%%" % [tracked.short_name, roundi(100.0 * tracked.health / tracked.max_health)]
 		_text(pos + Vector2(-71, size + 41), status, 13, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 142)
 	if locked:
 		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, RED, HORIZONTAL_ALIGNMENT_CENTER, 140.0)

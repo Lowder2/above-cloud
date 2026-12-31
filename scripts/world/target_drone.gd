@@ -10,8 +10,18 @@ const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 @export var bob_amplitude := 5.0
 @export var bob_speed := 0.55
 
+# What target.gd asks for.
+const is_aircraft := false
+const needs_lock := false
+const hit_radius := 10.5
+const half_length := 0.0
+const invulnerable := 0.0
+const velocity := Vector3.ZERO
+
 var alive := true
-var health := 3
+var dead: bool:
+	get: return not alive
+var health := 3.0
 var _phase := 0.0
 var _base_position := Vector3.ZERO
 var _body: Node3D
@@ -144,7 +154,15 @@ func _physics_process(delta: float) -> void:
 	_beacon_material.emission_energy_multiplier = 2.2 + sin(_phase * 4.2) * 1.1
 
 
-func take_damage(amount: int, missile_hit := false) -> bool:
+func current_position() -> Vector3:
+	return global_position
+
+
+func aim_point() -> Vector3:
+	return global_position
+
+
+func take_damage(amount: float, missile_hit := false) -> bool:
 	if not alive or amount <= 0:
 		return false
 	health -= amount

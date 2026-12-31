@@ -105,6 +105,11 @@ func sample_height(x: float, z: float) -> float:
 	return _island_height(x, z) if _map.is_empty() else _map_height(x, z)
 
 
+## The ground exactly as drawn. On islands sample_height() is faster, but up to 2 m off.
+func surface_height(x: float, z: float) -> float:
+	return _map_height(x, z)
+
+
 ## Follows the same two flat triangles per cell as the mesh.
 func _map_height(x: float, z: float) -> float:
 	var at := (Vector2(x, z) / stage.terrain_size + Vector2(0.5, 0.5)) * stage.resolution
@@ -112,13 +117,21 @@ func _map_height(x: float, z: float) -> float:
 		return SEABED
 	var cell := Vector2i(at)
 	var f := at - Vector2(cell)
-	var i := cell.y * (stage.resolution + 1) + cell.x
-	var east := _map[i + 1]
-	var south := _map[i + stage.resolution + 1]
+	var east := _corner_height(cell.x + 1, cell.y)
+	var south := _corner_height(cell.x, cell.y + 1)
 	if f.x + f.y <= 1.0:
-		return _map[i] + (east - _map[i]) * f.x + (south - _map[i]) * f.y
-	var far := _map[i + stage.resolution + 2]
+		var near := _corner_height(cell.x, cell.y)
+		return near + (east - near) * f.x + (south - near) * f.y
+	var far := _corner_height(cell.x + 1, cell.y + 1)
 	return far + (south - far) * (1.0 - f.x) + (east - far) * (1.0 - f.y)
+
+
+func _corner_height(xi: int, zi: int) -> float:
+	if not _map.is_empty():
+		return _map[zi * (stage.resolution + 1) + xi]
+	var step := stage.terrain_size / stage.resolution
+	var half := stage.terrain_size * 0.5
+	return _island_height(-half + xi * step, -half + zi * step)
 
 
 func _island_height(x: float, z: float) -> float:
@@ -156,7 +169,7 @@ func _build() -> void:
 
 	for zi in stride:
 		for xi in stride:
-			heights[zi * stride + xi] = _island_height(-half + xi * step, -half + zi * step) if _map.is_empty() else _map[zi * stride + xi]
+			heights[zi * stride + xi] = _corner_height(xi, zi)
 			summit = maxf(summit, heights[zi * stride + xi])
 	summit += 25.0 # Allow for peaks between samples.
 

@@ -21,7 +21,7 @@ const REPORT := preload("res://scripts/ui/mission_report.gd")
 const Skill := preload("res://scripts/ai/enemy_pilot.gd").Difficulty
 const FAILURES := {
 	Failure.PLAYER_LOST: "YOUR AIRCRAFT WAS LOST",
-	Failure.UNIT_LOST: "A PROTECTED AIRCRAFT WAS LOST",
+	Failure.UNIT_LOST: "A PROTECTED UNIT WAS LOST",
 	Failure.TIME_EXPIRED: "TIME EXPIRED",
 	Failure.LEFT_AREA: "YOU LEFT THE MISSION AREA",
 }
@@ -41,7 +41,7 @@ var triggers: Array[TRIGGER] = []
 var report: REPORT
 var radio := RADIO.new()
 var cutscene: CUTSCENE # The one playing, if any.
-var _units := {} # Named jets, which may be gone.
+var _units := {} # Named jets and surface units, which may be gone.
 var _direct := true # The current phase was not reached from the one before.
 var _time_left := INF
 var _outside := 0.0
@@ -77,6 +77,7 @@ func _start_mode() -> void:
 	jet.respawns = false
 	jet.crashed.connect(func(_position, _impact): fail(Failure.PLAYER_LOST))
 	aircraft_lost.connect(_on_aircraft_lost)
+	surface_lost.connect(_on_surface_lost)
 	var names := _phases().keys()
 	var first: String = names[0]
 	var saved: Dictionary = Campaign.checkpoint
@@ -204,6 +205,15 @@ func _on_aircraft_lost(aircraft: CharacterBody3D, shot_down: bool) -> void:
 		hud.show_message("ALLY LOST", 2.0)
 
 
+func _on_surface_lost(target: SURFACE_UNIT) -> void:
+	if state != State.RUNNING or hud.message_time > 0.0:
+		return
+	if target.is_enemy:
+		hud.show_message("%s DESTROYED  +%d" % [target.short_name, target.spec.score], 1.5)
+	else:
+		hud.show_message("%s LOST" % target.short_name, 2.0)
+
+
 # --- Objectives ---
 
 ## Adding an objective that already exists keeps its state, so every phase can list the
@@ -265,8 +275,15 @@ func add_unit(id: String, skill: Skill, aircraft: String, pose: Transform3D, hos
 	return _units[id]
 
 
-## The named jet, or null once it is lost. Use this in callbacks instead of keeping the jet.
-func unit(id: String) -> CharacterBody3D:
+## A building, vehicle or ship known by name. See surface_catalog.gd for the kinds.
+func add_surface(id: String, kind: String, position: Vector3, compass := 0.0, hostile := true) -> SURFACE_UNIT:
+	if unit(id) == null:
+		_units[id] = _spawn_surface(kind, position, compass, hostile)
+	return _units[id]
+
+
+## The named unit, or null once it is lost. Use this in callbacks instead of keeping the unit.
+func unit(id: String) -> Node3D:
 	var found: Variant = _units.get(id)
 	return found if is_instance_valid(found) and found.alive else null
 
@@ -314,9 +331,9 @@ func on_area(center: Vector3, radius: float, callback: Callable) -> TRIGGER:
 
 
 ## A unit is within a distance of a point.
-func on_reached(who: CharacterBody3D, point: Vector3, radius: float, callback: Callable) -> TRIGGER:
+func on_reached(who: Node3D, point: Vector3, radius: float, callback: Callable) -> TRIGGER:
 	var held := [who] # A lambda may not hold a jet directly, since the jet can be freed.
-	return _add_trigger(func(): return _flying(held[0]) and held[0].current_position().distance_to(point) < radius, callback)
+	return _add_trigger(func(): return _alive(held[0]) and held[0].current_position().distance_to(point) < radius, callback)
 
 
 ## Some time after now. If it repeats, it fires at that interval.
@@ -332,14 +349,14 @@ func on_timer(seconds: float, callback: Callable) -> TRIGGER:
 ## Every unit in a group is gone, or all but "left" of them.
 func on_destroyed(group: Array, callback: Callable, left := 0) -> TRIGGER:
 	var held := group.duplicate()
-	return _add_trigger(func(): return held.filter(_flying).size() <= left, callback)
+	return _add_trigger(func(): return held.filter(_alive).size() <= left, callback)
 
 
-## A unit is still flying with less than this share of its hull. One that dies in a single
+## A unit is still there with less than this share of its hull. One that dies in a single
 ## blow never gets here, so watch for its loss too.
-func on_health_below(who: CharacterBody3D, share: float, callback: Callable) -> TRIGGER:
+func on_health_below(who: Node3D, share: float, callback: Callable) -> TRIGGER:
 	var held := [who]
-	return _add_trigger(func(): return _flying(held[0]) and held[0].health < held[0].max_health * share, callback)
+	return _add_trigger(func(): return _alive(held[0]) and held[0].health < held[0].max_health * share, callback)
 
 
 ## Any other signal, such as the end of a radio line.
@@ -356,14 +373,14 @@ func _add_trigger(condition: Callable, callback: Callable) -> TRIGGER:
 	return trigger
 
 
-static func _flying(who: Variant) -> bool:
+static func _alive(who: Variant) -> bool:
 	return is_instance_valid(who) and who.alive
 
 
 # --- Conditions of the current phase ---
 
 ## Losing this unit fails the mission.
-func protect(who: CharacterBody3D, title: String) -> void:
+func protect(who: Node3D, title: String) -> void:
 	on_destroyed([who], func(): fail(Failure.UNIT_LOST, title.to_upper() + " WAS LOST"))
 
 

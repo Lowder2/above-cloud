@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/missions/live_fire.gd" id="1_mission"]
+
+[node name="LiveFire" type="Node3D"]
+script = ExtResource("1_mission")
+mission_id = "live_fire"

@@ -293,7 +293,7 @@ func _progress() -> void:
 	menu._hangar_deploy_button.pressed.emit()
 	await _step(2)
 	var list = menu._campaign_menu
-	_check("It opens a list of missions", list.visible and not menu._hangar_panel.visible and list.buttons.size() == 2 and list.buttons[0].has_focus())
+	_check("It opens a list of missions", list.visible and not menu._hangar_panel.visible and list.buttons.size() == Campaign.missions.size() and list.buttons[0].has_focus())
 	_check("The list shows what is done", list.find_children("*", "Label", true, false).any(func(label): return label.text == "COMPLETE   01500   2:10"))
 	list.cancelled.emit()
 	await _step(2)
