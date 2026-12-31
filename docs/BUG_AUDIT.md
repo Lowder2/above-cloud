@@ -7,8 +7,8 @@
 ### Cannon heat and overheat never activate
 
 - **Reproduction:** Run the existing [flight smoke test](../tests/smoke.gd#L51). Six shots dropped ammo from 2,400 to 2,394. Heat stayed at `0.00` and the cannon heat assertion failed.
-- **Cause:** [Cannon firing and physics updates](../scripts/weapons/gun_system.gd#L86) contain no heat gain, cooldown, or overheat check. `refill()` resets the fields and the HUD still has a `GUN OVERHEAT` warning.
-- **Fix direction:** Confirm whether heat is still part of the intended handling. If it is, implement heat per shot, cooldown, and a firing lockout with a recovery threshold. If unlimited sustained fire is intentional, remove the stale heat state, HUD warning, and smoke expectation.
+- **Cause:** [Cannon firing and physics updates](../scripts/weapons/gun_system.gd#L86) contained no heat gain, cooldown, or overheat check. `refill()` reset the fields and the HUD still had a `GUN OVERHEAT` warning.
+- **Fixed:** The cannon does not overheat by design. Its ammunition is the limit. The heat state and HUD warning were removed.
 
 ### Missiles home during incomplete seeker lock
 
