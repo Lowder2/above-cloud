@@ -13,6 +13,7 @@ const PAUSE := preload("res://scenes/ui/pause_menu.tscn")
 const STAGE := preload("res://scripts/world/stage.gd")
 const TERRAIN := preload("res://scripts/world/terrain.gd")
 const OCEAN := preload("res://scripts/world/ocean.gd")
+const POSITION_READOUT := preload("res://scripts/ui/position_readout.gd")
 const SURFACE_UNIT := preload("res://scripts/surface/surface_unit.gd")
 const AIR_BATTLE := preload("res://scripts/world/air_battle.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
@@ -274,6 +275,10 @@ func _build_ui() -> void:
 	pause_menu = PAUSE.instantiate()
 	pause_menu.mode_name = mode_name
 	add_child(pause_menu)
+	if OS.is_debug_build():
+		var readout := POSITION_READOUT.new()
+		readout.world = self
+		add_child(readout)
 
 
 func _build_audio() -> void:

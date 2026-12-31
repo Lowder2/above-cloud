@@ -25,6 +25,9 @@ const MISSILE_GLITCH_FADE := 0.38
 const GLITCH_RATE := 26.0 # Fault patterns per second.
 const GLITCH_SHAKE := 26.0 # Pixels at full strength on a 1080p screen.
 
+const GUARD_BAR := Vector2(220.0, 9.0)
+const GUARD_FLASH := 0.7 # Seconds after a hit.
+
 @export var jet: Node3D
 
 var canvas: Control
@@ -42,6 +45,7 @@ var objective_status := ""
 var objectives: Array = []
 var time_left := INF
 var area_time := INF # Until leaving the map fails the mission.
+var guarded: Array[Dictionary] = [] # Units that must survive. See guard().
 var waypoint: Variant = null # A Vector3 while there is somewhere to go.
 var waypoint_title := ""
 var message := ""
@@ -158,7 +162,20 @@ func show_message(text: String, duration := 4.0) -> void:
 	message_time = duration
 
 
+## Show the hull of a unit that must survive.
+func guard(unit: Node3D, title: String) -> void:
+	guarded.append({"unit": unit, "title": title, "health": unit.health, "flash": 0.0})
+
+
+func _update_guarded(delta: float) -> void:
+	guarded = guarded.filter(func(entry): return is_instance_valid(entry.unit) and entry.unit.alive)
+	for entry in guarded:
+		entry.flash = GUARD_FLASH if entry.unit.health < entry.health else maxf(entry.flash - delta, 0.0)
+		entry.health = entry.unit.health
+
+
 func _process(delta: float) -> void:
+	_update_guarded(delta)
 	message_time = maxf(message_time - delta, 0.0)
 	help_time = maxf(help_time - delta, 0.0)
 	_result_time = maxf(_result_time - delta, 0.0)
@@ -513,7 +530,11 @@ func _draw_target(view: Vector2) -> void:
 		if distance > HUD_TARGET_RANGE or not Rect2(Vector2.ZERO, view).has_point(pos):
 			continue
 		_stroke(PackedVector2Array([pos + Vector2(-12, -5), pos + Vector2(0, -13), pos + Vector2(12, -5)]), CYAN, 2.0)
-		_text(pos + Vector2(-80, -20), "%s  %d m" % ["ALLY" if ally.is_aircraft else ally.short_name, int(distance)], 13, CYAN, HORIZONTAL_ALIGNMENT_CENTER, 160)
+		var title: String = "ALLY" if ally.is_aircraft else ally.short_name
+		for entry in guarded:
+			if is_same(entry.unit, ally):
+				title = entry.title
+		_text(pos + Vector2(-80, -20), "%s  %d m" % [title, int(distance)], 13, CYAN, HORIZONTAL_ALIGNMENT_CENTER, 160)
 
 	# Leave the combat sight clear of overlapping practice markers.
 	var fighting: bool = is_instance_valid(tracked) and tracked.needs_lock
@@ -749,6 +770,25 @@ func _draw_objectives() -> void:
 				line += "  -  FAILED"
 		_text(at, line.to_upper(), 16, color)
 		at.y += 24.0
+	for entry in guarded:
+		_draw_guarded(at, entry)
+		at.y += 38.0
+
+
+## Turns amber and red as the hull goes, and blinks when hit.
+func _draw_guarded(at: Vector2, entry: Dictionary) -> void:
+	if not is_instance_valid(entry.unit):
+		return
+	var share := clampf(entry.unit.health / entry.unit.max_health, 0.0, 1.0)
+	var color := CYAN if share > 0.6 else AMBER if share > 0.3 else RED
+	if entry.flash > 0.0 and fmod(entry.flash, 0.2) > 0.1:
+		color = WHITE
+	_text(at + Vector2(0, 4), entry.title, 16, color)
+	_text(at + Vector2(0, 4), "%d%%" % ceili(share * 100.0), 16, color, HORIZONTAL_ALIGNMENT_RIGHT, GUARD_BAR.x)
+	var bar := Rect2(at + Vector2(0, 11), GUARD_BAR)
+	canvas.draw_rect(bar.grow(2.0), PANEL)
+	canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * share, bar.size.y)), color)
+	canvas.draw_rect(bar.grow(2.0), Color(color, 0.7), false, 1.2)
 
 
 func _draw_message(view: Vector2) -> void:

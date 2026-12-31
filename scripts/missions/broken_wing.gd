@@ -136,8 +136,6 @@ func _escort() -> void:
 	say("escort")
 	mark(EXIT, "EXIT")
 	protect(heron, "Heron 1")
-	_show_heron_hull()
-	on_timer(0.5, _show_heron_hull).repeats = true
 	# Two passes hurt Heron badly and the third is the last.
 	on_health_below(heron, 0.67, func():
 		say("heron_hit")
@@ -211,11 +209,6 @@ func _sable_breaks_off() -> void:
 func _sable_returns() -> void:
 	if unit("sable") and unit("heron"):
 		unit("sable").pilot.attack(unit("heron"))
-
-
-func _show_heron_hull() -> void:
-	if unit("heron"):
-		_objective("heron").text = "Escort Heron 1 out of the area (hull %d%%)" % ceili(100.0 * unit("heron").health / HERON_HULL)
 
 
 func _on_aircraft_lost(aircraft: CharacterBody3D, shot_down: bool) -> void:
