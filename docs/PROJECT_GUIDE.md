@@ -28,7 +28,7 @@ One squad leader starts selected on radar. When your selected target goes down, 
 
 Press **RSB** (click the right stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each AI missile already tracking your jet has an independent **90% chance** to chase a flare instead. Your own missiles fall for a flare only **10%** of the time, whatever the target. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
 
-Every jet can release flares once every **four seconds**, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown. Novices never react to a missile, so they release no flares.
+Every jet can release flares once every **four seconds**, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown. Novices never dodge or release flares.
 
 All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. AI missiles, allied and enemy, turn 20% slower than yours. Your missiles also have a 30% larger hitbox and enemy missiles a 20% smaller one. That covers the fuse, the missile body and the blast radius. Allied missiles keep the normal size. The cannon fires along the nose, including while holding the target camera. Your rounds fly at 1800 m/s, so a crossing target needs lead. When your missile detonates, **MISSILE HIT** confirms actual damage with a sharp blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
 
@@ -51,6 +51,26 @@ The kill counts and radar releases the aircraft at the moment of defeat. The wre
 Allied and enemy aircraft share the [pilot profiles](../scripts/ai/enemy_pilot.gd). They supply stick, throttle, brake and trigger inputs to the same jet scene as the player. Each jet uses its aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker, ammunition, cooldowns and reload. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity.
 
 Pilot and Ace roll once for each missile they notice. On a success they stop chasing and turn across its path until it loses track or detonates. Dodging beats most shots from the side or head-on. A missile from behind is only shaken by a hard turn that starts early enough.
+
+#### Preset moves
+
+Between attacks, pilots of every rank fly a preset move for spectacle. They hold fire during it. A pilot with a missile shot building or a target in gun range ahead waits before starting one, and a dodge or a pullout cancels it.
+
+| Move | What it looks like | Novice odds | Pilot odds | Ace odds |
+| --- | --- | --- | --- | --- |
+| Climb | Flies straight, then pulls up hard for 3–5 s | 12% | 21% | 23% |
+| Dive | Flies straight, then plunges for 3–5 s and levels off | 8% | 17% | 23% |
+| Roll | Corkscrews through one full roll. Pilots and Aces may do two | 24% | 17% | 15% |
+| Low pass | Drops to follow the terrain | 8%, 140 m up for 4–6 s | 17%, 95 m up for 6–9 s | 23%, 60 m up for 8–12 s |
+| Sprint | Leaves the dogfight on full afterburner for 5–8 s | 16% | 17% | 12% |
+| Cruise | Flies straight and does nothing for 2–3 s | 32% | 12% | 4% |
+| Time between moves | | 8–14 s | 14–24 s | 18–30 s |
+
+Moves that do not fit are left out: no climb near the ceiling, no dive without 700 m above the highest summit, no sprint without an opponent. The same move never comes twice in a row.
+
+The seventh move answers a missile. A pilot who does not dodge may **slow almost to a stall** instead, with the nose raised. The chance is 60% for Novices, 25% for Pilots and 30% for Aces, and better pilots speed up again sooner. It is a showy mistake more often than an escape.
+
+The odds and timing are in `PROFILES`. Shared durations are constants in the same script.
 
 ### Large battles
 
@@ -221,7 +241,7 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`, and check both logs for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`, and check both logs for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn

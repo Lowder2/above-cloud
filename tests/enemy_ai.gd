@@ -1,6 +1,6 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/enemy_ai.tscn.
-## Add -- --part=combat, --part=teams or --part=modes to run one part.
+## Add -- --part=combat, --part=teams, --part=acts or --part=modes to run one part.
 
 const SETUP := preload("res://scripts/world/endless_setup.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
@@ -44,6 +44,8 @@ func _run() -> void:
 		await _free_flight(_combat)
 	if _wants("teams"):
 		await _free_flight(_teams)
+	if _wants("acts"):
+		await _free_flight(_acts)
 	if _wants("modes"):
 		# Keep the runner under the root while the deployment buttons replace the active scene.
 		get_tree().current_scene = null
@@ -205,6 +207,7 @@ func _spawn(level: int, aircraft: String) -> CharacterBody3D:
 	var position := Vector3(1050.0, 930.0, 2450.0)
 	var pose := Transform3D(Basis.looking_at(player.position - position), position)
 	opponent = world._spawn_enemy(level, aircraft, pose)
+	opponent.pilot._act_in = INF # Preset moves would interrupt timed fights.
 	player.targeting.track(opponent)
 	return opponent
 
@@ -804,7 +807,7 @@ func _missile_evasion() -> void:
 			enemy.set_physics_process(true)
 			var missile := battle_missile(enemy)
 			await _step(60)
-			_check("Novice ignores a missile entirely", enemy.missile_inbound() and enemy.flare_cooldown == 0.0 and enemy.pilot.mode != PILOT.Mode.EVADE)
+			_check("Novice never dodges or releases flares", enemy.missile_inbound() and enemy.flare_cooldown == 0.0 and enemy.pilot.mode != PILOT.Mode.EVADE)
 			missile.target = null
 		await _clear_fight()
 
@@ -898,6 +901,116 @@ func _hunter_limit() -> void:
 			jet.queue_free()
 	player.set_physics_process(true)
 	await _step(2)
+
+
+## Every rank flies every preset move, in both aircraft families.
+func _acts() -> void:
+	seed(1717)
+	player.set_physics_process(false)
+	for id in ["f35a", "mig21bis"]:
+		for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+			for act: int in PILOT.Act.values():
+				if act != PILOT.Act.NONE:
+					await _fly_act(id, level, act)
+	await _act_timing()
+	await _braking()
+	player.set_physics_process(true)
+
+
+func _fly_act(id: String, level: int, act: int) -> void:
+	var enemy := _spawn(level, id)
+	enemy.gun.set_physics_process(false)
+	enemy.launcher.set_physics_process(false)
+	enemy.global_transform = Transform3D(Basis.IDENTITY, Vector3(-2500, 1500, 2500))
+	enemy.speed = 260.0
+	await _step(2)
+	var pilot: PILOT = enemy.pilot
+	pilot._begin_act(enemy, act)
+	var steepest := Vector2.ZERO # Lowest and highest nose angle in degrees.
+	var fastest := 0.0
+	var slowest := INF
+	var lowest := INF
+	var rolled := 0.0
+	var stalled := false
+	var armed := false
+	var seconds := 0.0
+	while is_instance_valid(enemy) and pilot.act == act and seconds < 40.0:
+		await _step(1)
+		if not is_instance_valid(enemy):
+			break
+		seconds += 1.0 / 60.0
+		var nose := rad_to_deg(asin(clampf(-enemy.basis.z.y, -1.0, 1.0)))
+		steepest = Vector2(minf(steepest.x, nose), maxf(steepest.y, nose))
+		fastest = maxf(fastest, enemy.speed)
+		slowest = minf(slowest, enemy.speed)
+		lowest = minf(lowest, enemy.position.y - pilot._floor_below(enemy))
+		rolled += rad_to_deg(enemy.turn_rates().z) / 60.0
+		stalled = stalled or enemy.stalling
+		armed = armed or (pilot.mode == PILOT.Mode.SHOW and (enemy.fire_gun or enemy.fire_missile))
+	var good := is_instance_valid(enemy) and not stalled and not armed
+	if good:
+		var profile: Dictionary = enemy.aircraft_spec.flight_profile
+		match act:
+			PILOT.Act.CLIMB:
+				good = steepest.y > 60.0
+			PILOT.Act.DIVE:
+				good = steepest.x < -45.0 and lowest > 150.0
+			PILOT.Act.ROLL:
+				good = absf(rolled) > 300.0
+			PILOT.Act.LOW:
+				good = lowest < pilot._skill.low_height * 1.6 and lowest > pilot._skill.low_height * 0.7
+			PILOT.Act.SPRINT:
+				good = fastest > profile.speed_max
+			PILOT.Act.BRAKE:
+				good = slowest < profile.stall_speed + 30.0
+			PILOT.Act.CRUISE:
+				good = seconds > 1.9 and seconds < 3.2 and steepest.x > -8.0 and steepest.y < 8.0
+	_check("%s %s flies %s: %.1f s, nose %d to %d deg, %d to %d m/s, %d m above ground, rolled %d deg" % [id,
+		PILOT.Difficulty.keys()[level], PILOT.Act.keys()[act], seconds, steepest.x, steepest.y, slowest, fastest, lowest, rolled], good)
+	await _clear_fight()
+
+
+func _act_timing() -> void:
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "f35a")
+	player.position = Vector3(0, 1800, 1800)
+	enemy.position = player.position + Vector3.BACK * 1600.0
+	enemy.basis = Basis.IDENTITY
+	enemy.launcher.set_physics_process(false)
+	await _step(40)
+	enemy.pilot._salvo_left = 0.0
+	enemy.pilot._act_in = 0.0
+	await _step(20)
+	_check("A pilot with a missile shot does not break off for a preset move", enemy.pilot.act == PILOT.Act.NONE and enemy.pilot.mode == PILOT.Mode.PURSUE)
+	enemy.pilot._salvo_left = 10.0
+	await _step(2)
+	_check("The move starts once the shot is gone", enemy.pilot.act != PILOT.Act.NONE and enemy.pilot.mode == PILOT.Mode.SHOW)
+	enemy.pilot._skill = _evasion(PILOT.Difficulty.PILOT, 1.0)
+	enemy.flare_cooldown = 10.0 # A flare would divert the missile first.
+	var missile := battle_missile(enemy)
+	await _step(25)
+	_check("Dodging a missile cancels a preset move", enemy.pilot.act == PILOT.Act.NONE and enemy.pilot.mode == PILOT.Mode.EVADE)
+	missile.target = null
+	await _clear_fight()
+
+
+func _braking() -> void:
+	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+		var enemy := _spawn(level, "mig21bis")
+		enemy.set_physics_process(false)
+		var braked := 0
+		for i in 400:
+			var missile := battle_missile(enemy)
+			enemy.pilot._notice_missiles(enemy)
+			enemy.pilot._notice_missiles(enemy)
+			braked += 1 if enemy.pilot.act == PILOT.Act.BRAKE else 0
+			enemy.pilot.act = PILOT.Act.NONE
+			enemy.pilot._threats.clear()
+			missile.target = null
+			enemy.pilot._notice_missiles(enemy)
+		var skill: Dictionary = PILOT.PROFILES[level]
+		var expected: float = 400.0 * (1.0 - skill.evade) * skill.brake
+		_check("%s braked for %d of 400 missiles" % [PILOT.Difficulty.keys()[level], braked], braked > 0 and absf(braked - expected) <= 35.0)
+		await _clear_fight()
 
 
 func _deployment() -> void:
