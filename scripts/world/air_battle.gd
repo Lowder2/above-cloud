@@ -20,7 +20,7 @@ const MAX_STEPS := 160
 const MISSILE_STEP_TICKS := 3
 const MAX_FULL_MISSILES := 10
 const VAPOR_RANGE := 500.0 # Wing vapor is thinner than a pixel beyond this.
-const PLAYER_HUNTERS := 12
+const PLAYER_HUNTERS := 6
 const WRECK_TIME := 2.6
 const MAX_BLASTS := 256
 const BLAST_REACH := 240.0 # Distant blasts are a rumble under the nearby fight.
@@ -37,10 +37,11 @@ var far: Array[CharacterBody3D] = []
 ## Radar strokes for distant jets, two world XZ points each.
 var hostile_blips := PackedVector2Array()
 var allied_blips := PackedVector2Array()
+## Enemies currently after the player.
+var hunters: Array[CharacterBody3D] = []
 
 var _cursor := 0
 var _tick := 0
-var _hunters := 0
 var _swaps: Array[CharacterBody3D] = []
 var _flocks := {} # Aircraft ID to Batch.
 var _models := {} # Spare full models by aircraft ID.
@@ -124,6 +125,7 @@ class Batch:
 
 ## Same guidance, fuse and damage as missile.gd, without nodes.
 class FarMissile:
+	const flare_chance := MISSILE.AI_FLARE_CHANCE # The player only fires complete missiles.
 	var target: Node3D:
 		set(value):
 			if is_instance_valid(target) and target is CharacterBody3D:
@@ -167,6 +169,7 @@ func enlist(jet: CharacterBody3D) -> void:
 func retire(jet: CharacterBody3D) -> void:
 	jets.erase(jet)
 	near.erase(jet)
+	hunters.erase(jet)
 	_leave_far(jet)
 
 
@@ -253,13 +256,10 @@ func _sort_by_distance() -> void:
 	for missile in get_tree().get_nodes_in_group("missiles"):
 		if is_instance_valid(missile.target):
 			engaged[missile.target] = true
-	_hunters = 0
 	# Distance in the high bits and index in the low bits lets a native sort rank them.
 	var ranks := PackedInt64Array()
 	for i in jets.size():
 		var jet := jets[i]
-		if jet.targeting.tracked == player:
-			_hunters += 1
 		var distance := 0 if engaged.has(jet) else int(jet.global_position.distance_squared_to(eye)) + 1
 		ranks.append((distance << 16) | i)
 	ranks.sort()
@@ -304,15 +304,32 @@ func _update_blips() -> void:
 		blips.append(point + Vector2(motion.x, motion.z) * 0.4)
 
 
-## The player attracts a limited number of pursuers in a large battle. Without this,
-## half of a 300-jet enemy side would chase one aircraft.
-func can_hunt_player() -> bool:
-	if far.is_empty():
-		return true
-	if _hunters >= PLAYER_HUNTERS:
-		return false
-	_hunters += 1
-	return true
+## Only a few enemies may chase the player at once. When every place is taken, a better
+## pilot can still replace the weakest one.
+func can_hunt_player(jet: CharacterBody3D) -> bool:
+	return hunters.size() < PLAYER_HUNTERS or hunters.has(jet) \
+		or _weakest_hunter().pilot.difficulty < jet.pilot.difficulty
+
+
+## Targeting reports every change of an enemy's contact here.
+func update_hunter(jet: CharacterBody3D, contact: Node3D) -> void:
+	if contact != player:
+		hunters.erase(jet)
+	elif not hunters.has(jet):
+		if hunters.size() >= PLAYER_HUNTERS:
+			_weakest_hunter().targeting.track(null)
+		hunters.append(jet)
+
+
+## The farthest of the least skilled hunters.
+func _weakest_hunter() -> CharacterBody3D:
+	var weakest := hunters[0]
+	var eye := player.global_position
+	for jet in hunters:
+		var skill: int = jet.pilot.difficulty - weakest.pilot.difficulty
+		if skill < 0 or (skill == 0 and jet.global_position.distance_squared_to(eye) > weakest.global_position.distance_squared_to(eye)):
+			weakest = jet
+	return weakest
 
 
 func shows_vapor(jet: CharacterBody3D) -> bool:
@@ -456,7 +473,7 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 	if angle > PI * 0.5:
 		missile.target = null
 	elif angle > 0.0001:
-		missile.direction = missile.direction.slerp(desired, minf(MISSILE.AIR_COMBAT_TURN_RATE * delta / angle, 1.0)).normalized()
+		missile.direction = missile.direction.slerp(desired, minf(MISSILE.AI_TURN_RATE * delta / angle, 1.0)).normalized()
 	return true
 
 

@@ -15,7 +15,11 @@ const BLAST_RADIUS := 19.0
 const MAX_SPEED := 920.0
 const ACCEL := 620.0
 const PROXIMITY_RADIUS := 15.0
-const AIR_COMBAT_TURN_RATE := 0.72
+## Homing against aircraft. The player's missiles steer harder and mostly ignore flares.
+const PLAYER_TURN_RATE := 0.72
+const AI_TURN_RATE := PLAYER_TURN_RATE * 0.8
+const PLAYER_FLARE_CHANCE := 0.10
+const AI_FLARE_CHANCE := 0.90
 
 var target: Node3D:
 	set(value):
@@ -26,6 +30,8 @@ var target: Node3D:
 		if is_instance_valid(target) and target is CharacterBody3D:
 			target.inbound[self] = true
 var target_group: StringName = &"targets"
+var air_turn_rate := AI_TURN_RATE
+var flare_chance := AI_FLARE_CHANCE
 var direction := Vector3.FORWARD
 var speed := 340.0
 var life := 9.0
@@ -177,7 +183,7 @@ func _physics_process(delta: float) -> void:
 		# A hard break can defeat a shot against either jet. Keep the existing
 		# practice seeker for balloons and drop a jet that passes the missile.
 		var air_target := target is CharacterBody3D or target is FLARE
-		var turn_rate := AIR_COMBAT_TURN_RATE if air_target else 4.2
+		var turn_rate := air_turn_rate if air_target else 4.2
 		var max_turn := turn_rate * turn_gain * delta
 		var angle := direction.angle_to(desired)
 		if air_target and angle > PI * 0.5:

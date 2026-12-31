@@ -1,5 +1,5 @@
 extends Node3D
-## Wing hardpoints, missile stores and reload cycle.
+## Two missile rails that reload independently from a shared stock.
 
 signal ammo_changed(count: int)
 signal fired(count: int)
@@ -9,14 +9,13 @@ const MISSILE := preload("res://scenes/weapons/missile.tscn")
 
 @export var jet: Node3D
 @export var max_ammo := 120
-@export var reload_time := 5.0
-@export var fire_cooldown := 0.55
+@export var reload_time := 3.0
+@export var fire_cooldown := 0.2
 
 var ammo := 120
-var reloading := false
 var _cooldown := 0.0
-var _point_index := 0
-var _reload_left := 0.0
+var _next_rail := 0
+var _reloads: Array[float] = [] # Seconds until each rail is loaded again.
 var hardpoints: Array[Marker3D] = []
 
 var _sfx: AudioStreamPlayer3D
@@ -28,6 +27,8 @@ func _ready() -> void:
 	for child in get_children():
 		if child is Marker3D:
 			hardpoints.append(child)
+	_reloads.resize(hardpoints.size())
+	_reloads.fill(0.0)
 	ammo = max_ammo
 	_sfx = AudioStreamPlayer3D.new()
 	_sfx.stream = AudioBank.stream("missile_launch")
@@ -39,47 +40,53 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	if reloading:
-		_reload_left -= delta
-		if _reload_left <= 0.0:
-			refill()
-		return
+	for i in _reloads.size():
+		# An empty rail needs a spare round. Spending the last one draws a fresh stock.
+		if _reloads[i] <= 0.0 or (ammo > 0 and ammo <= loaded_count()):
+			continue
+		_reloads[i] = maxf(_reloads[i] - delta, 0.0)
+		if _reloads[i] <= 0.0 and ammo == 0:
+			refill_stock()
 	if jet.dead or _cooldown > 0.0:
 		return
 	if jet.fire_missile and (not jet.pilot or jet.targeting.has_firing_lock()):
 		_launch()
 
 
-## All rails share the same firing delay. An empty magazine takes longer to refill.
-func readiness() -> float:
-	var remaining := _reload_left if reloading else _cooldown
-	var duration := reload_time if reloading else fire_cooldown
-	return clampf(1.0 - remaining / duration, 0.0, 1.0) if duration > 0.0 else 1.0
-
-
 func rail_loaded(index: int) -> bool:
-	return posmod(index - _point_index, hardpoints.size()) < ammo
+	return _reloads[index] <= 0.0
+
+
+func loaded_count() -> int:
+	return _reloads.count(0.0)
+
+
+func can_fire() -> bool:
+	return loaded_count() > 0
+
+
+## Reload progress of one rail, from 0 just after launch to 1 when loaded.
+func readiness(index: int) -> float:
+	return 1.0 - _reloads[index] / reload_time
 
 
 func refill() -> void:
+	_reloads.fill(0.0)
+	refill_stock()
+
+
+func refill_stock() -> void:
 	ammo = max_ammo
-	reloading = false
-	_reload_left = 0.0
 	ammo_changed.emit(ammo)
 
 
 func _launch() -> void:
-	if ammo <= 0:
-		if not reloading:
-			reloading = true
-			_reload_left = reload_time
-			AudioBank.play_ui("alarm", 0.05, -8.0)
+	if not can_fire():
 		return
-
-	if hardpoints.is_empty():
-		return
-	var point := hardpoints[_point_index % hardpoints.size()]
-	_point_index += 1
+	# Alternate sides while both rails are loaded.
+	while not rail_loaded(_next_rail):
+		_next_rail = (_next_rail + 1) % hardpoints.size()
+	var point := hardpoints[_next_rail]
 
 	var spawn := point.global_transform
 	spawn.origin += -get_parent().global_basis.z * 2.4
@@ -93,6 +100,8 @@ func _launch() -> void:
 	var missile: Area3D = MISSILE.instantiate()
 	if not jet.pilot:
 		missile.resolved.connect(missile_result.emit)
+		missile.air_turn_rate = missile.PLAYER_TURN_RATE
+		missile.flare_chance = missile.PLAYER_FLARE_CHANCE
 	missile.target_group = jet.target_group
 	missile.collision_mask = jet.weapon_mask
 	missile.add_to_group("missiles")
@@ -115,8 +124,7 @@ func _launch() -> void:
 func _spend_round() -> void:
 	ammo -= 1
 	_cooldown = fire_cooldown
+	_reloads[_next_rail] = reload_time
+	_next_rail = (_next_rail + 1) % hardpoints.size()
 	ammo_changed.emit(ammo)
 	fired.emit(ammo)
-	if ammo <= 0:
-		reloading = true
-		_reload_left = reload_time

@@ -7,6 +7,8 @@ extends Camera3D
 @export var chase_height := 3.6
 @export var cockpit_offset := Vector3(0.0, 0.95, -5.1)
 
+const HIT_TILT := Vector3(0.085, 0.06, 0.055) # Radians at full strength.
+
 var mode := 0
 var _shake := 0.0
 var _shake_time := 0.0
@@ -138,7 +140,9 @@ func _physics_process(delta: float) -> void:
 	var shake_amp := _shake * 0.14 + maxf(g - 3.5, 0.0) * 0.002 + ab * 0.008
 	var jitter := Vector3(sin(_shake_time * 1.7), cos(_shake_time * 2.3), sin(_shake_time * 0.9)) * shake_amp
 
-	global_transform = Transform3D(final_basis, _cam_pos + final_basis * jitter)
+	# Hits buffet the whole view, which reads far more clearly than moving the camera.
+	var jolt := Basis.from_euler(jet.hit_buffet() * HIT_TILT)
+	global_transform = Transform3D(final_basis * jolt, _cam_pos + final_basis * jitter)
 	fov = lerpf(fov, clampf(target_fov + speed_ratio * 6.0, 55.0, 100.0), 1.0 - exp(-4.0 * delta))
 
 

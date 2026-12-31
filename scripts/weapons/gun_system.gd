@@ -1,5 +1,6 @@
 extends Node3D
-## Hitscan cannon with tracers, heat build-up and overheat lock.
+## Cannon with tracers, heat build-up and overheat lock. The player's rounds take time
+## to arrive and the HUD predicts where they land. AI rounds hit at once.
 
 signal heat_changed(heat: float, overheated: bool)
 signal ammo_changed(count: int)
@@ -11,8 +12,11 @@ const MAX_AMMO := 2400
 const FIRE_INTERVAL := 0.055
 const MAX_RANGE := 3200.0
 const RETICLE_RANGE := 2000.0
+const ROUND_SPEED := 1800.0
 const TARGET_HIT_RADIUS := 10.5
 const NEAR_MISS_RADIUS := 45.0
+const DAMAGE := 1.0
+const ENEMY_DAMAGE := 0.75
 
 @export var jet: Node3D
 
@@ -33,6 +37,17 @@ var _tracer_material: ShaderMaterial
 var _flash_material: ShaderMaterial
 var _muzzle_points: Array[Marker3D] = []
 var _muzzle_flashes: Array[MeshInstance3D] = []
+var _rounds: Array[Round] = []
+
+
+## A player round in flight.
+class Round:
+	var from: Vector3
+	var direction: Vector3
+	var travelled := 0.0
+	var reach: float
+	var ground: Dictionary # Terrain hit at the end of its path, if any.
+	var tracer: MeshInstance3D
 
 
 func _ready() -> void:
@@ -106,6 +121,8 @@ func _physics_process(delta: float) -> void:
 	for mf in _muzzle_flashes:
 		mf.visible = flash_on
 	_timer = maxf(_timer - delta, 0.0)
+	if not _rounds.is_empty():
+		_step_rounds(delta)
 
 	if jet.dead:
 		return
@@ -137,12 +154,82 @@ func far_fire(delta: float) -> void:
 		var offset: Vector3 = target.current_position() - jet.global_position
 		var forward: Vector3 = -jet.global_basis.z
 		if offset.dot(forward) > 0.0 and offset.cross(forward).length() < TARGET_HIT_RADIUS:
-			target.take_damage(1)
+			target.take_damage(_damage())
+
+
+func _damage() -> float:
+	return ENEMY_DAMAGE if jet.is_enemy else DAMAGE
 
 
 func get_aim_ray() -> Dictionary:
 	var nose_dir: Vector3 = -jet.global_basis.z.normalized()
 	return {"origin": jet.global_position + nose_dir * 4.5, "direction": nose_dir}
+
+
+## Where a round fired now will pass, drawn against the target's present position.
+## The round hits when this point lies on the target.
+func predict_impact(target: Node3D) -> Vector3:
+	var aim := get_aim_ray()
+	var from: Vector3 = aim.origin
+	var mobile := target is CharacterBody3D
+	var target_pos: Vector3 = target.current_position() if mobile else target.global_position
+	var lead := Vector3.ZERO
+	var distance := from.distance_to(target_pos)
+	if mobile:
+		for i in 4:
+			lead = target.path_ahead(distance / ROUND_SPEED)
+			distance = from.distance_to(target_pos + lead)
+	return from + aim.direction * distance - lead
+
+
+func _step_rounds(delta: float) -> void:
+	var step := ROUND_SPEED * delta
+	var bounds := AABB(_rounds[0].from + _rounds[0].direction * _rounds[0].travelled, Vector3.ZERO)
+	for shot in _rounds:
+		bounds = bounds.expand(shot.from + shot.direction * shot.travelled)
+		bounds = bounds.expand(shot.from + shot.direction * minf(shot.travelled + step, shot.reach))
+	bounds = bounds.grow(TARGET_HIT_RADIUS)
+	var targets: Array[Node3D] = []
+	for node in get_tree().get_nodes_in_group(jet.target_group):
+		if node.alive and bounds.has_point(position_of(node)):
+			targets.append(node)
+
+	for i in range(_rounds.size() - 1, -1, -1):
+		var shot := _rounds[i]
+		var start := shot.from + shot.direction * shot.travelled
+		shot.travelled = minf(shot.travelled + step, shot.reach)
+		var end := shot.from + shot.direction * shot.travelled
+		var struck: Node3D = null
+		var strike := end
+		for node in targets:
+			# An earlier round may have destroyed it. Ignore targets behind the gun.
+			if not is_instance_valid(node) or not node.alive or (position_of(node) - shot.from).dot(shot.direction) <= 0.0:
+				continue
+			var closest := Geometry3D.get_closest_point_to_segment(position_of(node), start, end)
+			if closest.distance_to(position_of(node)) <= TARGET_HIT_RADIUS \
+					and (struck == null or closest.distance_squared_to(start) < strike.distance_squared_to(start)):
+				struck = node
+				strike = closest
+		if struck:
+			_rounds.remove_at(i)
+			if is_instance_valid(shot.tracer):
+				shot.tracer.queue_free()
+			struck.take_damage(_damage())
+			AudioBank.play_ui("hit", 0.08, -9.0)
+			_spawn_spark(strike, Vector3.UP)
+		elif shot.travelled >= shot.reach:
+			_rounds.remove_at(i)
+			if not shot.ground.is_empty():
+				_strike_ground(shot.ground)
+
+
+func position_of(node: Node3D) -> Vector3:
+	return node.current_position() if node is CharacterBody3D else node.global_position
+
+
+func _strike_ground(hit: Dictionary) -> void:
+	_spawn_spark(hit.position, hit.normal)
+	AudioBank.play_at("bullet_ground", hit.position, 80.0)
 
 
 func _fire() -> void:
@@ -162,7 +249,9 @@ func _fire() -> void:
 	var end_pos := from + dir * MAX_RANGE
 
 	# Raycast terrain/world first so rounds don't pass through solid cover.
-	var query := PhysicsRayQueryParameters3D.create(from, end_pos, jet.weapon_mask, [jet.get_rid()])
+	# Aircraft can move before a player round arrives, so only terrain is checked now.
+	var mask: int = jet.weapon_mask if jet.pilot else 1
+	var query := PhysicsRayQueryParameters3D.create(from, end_pos, mask, [jet.get_rid()])
 	var hit := space.intersect_ray(query)
 	var hit_target: Node3D = null
 	if not hit.is_empty():
@@ -171,7 +260,7 @@ func _fire() -> void:
 			hit_target = hit.collider
 
 	# Generous arcade gun hitbox check along the firing segment against targets.
-	if hit_target == null:
+	if jet.pilot and hit_target == null:
 		var best_dist := from.distance_to(end_pos)
 		for node in get_tree().get_nodes_in_group(jet.target_group):
 			if not is_instance_valid(node) or node.get("alive") == false:
@@ -190,20 +279,27 @@ func _fire() -> void:
 
 	if hit_target != null and is_instance_valid(hit_target):
 		if hit_target.has_method("take_damage"):
-			hit_target.take_damage(1)
-		if not jet.pilot:
-			AudioBank.play_ui("hit", 0.08, -9.0)
+			hit_target.take_damage(_damage())
 		_spawn_spark(end_pos, Vector3.UP)
-	elif not hit.is_empty():
-		_spawn_spark(hit.position, hit.normal)
-		AudioBank.play_at("bullet_ground", hit.position, 80.0)
+	elif jet.pilot and not hit.is_empty():
+		_strike_ground(hit)
 	if jet.pilot:
 		_crack_past_camera(from, end_pos)
 
 	var muzzle := _next_muzzle()
 	var start := muzzle.global_position
 	var travel := (end_pos - start).normalized()
-	_spawn_tracer(start, travel, start.distance_to(end_pos))
+	var distance := start.distance_to(end_pos)
+	if jet.pilot:
+		_spawn_tracer(start, travel, distance, clampf(distance / 1150.0, 0.08, 1.8))
+	else:
+		var shot := Round.new()
+		shot.from = from
+		shot.direction = dir
+		shot.reach = from.distance_to(end_pos)
+		shot.ground = hit
+		shot.tracer = _spawn_tracer(start, travel, distance, distance / ROUND_SPEED)
+		_rounds.append(shot)
 	_flash.position = muzzle.position
 	_flash_time = 0.055
 	_burst_left = FIRE_INTERVAL * 1.8
@@ -224,7 +320,7 @@ func _crack_past_camera(from: Vector3, to: Vector3) -> void:
 		AudioBank.play_at("bullet_pass", closest, 25.0)
 
 
-func _spawn_tracer(start: Vector3, dir: Vector3, distance: float) -> void:
+func _spawn_tracer(start: Vector3, dir: Vector3, distance: float, flight_time: float) -> MeshInstance3D:
 	var tracer := MeshInstance3D.new()
 	tracer.mesh = _tracer_mesh
 	tracer.material_override = _tracer_material
@@ -236,10 +332,10 @@ func _spawn_tracer(start: Vector3, dir: Vector3, distance: float) -> void:
 		tracer.look_at(start + dir, Vector3.UP)
 	else:
 		tracer.look_at(start + dir, Vector3.BACK)
-	var flight_time := clampf(distance / 1150.0, 0.08, 1.8)
 	var tween := tracer.create_tween()
 	tween.tween_property(tracer, "global_position", start + dir * distance, flight_time)
 	tween.tween_callback(tracer.queue_free)
+	return tracer
 
 
 func _spawn_spark(pos: Vector3, _normal: Vector3) -> void:

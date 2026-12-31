@@ -14,6 +14,7 @@ var missile_hit := false
 var wreck_blast := false
 var surface := Surface.AIR
 var _key_light: OmniLight3D
+var _glare := 1.0 # Dimmed for a blast beside the camera, which would white out the view.
 
 
 func _enter_tree() -> void:
@@ -31,6 +32,9 @@ func _ready() -> void:
 		battle.draw_blast(global_position, blast_scale)
 		queue_free()
 		return
+	var viewer := get_viewport().get_camera_3d()
+	if viewer:
+		_glare = lerpf(0.3, 1.0, smoothstep(25.0, 110.0, viewer.global_position.distance_to(global_position)))
 	_build_particles(true, 0.70, 49.0, 2.8, 9.0)
 	_build_particles(false, 2.8, 16.0, 6.0, 12.0)
 	_build_debris()
@@ -39,7 +43,7 @@ func _ready() -> void:
 
 	_key_light = OmniLight3D.new()
 	_key_light.light_color = Color(1.0, 0.62, 0.24)
-	_key_light.light_energy = (42.0 if missile_hit else 14.0) * blast_scale
+	_key_light.light_energy = (42.0 if missile_hit else 14.0) * blast_scale * _glare
 	_key_light.omni_range = 90.0 * blast_scale
 	_key_light.shadow_enabled = true
 	add_child(_key_light)
@@ -103,7 +107,7 @@ func _build_particles(fire: bool, lifetime: float, speed: float, scale_min: floa
 	var material := ShaderMaterial.new()
 	material.shader = BLAST_SHADER
 	material.render_priority = 102 if fire else 101
-	material.set_shader_parameter("brightness", 3.5 if fire else 1.0)
+	material.set_shader_parameter("brightness", 3.5 * _glare if fire else 1.0)
 	quad.material = material
 	particles.draw_pass_1 = quad
 	add_child(particles)
@@ -151,7 +155,7 @@ func _build_fragments() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/glow.gdshader")
 	material.render_priority = 103
-	material.set_shader_parameter("tint", Color(4.0, 3.0, 1.5))
+	material.set_shader_parameter("tint", Color(4.0 * _glare, 3.0 * _glare, 1.5 * _glare))
 	shard.material = material
 	streaks.draw_pass_1 = shard
 	add_child(streaks)

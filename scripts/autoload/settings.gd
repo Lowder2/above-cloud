@@ -16,6 +16,10 @@ var invert_pitch: bool = false
 var fullscreen: bool = false
 var selected_aircraft: String = "f35a"
 var endless_setup: Dictionary = ENDLESS.DEFAULTS.duplicate(true)
+## The gamepad last used, or -1 while the player is on keyboard and mouse.
+var active_pad := -1
+var _rumble_strength := 0.0
+var _rumble_until := 0
 
 
 func _ready() -> void:
@@ -24,6 +28,23 @@ func _ready() -> void:
 	_load_settings()
 	apply_settings()
 	call_deferred("_notify_quality")
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.3):
+		active_pad = event.device
+	elif event is InputEventKey or event is InputEventMouseButton:
+		active_pad = -1
+
+
+## Shake the gamepad in use. A lighter rumble never cuts a stronger one short.
+func rumble(weak: float, strong: float, seconds: float) -> void:
+	var now := Time.get_ticks_msec()
+	if active_pad < 0 or (now < _rumble_until and weak + strong < _rumble_strength):
+		return
+	_rumble_strength = weak + strong
+	_rumble_until = now + roundi(seconds * 1000.0)
+	Input.start_joy_vibration(active_pad, weak, strong, seconds)
 
 
 func _register_actions() -> void:
