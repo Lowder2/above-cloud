@@ -4,9 +4,13 @@ extends CanvasLayer
 signal resumed
 
 var mode_name: String
+var in_mission := false
+var locked := false # Set once a mission has ended, when its report takes over.
 
 var _root: Control
 var _continue_button: Button
+var _retry_button: Button
+var _restart_button: Button
 var _quality_button: Button
 var _fullscreen_button: Button
 var _mouse_button: Button
@@ -21,7 +25,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause"):
+	if event.is_action_pressed("pause") and not locked:
 		get_viewport().set_input_as_handled()
 		if get_tree().paused:
 			resume()
@@ -118,7 +122,8 @@ func _build() -> void:
 	column.add_child(volume_row)
 	column.add_child(HSeparator.new())
 
-	_button(column, "RESTART FLIGHT", _restart)
+	_retry_button = _button(column, "RETRY FROM CHECKPOINT", _retry)
+	_restart_button = _button(column, "RESTART FLIGHT", _restart)
 	_button(column, "MAIN MENU", _to_menu)
 	_button(column, "QUIT TO DESKTOP", func(): get_tree().quit())
 
@@ -169,9 +174,17 @@ func _refresh_labels() -> void:
 	_fullscreen_button.text = "FULLSCREEN: %s" % ("ON" if Settings.fullscreen else "OFF")
 	if _volume:
 		_volume.value = Settings.volume
+	if _restart_button:
+		_retry_button.visible = in_mission and not Campaign.checkpoint.is_empty()
+		_restart_button.text = "RESTART MISSION" if in_mission else "RESTART FLIGHT"
 
 
 func _restart() -> void:
+	Campaign.clear_checkpoint()
+	_retry()
+
+
+func _retry() -> void:
 	get_tree().paused = false
 	get_tree().reload_current_scene()
 
