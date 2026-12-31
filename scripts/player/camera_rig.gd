@@ -17,7 +17,7 @@ var _look_angles := Vector2.ZERO
 var _target_blend := 0.0
 var _target_cam_hold := 0.0
 var _padlock_basis := Basis.IDENTITY
-var _crash_angle := 0.0
+var _crash_time := 0.0
 
 
 func _ready() -> void:
@@ -66,6 +66,7 @@ func _physics_process(delta: float) -> void:
 	if jet.dead:
 		_orbit_crash(delta)
 		return
+	_crash_time = 0.0
 
 	var speed_ratio: float = jet.get_speed_ratio()
 	var ab: float = jet.afterburner_level
@@ -153,10 +154,14 @@ func _avoid_terrain(desired: Vector3) -> Vector3:
 
 
 func _orbit_crash(delta: float) -> void:
-	_crash_angle += delta * 0.32
-	var center: Vector3 = jet.global_position + Vector3.UP * 5.0
-	var offset := Vector3(cos(_crash_angle), 0.34, sin(_crash_angle)) * 42.0
-	_cam_pos = _cam_pos.lerp(center + offset, 1.0 - exp(-2.0 * delta))
+	_crash_time += delta
+	var center: Vector3 = jet.global_position + Vector3.UP * 2.0
+	# Start broadside to the original heading, then pull back to frame the blast.
+	var nose := -jet.global_basis.z
+	var angle := atan2(nose.x, -nose.z) - 0.38 + _crash_time * 0.32
+	var distance := lerpf(34.0, 68.0, smoothstep(0.6, 3.0, _crash_time))
+	var offset := Vector3(cos(angle), 0.32, sin(angle)) * distance
+	_cam_pos = _avoid_terrain(center + offset)
 	_cam_basis = Basis.looking_at(center - _cam_pos, Vector3.UP)
 	global_transform = Transform3D(_cam_basis, _cam_pos)
 	fov = lerpf(fov, 62.0, delta * 2.0)

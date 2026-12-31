@@ -123,7 +123,7 @@ func _build() -> void:
 	_button(column, "QUIT TO DESKTOP", func(): get_tree().quit())
 
 	var hint := Label.new()
-	hint.text = "W/S pitch  A/D roll  Q/E rudder  SHIFT throttle  SPACE missile  RMB cannon  C camera"
+	hint.text = "W/S pitch  A/D roll  Q/E rudder  SHIFT throttle  SPACE missile  RMB cannon  G/RSB flares  C/X camera"
 	hint.add_theme_font_size_override("font_size", 10)
 	hint.add_theme_color_override("font_color", Color(0.5, 0.68, 0.6))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

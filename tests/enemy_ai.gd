@@ -2,6 +2,8 @@ extends Node
 ## Run with --headless --fixed-fps 60 res://tests/enemy_ai.tscn.
 
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
+const FLARE := preload("res://scripts/weapons/flare.gd")
+const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
 const MENU := "res://scenes/ui/main_menu.tscn"
 
@@ -37,6 +39,7 @@ func _run() -> void:
 	_radar_bounds()
 	await _missile_exhaust()
 	await _last_missile()
+	await _countermeasures()
 	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
 		await _opening_pass(level)
 		await _gun_pass(level)
@@ -46,6 +49,7 @@ func _run() -> void:
 	await _dive("mig21bis", PILOT.Difficulty.NOVICE)
 	await _lost_lock()
 	await _defensive_break()
+	await _wrecks()
 	await _player_attack()
 	await _player_damage()
 	await _salvo_warning()
@@ -131,6 +135,64 @@ func _clear_fight() -> void:
 	for missile in get_tree().get_nodes_in_group("missiles"):
 		missile.queue_free()
 	await _step(2)
+
+
+func _countermeasures() -> void:
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	player.set_physics_process(false)
+	enemy.set_physics_process(false)
+	player.position = Vector3(0, 3000, 1800)
+	enemy.position = player.position + Vector3.BACK * 1050.0
+	enemy.basis = Basis.IDENTITY
+	await _step(55)
+	enemy.launcher._launch()
+	await _step(35)
+	enemy.launcher._launch()
+	await _step(2)
+	var salvo := get_tree().get_nodes_in_group("missiles")
+	var rsb := InputEventJoypadButton.new()
+	rsb.button_index = JOY_BUTTON_RIGHT_STICK
+	rsb.pressed = true
+	_check("RSB releases flares without switching cameras", rsb.is_action("drop_flares") and not rsb.is_action("camera_toggle"))
+	_check("X switches camera", InputMap.action_has_event("camera_toggle", Settings._btn(JOY_BUTTON_X)))
+	player.set_physics_process(true)
+	# Rolls 0.734 and 0.946, including the decoy selection on the first success.
+	seed(6)
+	Input.parse_input_event(rsb)
+	Input.flush_buffered_events()
+	await _step(2)
+	_check("One RSB press starts a four-second cooldown", absf(player.flare_cooldown - 4.0) < 0.04 and player.camera_rig.mode == 0)
+	var decoy: Node3D = salvo[0].target
+	_check("90% diversion rolls independently for each inbound", player.FLARE_DIVERSION_CHANCE == 0.9 and decoy is FLARE and salvo[1].target == player)
+	_check("Remaining threat keeps alarm active", player.missile_inbound() and world.hud._missile_alarm.playing)
+	var start: Vector3 = salvo[0].direction
+	await _step(25)
+	_check("Diverted missile steers away while failed roll stays locked", salvo[0].direction.angle_to(start) > 0.01 and salvo[1].target == player)
+	rsb.pressed = false
+	Input.parse_input_event(rsb)
+	Input.flush_buffered_events()
+	await _step(1)
+	Input.action_press("drop_flares")
+	await _step(100)
+	_check("Cooldown blocks another burst and only one missile hits", player.flare_cooldown < 2.0 and player.health == player.max_health - 3 and not player.missile_inbound())
+	# The injected input can arrive on either of the first two physics ticks.
+	var remaining_frames := roundi(player.flare_cooldown * 60.0)
+	await _step(remaining_frames - 1)
+	_check("Flares still cooling one tick before four seconds", is_equal_approx(player.flare_cooldown, 1.0 / 60.0))
+	await _step(1)
+	_check("Holding the control cannot repeat a burst after four seconds", is_zero_approx(player.flare_cooldown) and not is_instance_valid(decoy))
+	Input.action_release("drop_flares")
+	await _step(1)
+	Input.action_press("drop_flares")
+	await _step(2)
+	Input.action_release("drop_flares")
+	_check("Fresh press releases again after cooldown", player.flare_cooldown > 3.9)
+	enemy.launcher._launch()
+	await _step(12)
+	_check("A later launch ignores flares still burning", player.missile_inbound())
+	player.respawn()
+	_check("Respawn restores flares", player.flare_cooldown == 0.0)
+	await _clear_fight()
 
 
 func _opening_pass(level: int) -> void:
@@ -232,8 +294,57 @@ func _defensive_break() -> void:
 	Input.action_release("fire_missile")
 	await _step(8)
 	_check("Ace reacts to the player's launch without mirroring input", enemy.pilot.mode == PILOT.Mode.EXTEND and enemy.launcher.ammo == enemy.launcher.max_ammo)
+	_check("Ace responds with its own flares", enemy.flare_cooldown > 3.8 and player.flare_cooldown == 0.0)
 	await _step(98)
 	_check("Ace quickly resumes pursuit", enemy.pilot.mode == PILOT.Mode.PURSUE)
+	await _clear_fight()
+
+
+func _wreck_blasts() -> Array:
+	return world.get_children().filter(func(node): return node is EXPLOSION and node.wreck_blast)
+
+
+func _wrecks() -> void:
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	var start := Vector3(300, 2800, 1600)
+	enemy.position = start
+	enemy.velocity = Vector3(185, 0, -75)
+	var pose := enemy.global_transform
+	var model: Node3D = enemy.model
+	var before := Global.score
+	enemy.take_damage(enemy.health)
+	var wreck: Node3D = enemy.wreck
+	var delay: float = wreck.time_left
+	_check("Lethal gun damage transfers the visible model and pose", model.get_parent() == wreck and model.is_visible_in_tree() and wreck.global_transform.is_equal_approx(pose))
+	_check("Wreck inherits actual velocity and a delayed explosion", wreck.velocity == Vector3(185, 0, -75) and delay >= 2.25 and delay <= 3.0 and _wreck_blasts().is_empty())
+	_check("Wreck cannot be targeted or score twice", not wreck.is_in_group("targets") and player.targeting.tracked != enemy and not enemy.take_damage(1) and Global.score == before + 500)
+	await _step(30)
+	_check("Airframe rolls and falls while carrying momentum", not is_instance_valid(enemy) and wreck.position.x > start.x + 80.0 and wreck.position.z < start.z - 30.0 and wreck.position.y < start.y and not wreck.basis.is_equal_approx(pose.basis))
+	var pause := world.get_node("PauseMenu")
+	var frozen := wreck.global_transform
+	var remaining: float = wreck.time_left
+	pause.pause()
+	await _step(8)
+	_check("Pause freezes wreck and timer", wreck.global_transform == frozen and wreck.time_left == remaining)
+	pause.resume()
+	await _step(ceili(remaining * 60.0) - 1)
+	_check("Wreck remains intact until the timer expires", is_instance_valid(wreck) and _wreck_blasts().is_empty())
+	await _step(2)
+	var blasts := _wreck_blasts()
+	_check("Timed airburst explodes once above ground without extra points", not is_instance_valid(wreck) and blasts.size() == 1 and blasts[0].position.y > 2700 and Global.score == before + 500)
+
+	for land in [true, false]:
+		var site := Vector3(0, 0, 1500) if land else Vector3(6000, 0, 5200)
+		var floor_y: float = maxf(world.terrain.sample_height(site.x, site.z), 0.0)
+		var ally: CharacterBody3D = world._spawn_ally(PILOT.Difficulty.NOVICE, "f35a", Transform3D(Basis.IDENTITY, site + Vector3.UP * (floor_y + 40.0)))
+		ally.velocity = Vector3.DOWN * 340.0
+		ally.take_damage(ally.health, true)
+		var falling: Node3D = ally.wreck
+		var count := _wreck_blasts().size()
+		await _step(14)
+		blasts = _wreck_blasts()
+		var at_surface: bool = blasts.size() == count + 1 and absf(blasts.back().position.y - floor_y) < 3.0
+		_check("Early %s impact ends the wreck at the surface" % ("terrain" if land else "water"), not is_instance_valid(falling) and at_surface and Global.score == before + 500)
 	await _clear_fight()
 
 
@@ -252,10 +363,12 @@ func _player_attack() -> void:
 	_check("One missile leaves half enemy health", enemy.health == 3 and enemy.max_health == 6)
 	_check("First hit confirmed on HUD", world.hud._missile_hit and world.hud._result_time > 0.0)
 	var before := Global.score
+	var airframe: Node3D = enemy.model
 	player.launcher._launch()
 	await _step(95)
 	# The sensor may already have picked up a nearby practice balloon.
 	_check("Second missile destroys enemy and scores once", not is_instance_valid(enemy) and Global.score == before + 500)
+	_check("Lethal missile leaves the MiG visible after combat removal", is_instance_valid(airframe) and airframe.is_visible_in_tree())
 	_check("Sensor releases destroyed jet", not is_instance_valid(player.targeting.tracked) or player.targeting.tracked is StaticBody3D)
 	player.launcher._launch()
 	var miss := get_tree().get_first_node_in_group("missiles")
@@ -378,6 +491,8 @@ func _team_combat() -> void:
 	enemy.launcher._launch()
 	ally.launcher._launch()
 	_check("Missile warnings follow the selected aircraft", ally.missile_inbound() and enemy.missile_inbound() and not player.missile_inbound())
+	player._release_flares()
+	_check("Player flares leave missiles tracking other jets alone", ally.missile_inbound() and enemy.missile_inbound())
 	await _step(75)
 	_check("Both missiles damage the opposing side", ally.health == 2 and enemy.health == 1 and player.health == player.max_health)
 	var before := Global.score
@@ -475,7 +590,7 @@ func _wave_progression() -> void:
 	_check("The last surviving MiG is selected even behind the player", player.targeting.tracked == bandits[1])
 	await _step(2)
 	_check("A surviving MiG holds the round open", world.round_number == 1 and world.enemies_remaining == 1 and Global.score == 1500)
-	bandits[1]._crash(true)
+	bandits[1]._crash()
 	_check("Losing the last target clears the selection immediately", player.targeting.tracked == null)
 	await _step(2)
 	_check("A terrain loss clears the last contact without kill points", world.enemies_remaining == 0 and Global.score == 1500 and get_tree().get_nodes_in_group("targets").is_empty())
@@ -526,7 +641,11 @@ func _wave_progression() -> void:
 	_check("Round 20 service includes the surviving wingman", world.wingman.health == world.wingman.max_health)
 	await _step(220)
 	_check("Round 21 continues with eight MiGs", world.round_number == 21 and world.enemies_remaining == 8)
+	player.set_physics_process(true)
 	player.take_damage(player.max_health, true)
-	await _step(2)
+	await _step(20)
+	var wreck: Node3D = player.wreck
+	_check("Crash camera follows the falling player", player.camera_rig.is_position_in_frustum(wreck.global_position) and player.global_position.is_equal_approx(wreck.global_position))
 	player.respawn()
+	_check("Manual respawn leaves the old wreck independent", is_instance_valid(wreck) and player.model.get_parent() == player and player.model.is_visible_in_tree() and player.wreck == null)
 	_check("Sandbox respawn preserves the active wave", world.round_number == 21 and world.enemies_remaining == 8 and player.health == player.max_health)

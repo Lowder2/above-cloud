@@ -289,6 +289,7 @@ func _build_controls_panel() -> void:
 		"CTRL       throttle down",
 		"SPACE / LMB      fire missile (locks on)",
 		"RMB / F          fire cannon",
+		"G          drop flares (4s cooldown)",
 		"C          chase / cockpit camera",
 		"M          toggle mouse flight",
 		"R          respawn      ESC  pause & settings",
@@ -301,7 +302,7 @@ func _build_controls_panel() -> void:
 		column.add_child(label)
 
 	var note := Label.new()
-	note.text = "Gamepad (Ace Combat): L-Stick pitch/roll, LB/RB yaw, LT/RT brake/throttle, A gun, B missile, Y (hold) target cam, R-Stick look, R3 cam."
+	note.text = "Gamepad: L-Stick pitch/roll, LB/RB yaw, LT/RT brake/throttle, A gun, B missile, X camera, Y (hold) target cam, R-Stick look, RSB (R3) flares."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 11)
 	note.add_theme_color_override("font_color", Color(0.55, 0.7, 0.66))

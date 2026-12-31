@@ -6,6 +6,7 @@ signal resolved(hit: bool)
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const TRAIL := preload("res://scripts/fx/missile_trail.gd")
+const FLARE := preload("res://scripts/weapons/flare.gd")
 const NOZZLE_Z := 1.8
 const BOOST_TIME := 0.85
 const DAMAGE := 3
@@ -94,7 +95,8 @@ func _build_body() -> void:
 	_motor.play()
 
 	_trail = TRAIL.new()
-	_trail.missile = self
+	_trail.source = self
+	_trail.nozzle_z = NOZZLE_Z
 	get_tree().current_scene.add_child(_trail)
 
 
@@ -167,10 +169,11 @@ func _physics_process(delta: float) -> void:
 		var turn_gain := 0.45 if _flight_time < 0.16 else 1.0
 		# A hard break can defeat a shot against either jet. Keep the existing
 		# practice seeker for balloons and drop a jet that passes the missile.
-		var turn_rate := AIR_COMBAT_TURN_RATE if target is CharacterBody3D else 4.2
+		var air_target := target is CharacterBody3D or target is FLARE
+		var turn_rate := AIR_COMBAT_TURN_RATE if air_target else 4.2
 		var max_turn := turn_rate * turn_gain * delta
 		var angle := direction.angle_to(desired)
-		if target is CharacterBody3D and angle > PI * 0.5:
+		if air_target and angle > PI * 0.5:
 			target = null
 		elif angle > 0.0001:
 			direction = direction.slerp(desired, clampf(max_turn / angle, 0.0, 1.0)).normalized()
@@ -211,13 +214,17 @@ func _detonate() -> void:
 	_motor.stop()
 	# Confirm actual damage, including splash, before choosing the effect.
 	var hit := false
+	var shot_down := false
 	for node in get_tree().get_nodes_in_group(target_group):
 		if is_instance_valid(node) and node.global_position.distance_to(global_position) < BLAST_RADIUS:
 			if node.take_damage(DAMAGE, true):
 				hit = true
+				if node is CharacterBody3D and node.dead:
+					shot_down = true
 	var boom := EXPLOSION.new()
 	boom.missile_hit = hit
-	boom.blast_scale = 2.0 if hit else 0.85
+	# Keep the lethal impact visible without hiding the departing wreck.
+	boom.blast_scale = 0.55 if shot_down else (2.0 if hit else 0.85)
 	var scene := get_tree().current_scene
 	boom.position = scene.to_local(global_position) if scene is Node3D else global_position
 	scene.add_child(boom)

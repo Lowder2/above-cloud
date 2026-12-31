@@ -50,6 +50,8 @@ func _build(sound: String) -> AudioStreamWAV:
 			return _drone_loop(4.0)
 		"gun":
 			return _gun_shot()
+		"flares":
+			return _flares()
 		"missile_launch":
 			return _missile_launch()
 		"missile_motor":
@@ -258,6 +260,21 @@ func _gun_shot() -> AudioStreamWAV:
 		lp += (_rng.randf_range(-1.0, 1.0) - lp) * 0.55
 		var thump := sin(TAU * 140.0 * t) * 0.5
 		_put(wav, i, (lp * 0.85 + thump) * env)
+	return wav
+
+
+func _flares() -> AudioStreamWAV:
+	# Two close dispenser pops followed by the hiss of burning flares.
+	var frames := int(RATE * 0.48)
+	var wav := _wav(frames)
+	var low := 0.0
+	for i in frames:
+		var t := float(i) / RATE
+		var noise := _rng.randf_range(-1.0, 1.0)
+		low += (noise - low) * 0.22
+		var pop := exp(-t * 60.0) + exp(-absf(t - 0.065) * 75.0)
+		var hiss := (noise - low) * 0.24 * exp(-t * 8.0)
+		_put(wav, i, (low + 0.3 * sin(TAU * 180.0 * t)) * pop + hiss)
 	return wav
 
 

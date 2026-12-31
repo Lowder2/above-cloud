@@ -14,9 +14,21 @@ Squadrons add one MiG after every five completed rounds. Rounds 1–5 have four,
 
 The squadron leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, range, and remaining hull. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Make a hard break to try to shake it. The alarm stops when the last missile loses track or detonates.
 
+Press **RSB** (click the right stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each missile already tracking your jet has an independent **90% chance** to chase a flare instead. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
+
+Every jet can release flares once every **four seconds**, with unlimited bursts. Press again for each burst. Enemy pilots and your wingman check for the same inbound warning at their normal reaction intervals and use the same cooldown and odds.
+
 All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. The cannon fires along the nose, including while holding the target camera. When your missile detonates, **MISSILE HIT** confirms actual damage with a loud blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
 
 Each missile leaves a [continuous smoke trail](../scripts/fx/missile_trail.gd) that follows its turns and disperses over 1.45 seconds. The animated exhaust shortens after the initial boost. Ignition plays at the launcher, while a separate 3D motor sound follows the missile and shifts pitch as it approaches or moves away.
+
+### Aircraft shootdowns
+
+When cannon or missile damage destroys an aircraft, the [burning wreck](../scripts/fx/aircraft_wreck.gd) keeps its velocity, rolls, and falls under gravity and drag. It explodes on contact with terrain or the sea, or in midair after a random 2.25 to 3 seconds, whichever happens first. A direct crash into terrain or water still explodes immediately.
+
+The kill counts and radar releases the aircraft at the moment of defeat. The wreck cannot fire, take damage, damage other aircraft, or award more points. The player camera follows the wreck until it explodes or you respawn. Automatic respawn takes 3.4 seconds. You can respawn early while the old wreck continues falling.
+
+### Pilot behavior
 
 | AI skill | Pursuit and breakaway | Extra time holding full lock | Cannon bursts |
 | --- | --- | --- | --- |
@@ -31,6 +43,8 @@ Allied and enemy aircraft share the three [pilot profiles](../scripts/ai/enemy_p
 The lower-left radar rotates with your heading. Each ring marks another kilometre from your aircraft. A cyan triangle shows your wingman's heading and a cyan **ALLY** marker identifies the aircraft in view. Red triangles point along enemy headings, squares mark practice balloons, and a white circle identifies your selected target. Hollow symbols at the edge show the bearing of contacts beyond the visible grid, up to 6 km away.
 
 The lower-right **GUN** and **MSL** counters show remaining ammunition. The four missile symbols beside your aircraft fill from the bottom in amber during the shared 0.55-second firing delay, then turn green when ready. Empty rails go dim. After the last missile, **RLD** appears and the symbols show the five-second reload.
+
+**FLR** shows **READY** in green or the remaining cooldown in amber. Flares are ready immediately after respawn.
 
 **DMG** starts at 0% and reaches 100% at destruction. Red fills the F-35A or MiG-21 silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. A cannon hit costs one point and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
 
@@ -56,7 +70,8 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | Yaw left / right | Q / E | LB / RB |
 | Throttle / airbrake | Shift / Ctrl | RT / LT |
 | Cannon / missile | F or right click / Space or left click | A / B |
-| Chase or cockpit camera | C | R3 |
+| Release flares | G | RSB / R3 (click right stick) |
+| Chase or cockpit camera | C | X |
 | Select target / track it with the camera | Tab tap / hold | Y tap / hold |
 | Free look | | Right stick |
 | Toggle mouse steering | M | |
@@ -84,7 +99,7 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, AI combat behavior, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn

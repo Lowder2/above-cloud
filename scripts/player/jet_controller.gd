@@ -7,9 +7,13 @@ signal respawned
 signal state_changed
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
+const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
+const FLARE := preload("res://scripts/weapons/flare.gd")
+const FLARE_COOLDOWN := 4.0
+const FLARE_DIVERSION_CHANCE := 0.90
 const PLAYER_HEALTH := 18
 const AI_HEALTH := 6
 const SPEED_MIN := 48.0
@@ -31,6 +35,7 @@ const TIP_VAPOR_G_FULL := 12.0
 const MAX_CLOUD_SPEED_LOSS := 0.03
 
 var model: Node3D
+var wreck: WRECK
 var aircraft_spec: Dictionary = {}
 @onready var camera_rig: Camera3D = get_node_or_null("CameraRig")
 @onready var gun: Node3D = $Gun
@@ -80,6 +85,8 @@ var target_group: StringName = &"targets"
 var weapon_mask := 1 | 8
 var fire_gun := false
 var fire_missile := false
+var drop_flares := false
+var flare_cooldown := 0.0
 var _thrust := 0.0
 var _brake := 0.0
 var invulnerable := 0.0
@@ -106,6 +113,7 @@ var _turbine: AudioStreamPlayer3D
 var _afterburner: AudioStreamPlayer3D
 var _wind: AudioStreamPlayer3D
 var _alarm: AudioStreamPlayer
+var _flare_sound: AudioStreamPlayer3D
 
 
 func configure_ai(difficulty: int, aircraft_id: String, terrain: Node3D, hostile: bool) -> void:
@@ -269,6 +277,12 @@ func _build_audio() -> void:
 	_alarm.volume_db = -12.0
 	add_child(_alarm)
 
+	_flare_sound = AudioStreamPlayer3D.new()
+	_flare_sound.stream = AudioBank.stream("flares")
+	_flare_sound.unit_size = 20.0
+	_flare_sound.max_distance = 550.0
+	add_child(_flare_sound)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("camera_toggle"):
@@ -290,6 +304,8 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		if pilot:
 			return
+		if is_instance_valid(wreck):
+			global_position = wreck.global_position
 		_respawn_left -= delta
 		if _respawn_left <= 0.0 or Input.is_action_just_pressed("respawn"):
 			respawn()
@@ -297,6 +313,7 @@ func _physics_process(delta: float) -> void:
 
 	if is_instance_valid(cloud_volume):
 		cloud_density = move_toward(cloud_density, cloud_volume.density_at(global_position), delta * 2.5)
+	flare_cooldown = maxf(flare_cooldown - delta, 0.0)
 	_read_controls(delta)
 	_handle_throttle(delta)
 	_handle_attitude(delta)
@@ -320,6 +337,8 @@ func _physics_process(delta: float) -> void:
 			_crash()
 			return
 
+	if drop_flares and is_zero_approx(flare_cooldown):
+		_release_flares()
 	_update_effects(delta)
 
 
@@ -332,6 +351,7 @@ func _read_controls(delta: float) -> void:
 		_brake = clampf(-pilot.power, 0.0, 1.0)
 		fire_gun = pilot.fire_gun
 		fire_missile = pilot.fire_missile
+		drop_flares = pilot.drop_flares
 	else:
 		stick.x = Input.get_axis("pitch_down", "pitch_up") + _mouse_stick.y
 		stick.y = Input.get_axis("yaw_right", "yaw_left")
@@ -343,6 +363,7 @@ func _read_controls(delta: float) -> void:
 		_brake = Input.get_action_strength("throttle_down")
 		fire_gun = Input.is_action_pressed("fire_gun")
 		fire_missile = Input.is_action_just_pressed("fire_missile")
+		drop_flares = Input.is_action_just_pressed("drop_flares")
 	_pitch_cmd = clampf(stick.x, -1.0, 1.0)
 	_roll_cmd = clampf(stick.z, -1.0, 1.0)
 	_yaw_cmd = clampf(stick.y, -1.0, 1.0)
@@ -508,6 +529,24 @@ func _update_effects(delta: float) -> void:
 	add_camera_shake((g_load - 1.0) * 0.002 + afterburner_level * 0.02 + buffet)
 
 
+func _release_flares() -> void:
+	flare_cooldown = FLARE_COOLDOWN
+	_flare_sound.play()
+	var pair: Array[Node3D] = []
+	for side in [-1.0, 1.0]:
+		var flare := FLARE.new()
+		flare.position = to_global(Vector3(side * 1.8, -0.6, 1.0))
+		flare.velocity = velocity + global_basis * Vector3(side * 68.0, -10.0, 0.0)
+		get_tree().current_scene.add_child(flare)
+		pair.append(flare)
+
+	# Roll once per tracking missile for the whole pair, never once per frame.
+	for missile in get_tree().get_nodes_in_group("missiles"):
+		if missile.target == self and not missile.is_queued_for_deletion():
+			if randf() < FLARE_DIVERSION_CHANCE:
+				missile.target = pair.pick_random()
+
+
 func missile_inbound() -> bool:
 	for missile in get_tree().get_nodes_in_group("missiles"):
 		if missile.target == self and not missile.is_queued_for_deletion():
@@ -515,43 +554,48 @@ func missile_inbound() -> bool:
 	return false
 
 
-func take_damage(amount: int, missile_hit := false) -> bool:
+func take_damage(amount: int, _missile_hit := false) -> bool:
 	if dead or invulnerable > 0.0 or amount <= 0:
 		return false
 	health = maxi(health - amount, 0)
 	add_camera_shake(0.35 * amount)
 	if health == 0:
-		_crash(missile_hit)
+		_crash()
 	return true
 
 
-func _crash(missile_hit := false) -> void:
+func _crash() -> void:
 	if dead:
 		return
 	dead = true
 	fire_missile = false
 	fire_gun = false
+	drop_flares = false
 	set_deferred("collision_layer", 0)
 	var impact_speed := speed
-	speed = 0.0
-	velocity = Vector3.ZERO
 	afterburner_level = 0.0
 	model.set_afterburner(0.0)
 	model.clear_trails()
-	model.visible = false
 	_engine.stop()
 	_turbine.stop()
 	_afterburner.stop()
 	_wind.stop()
 
-	# A lethal missile already supplies its own impact effect and sound.
-	if not missile_hit:
+	if health == 0:
+		# Preserve the pose and momentum before retiring the combat controller.
+		wreck = WRECK.new()
+		wreck.launch(self)
+		model = null
+	else:
+		model.visible = false
 		var boom := EXPLOSION.new()
 		boom.blast_scale = 1.7
 		get_tree().current_scene.add_child(boom)
 		boom.global_position = global_position
 		if not pilot:
 			AudioBank.play_ui("explosion", 0.05, -2.0)
+	speed = 0.0
+	velocity = Vector3.ZERO
 	add_camera_shake(2.2)
 	_alarm.stop()
 	_respawn_left = 3.4
@@ -560,6 +604,7 @@ func _crash(missile_hit := false) -> void:
 
 func respawn() -> void:
 	dead = false
+	flare_cooldown = 0.0
 	collision_layer = 2
 	_pitch_vel = 0.0
 	_roll_vel = 0.0
@@ -574,6 +619,9 @@ func respawn() -> void:
 	throttle = 0.7
 	velocity = Vector3.ZERO
 	invulnerable = 2.0
+	wreck = null
+	if not is_instance_valid(model):
+		apply_aircraft(aircraft_spec.id)
 	model.visible = true
 	_engine.play()
 	_turbine.play()
