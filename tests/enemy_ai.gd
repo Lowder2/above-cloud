@@ -1,6 +1,7 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/enemy_ai.tscn.
 
+const SETUP := preload("res://scripts/world/endless_setup.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
@@ -29,7 +30,10 @@ func _step(frames: int) -> void:
 
 
 func _run() -> void:
+	var original_aircraft := Settings.selected_aircraft
+	var original_setup := Settings.endless_setup
 	Settings.selected_aircraft = "f35a"
+	Settings.endless_setup = SETUP.normalize({})
 	world = FLIGHT.instantiate()
 	add_child(world)
 	player = world.jet
@@ -60,6 +64,10 @@ func _run() -> void:
 	# Keep the runner under the root while the deployment buttons replace the active scene.
 	get_tree().current_scene = null
 	await _deployment()
+	await _custom_deployment()
+	Settings.selected_aircraft = original_aircraft
+	Settings.endless_setup = original_setup
+	Settings._save_settings()
 	print("ENEMY AI RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
 
@@ -516,7 +524,26 @@ func _deployment() -> void:
 	_check("Hangar offers both flight modes and defaults to Free Flight", menu._mode_selector.item_count == 2 and menu._mode_selector.get_item_text(menu._mode_selector.selected) == "FREE FLIGHT")
 	menu._hangar_buttons["mig21bis_field"].pressed.emit()
 	menu._mode_selector.select(1)
+	menu._mode_selector.item_selected.emit(1)
 	menu._hangar_deploy_button.pressed.emit()
+	await _step(2)
+	var editor = menu._endless_menu
+	_check("Endless opens setup with Deploy focused", editor.visible and editor._deploy.has_focus() and not menu._hangar_panel.visible)
+	var allies: Dictionary = editor._teams.allies
+	for i in 20:
+		allies.add.pressed.emit()
+	await _step(4)
+	_check("Rosters keep growing past 12 jets and focus the new flight",
+		SETUP.total(editor._draft.allies) == 21 and not allies.add.disabled and not allies.controls[0].plus.disabled and allies.controls.back().aircraft.has_focus())
+	allies.controls.back().remove.pressed.emit()
+	await _step(3)
+	_check("Removing a flight updates the roster", SETUP.total(editor._draft.allies) == 20)
+	editor.cancelled.emit()
+	await _step(2)
+	_check("Cancel restores hangar without saving edits", menu._hangar_deploy_button.has_focus() and not editor.visible and Settings.endless_setup.allies.size() == 1)
+	menu._hangar_deploy_button.pressed.emit()
+	await _step(2)
+	editor._deploy.pressed.emit()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	player = world.jet
@@ -527,7 +554,7 @@ func _deployment() -> void:
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	_check("Restart resets the dogfight and preserves player aircraft", world.round_number == 1 and world.enemies_remaining == 4 and Global.score == 0 and world.jet.aircraft_spec.id == "mig21bis_field")
-	_check("Restart deploys one fresh wingman", get_tree().get_nodes_in_group("allies") == [world.wingman])
+	_check("Restart deploys one fresh wingman", get_tree().get_nodes_in_group("allies") == [world.allies[0]])
 
 	world.get_node("PauseMenu")._to_menu()
 	await get_tree().scene_changed
@@ -548,9 +575,13 @@ func _deployment() -> void:
 	_check("Destroying a practice balloon selects another immediately", replacement is StaticBody3D and replacement != balloon and replacement.alive)
 
 
+func _levels(wave: int) -> Array:
+	return world._wave_roster(wave).map(func(slot): return slot.level)
+
+
 func _wave_progression() -> void:
 	player.set_physics_process(false)
-	var ally: CharacterBody3D = world.wingman
+	var ally: CharacterBody3D = world.allies[0]
 	_check("One Pilot wingman joins the player", get_tree().get_nodes_in_group("allies") == [ally] and ally.pilot.difficulty == PILOT.Difficulty.PILOT and Global.jet == player and ally.camera_rig == null)
 	var bandits := get_tree().get_nodes_in_group("targets")
 	_check("Round one fields only four Novice MiGs", world.round_number == 1 and bandits.size() == 4 and Global.rings_total == 0 and bandits.all(func(bandit): return bandit.aircraft_spec.id == "mig21bis" and bandit.pilot.difficulty == PILOT.Difficulty.NOVICE))
@@ -618,9 +649,9 @@ func _wave_progression() -> void:
 		safe_ingress = safe_ingress and Vector2(bandit.position.x, bandit.position.z).length() < player.WORLD_RADIUS and bandit.position.y < player.CEILING and (-bandit.basis.z).dot(offset.normalized()) > 0.97
 	_check("Edge-of-map waves arrive in bounds and face the player", safe_ingress)
 
-	_check("Wave size increases by one after each five completions", world._wave_roster(5).size() == 4 and world._wave_roster(6).size() == 5 and world._wave_roster(11).size() == 6)
-	_check("Pilot enters in round 11 and Ace enters in round 31", world._wave_roster(10).count(PILOT.Difficulty.NOVICE) == 5 and world._wave_roster(11).count(PILOT.Difficulty.PILOT) == 1 and not world._wave_roster(30).has(PILOT.Difficulty.ACE) and world._wave_roster(31).count(PILOT.Difficulty.ACE) == 1)
-	var late_roster: Array[int] = world._wave_roster(100)
+	_check("Wave size increases by one after each five completions", world._wave_roster(5).size() == 4 and world._wave_roster(6).size() == 5 and _levels(11).size() == 6)
+	_check("Pilot enters in round 11 and Ace enters in round 31", _levels(10).count(PILOT.Difficulty.NOVICE) == 5 and _levels(11).count(PILOT.Difficulty.PILOT) == 1 and not _levels(30).has(PILOT.Difficulty.ACE) and _levels(31).count(PILOT.Difficulty.ACE) == 1)
+	var late_roster: Array = _levels(100)
 	_check("Later rounds keep a mix of all three difficulties", late_roster.size() == 23 and late_roster.has(PILOT.Difficulty.NOVICE) and late_roster.has(PILOT.Difficulty.PILOT) and late_roster.has(PILOT.Difficulty.ACE))
 
 	world.round_number = 19
@@ -629,8 +660,8 @@ func _wave_progression() -> void:
 	await _step(220)
 	var milestone_bandits := get_tree().get_nodes_in_group("targets")
 	_check("Round 20 deploys a seven-ship squadron", world.round_number == 20 and milestone_bandits.size() == 7)
-	_check("Next wave replaces the lost wingman once", get_tree().get_nodes_in_group("allies") == [world.wingman] and world.wingman.pilot.difficulty == PILOT.Difficulty.PILOT)
-	world.wingman.health = 1
+	_check("Next wave replaces the lost wingman once", get_tree().get_nodes_in_group("allies") == [world.allies[0]] and world.allies[0].pilot.difficulty == PILOT.Difficulty.PILOT)
+	world.allies[0].health = 1
 	_check("Resupply waits until round 20 is cleared", player.health == 7 and player.gun.ammo == 12 and player.launcher.ammo == 9)
 	player.launcher.reloading = true
 	player.launcher._reload_left = 5.0
@@ -638,7 +669,7 @@ func _wave_progression() -> void:
 	for bandit in milestone_bandits:
 		bandit.take_damage(bandit.max_health, true)
 	_check("Clearing round 20 repairs and rearms in flight", player.position == position and player.health == player.max_health and player.gun.ammo == player.gun.MAX_AMMO and player.launcher.ammo == player.launcher.max_ammo and not player.launcher.reloading)
-	_check("Round 20 service includes the surviving wingman", world.wingman.health == world.wingman.max_health)
+	_check("Round 20 service includes the surviving wingman", world.allies[0].health == world.allies[0].max_health)
 	await _step(220)
 	_check("Round 21 continues with eight MiGs", world.round_number == 21 and world.enemies_remaining == 8)
 	player.set_physics_process(true)
@@ -649,3 +680,142 @@ func _wave_progression() -> void:
 	player.respawn()
 	_check("Manual respawn leaves the old wreck independent", is_instance_valid(wreck) and player.model.get_parent() == player and player.model.is_visible_in_tree() and player.wreck == null)
 	_check("Sandbox respawn preserves the active wave", world.round_number == 21 and world.enemies_remaining == 8 and player.health == player.max_health)
+
+
+func _choose(button: OptionButton, id: String) -> void:
+	for index in button.item_count:
+		if button.get_item_metadata(index) == id:
+			button.select(index)
+			button.item_selected.emit(index)
+			return
+	_check("Menu choice available: " + id, false)
+
+
+func _balance_estimate() -> void:
+	var even := SETUP.balance(SETUP.DEFAULTS, "f35a")
+	var swarm := SETUP.DEFAULTS.duplicate(true)
+	swarm.enemies[0].count = 40
+	var aces := SETUP.DEFAULTS.duplicate(true)
+	aces.enemies[0].skill = "ACE"
+	_check("Default matchup rates as balanced", even > 0.5 and even < 1.5)
+	_check("Balance scales with enemy count and skill", is_equal_approx(SETUP.balance(swarm, "f35a"), even * 10.0) and is_equal_approx(SETUP.balance(aces, "f35a"), even * 3.0))
+
+
+func _squad_spawns() -> void:
+	player = world.jet
+	player.set_physics_process(false)
+	var formed := true
+	var in_bounds := true
+	var clear := true
+	var separate := true
+	var leaders := {}
+	for sample in 40:
+		# Alternate the opening position with the map edge, facing outward.
+		player.position = Vector3(0, 640, 5820) if sample % 2 == 0 else Vector3(6500, 4250, 0)
+		var origin := Vector2(player.position.x, player.position.z)
+		var poses: Array[Transform3D] = world._squad_poses(42, origin, -origin.normalized(), deg_to_rad(60.0), world.ENEMY_RANGE, player.position)
+		formed = formed and poses.size() == 42
+		leaders[poses[0].origin] = true
+		for i in poses.size():
+			var pose := poses[i]
+			var lead := poses[i - i % 4]
+			var slot: Vector2 = world.WING_FORMATION[i % 4]
+			formed = formed and is_equal_approx(pose.origin.y, lead.origin.y) and pose.basis.is_equal_approx(lead.basis) and absf(pose.origin.distance_to(lead.origin) - slot.length()) < 0.1
+			in_bounds = in_bounds and Vector2(pose.origin.x, pose.origin.z).length() < player.WORLD_RADIUS - 450.0 and pose.origin.y < player.CEILING - 300.0
+			clear = clear and pose.origin.y > world.terrain.sample_height(pose.origin.x, pose.origin.z) + 300.0 and pose.origin.distance_to(player.position) > 2300.0
+			if i % 4 == 0:
+				for other in range(0, i, 4):
+					separate = separate and pose.origin.distance_to(poses[other].origin) > 100.0
+	_check("Waves form four-ship wings plus one smaller squad", formed)
+	_check("Squads start inside the combat area", in_bounds)
+	_check("Squads start clear of terrain and the player", clear)
+	_check("Squad leaders keep apart", separate)
+	_check("Squad positions change every time", leaders.size() == 40)
+	player.set_physics_process(true)
+
+
+func _custom_deployment() -> void:
+	var invalid := SETUP.normalize({"allies": [], "enemies": [{"count": -1}, null], "grow": "no"})
+	_check("Invalid enemy data falls back to defaults and solo remains valid", invalid.allies.is_empty() and invalid.enemies == SETUP.DEFAULTS.enemies and invalid.grow)
+	var stale := SETUP.normalize({"allies": [{"aircraft": "gone", "skill": "OFF", "count": 999}]})
+	_check("Removed models and unusable skills are repaired without capping the count", stale.allies[0].aircraft == "f35a" and stale.allies[0].skill == "PILOT" and SETUP.total(stale.allies) == 999)
+	_balance_estimate()
+	world.get_node("PauseMenu")._to_menu()
+	await get_tree().scene_changed
+	var menu := get_tree().current_scene
+	menu._open_hangar()
+	menu._mode_selector.select(1)
+	menu._hangar_deploy_button.pressed.emit()
+	await _step(2)
+	var editor = menu._endless_menu
+	var blue: Dictionary = editor._teams.allies
+	var red: Dictionary = editor._teams.enemies
+	_check("All registered aircraft and active pilot profiles are offered",
+		blue.controls[0].aircraft.item_count == SETUP.CATALOG.get_all().size()
+		and blue.controls[0].skill.item_count == PILOT.PROFILES.size()
+		and red.controls[0].skill.item_count == PILOT.PROFILES.size() + 1)
+	_check("Small battles show no performance note", not editor._performance.visible)
+	for i in 46:
+		red.controls[0].plus.pressed.emit()
+	_check("Lopsided matchups warn but can still deploy", editor._balance.text.contains("SEVERELY OUTMATCHED") and not editor._deploy.disabled)
+	_check("Large battles show a performance note", editor._performance.visible)
+	for i in 46:
+		red.controls[0].minus.pressed.emit()
+	_check("Warning clears with the default matchup", editor._balance.text.begins_with("BALANCED"))
+	_choose(red.controls[0].skill, "ACE")
+	_check("Changing skill updates the warning", editor._balance.text.contains("OUTMATCHED"))
+	_check("Final enemy flight cannot be deleted", red.controls[0].remove.disabled)
+	blue.controls[0].remove.pressed.emit()
+	await _step(2)
+	_check("Allied list can be empty", blue.controls.is_empty() and blue.add.has_focus())
+	blue.add.pressed.emit()
+	blue.controls[0].plus.pressed.emit()
+	blue.add.pressed.emit()
+	_choose(blue.controls[1].aircraft, "mig21bis_field")
+	_choose(blue.controls[1].skill, "ACE")
+	red.controls[0].minus.pressed.emit()
+	_choose(red.controls[0].skill, "NOVICE")
+	red.add.pressed.emit()
+	_choose(red.controls[1].aircraft, "f35a")
+	_choose(red.controls[1].skill, "PILOT")
+	editor._growth.button_pressed = false
+	await _step(3)
+	editor._deploy.pressed.emit()
+	await get_tree().scene_changed
+	world = get_tree().current_scene
+	var bandits := get_tree().get_nodes_in_group("targets")
+	var novices := bandits.filter(func(b): return b.aircraft_spec.id == "mig21bis" and b.pilot.difficulty == PILOT.Difficulty.NOVICE)
+	var pilots := bandits.filter(func(b): return b.aircraft_spec.id == "f35a" and b.pilot.difficulty == PILOT.Difficulty.PILOT)
+	_check("Mixed enemy models and skill levels deploy together", bandits.size() == 4 and novices.size() == 3 and pilots.size() == 1)
+	var survivor: CharacterBody3D = world.allies[0]
+	var lost: CharacterBody3D = world.allies[2]
+	_check("Three allies occupy distinct slots with the requested pilots", world.allies.size() == 3 and survivor.position != world.allies[1].position and lost.aircraft_spec.id == "mig21bis_field" and lost.pilot.difficulty == PILOT.Difficulty.ACE)
+	_check("Fixed flights keep size and skill in later rounds", _levels(100).size() == 4 and _levels(100).count(PILOT.Difficulty.NOVICE) == 3)
+	lost._crash()
+	await _step(2)
+	_check("Losing one ally leaves the enemy count unchanged", world.enemies_remaining == 4 and get_tree().get_nodes_in_group("allies").size() == 2)
+	world.round_number = 20
+	for ally in get_tree().get_nodes_in_group("allies"):
+		ally.health = 1
+	for bandit in bandits:
+		bandit._crash()
+	_check("Service reaches all surviving allies", survivor.health == survivor.max_health and world.allies[1].health == world.allies[1].max_health)
+	await _step(220)
+	var replacement: CharacterBody3D = world.allies[2]
+	_check("Next wave replaces only missing allied slots with matching aircraft and pilots",
+		world.allies[0] == survivor and get_tree().get_nodes_in_group("allies").size() == 3
+		and replacement.aircraft_spec.id == "mig21bis_field" and replacement.pilot.difficulty == PILOT.Difficulty.ACE
+		and world.enemies_remaining == 4)
+	Settings.endless_setup = {}
+	Settings._load_settings()
+	world.get_node("PauseMenu")._restart()
+	await get_tree().scene_changed
+	world = get_tree().current_scene
+	_check("Saved custom setup survives reload and restart", world.round_number == 1 and world.allies.size() == 3 and world.allies[2].pilot.difficulty == PILOT.Difficulty.ACE and world._wave_roster(6).size() == 4)
+	Settings.endless_setup = SETUP.normalize({"allies": [], "enemies": [{"count": 1, "aircraft": "f35a", "skill": "ACE"}]})
+	world.get_node("PauseMenu")._restart()
+	await get_tree().scene_changed
+	world = get_tree().current_scene
+	_check("Solo dogfight spawns one hostile and no allies", world.enemies_remaining == 1 and get_tree().get_nodes_in_group("allies").is_empty() and world.jet.targeting.tracked.aircraft_spec.id == "f35a")
+	_check("Growth reinforces the selected flight", _levels(6) == [PILOT.Difficulty.ACE, PILOT.Difficulty.ACE])
+	_squad_spawns()

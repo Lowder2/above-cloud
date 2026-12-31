@@ -4,19 +4,29 @@ Above Cloud is a Godot 4.8 arcade flight prototype. Open **Deploy** from the mai
 
 ## Endless Dogfight
 
-You and one Pilot-level F-35A wingman face four Novice MiG-21bis aircraft in round 1. Your wingman stays with you across rounds and receives the same scheduled repairs and resupply. If the wingman goes down, a replacement joins at the start of the next round. Friendly fire is disabled.
+Choose **Deploy → Endless Dogfight → Set Up Dogfight** in the hangar. The aircraft you picked is yours. The two lists control AI jets only. The default is one Pilot F-35A ally against four Novice MiG-21bis enemies in round 1.
 
-When both you and your wingman are visible and in radar range, each enemy rolls once when choosing a target. Novices pick your wingman 80% of the time, Pilots 50%, and Aces 20%. If only one target is available, the enemy takes it. Your wingman picks a random visible hostile, with twice the chance of picking a jet at half the distance. Pilots keep their target through turns and can choose again after a kill, loss of radar contact or sustained loss of sight.
+- Use **+** and **-** to change a flight's size. Pick its aircraft and pilot skill. **Add Flight** lets you mix models and skills on the same team. Use **×** to remove a flight. There is no upper limit on either side. You need at least one enemy.
+- The line above **Deploy** compares both sides for round 1 using jet count, pilot skill and aircraft stats, and counts you as a Pilot. It warns when enemies are at least 1.5 times stronger, or when your side is at least twice as strong. A separate note appears at 50 or more jets, where the frame rate can drop sharply. Neither blocks deployment.
+- **Add 1 enemy every 5 rounds** increases the enemy count in rounds 6, 11, 16 and so on. Reinforcements cycle through the original enemy slots in list order.
+- **Progressive** enemy flights start at Novice. Pilot enters the mix in round 11 and Ace in round 31. Named skill choices stay fixed. To repeat the same matchup, choose a named skill for each flight and turn off enemy growth.
+- **Deploy** saves the setup for restarts and later sessions. **Reset Defaults** restores the original matchup in the editor. **Cancel**, Esc or gamepad B returns to the hangar and discards changes.
 
-When every hostile in a squadron is down, the next squadron arrives after 3.5 seconds. Each enemy shot down by you or your wingman awards 500 points. Hostiles lost to terrain clear their slot without awarding points. The HUD shows the current round and remaining hostiles.
+Both sides arrive in four-jet wing formations at random positions and heights. Leftover jets form a smaller squad, and models and skills are mixed within enemy squads. Enemies start 2.6–4.2 km away, usually ahead of you. Allies start much closer.
 
-Squadrons add one MiG after every five completed rounds. Rounds 1–5 have four, rounds 6–10 have five, and round 20 has seven. The first Pilot appears in round 11 and the first Ace in round 31. Experienced pilots become more common gradually, with Novices still present in later rounds. Completing rounds 20, 40, 60, and each subsequent multiple of 20 restores hull, cannon ammo, and missile ammo in flight. A player crash still uses the sandbox respawn and preserves the current round.
+Surviving allies carry over between rounds. Each lost ally returns in the same aircraft with the same skill at the next wave. Friendly fire is disabled.
 
-The squadron leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, range, and remaining hull. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Make a hard break to try to shake it. The alarm stops when the last missile loses track or detonates.
+When both you and allies are visible and in radar range, each enemy rolls once when choosing a target. Novices pick an ally 80% of the time, Pilots 50%, and Aces 20%, regardless of allied team size. If only one target is available, the enemy takes it. When choosing among AI aircraft, pilots give a jet at half the distance twice the chance of being picked. Pilots keep their target through turns and can choose again after a kill, loss of radar contact or sustained loss of sight.
+
+When every hostile in a squadron is down, the next squadron arrives after 3.5 seconds. Each enemy shot down by you or an ally awards 500 points. Hostiles lost to terrain clear their slot without awarding points. The HUD shows the current round and remaining hostiles.
+
+Completing rounds 20, 40, 60, and each subsequent multiple of 20 while alive restores hull, cannon ammo, and missile ammo for you and surviving allies in flight. A player crash still uses the sandbox respawn and preserves the current round.
+
+One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, range, and remaining hull. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Make a hard break to try to shake it. The alarm stops when the last missile loses track or detonates.
 
 Press **RSB** (click the right stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each missile already tracking your jet has an independent **90% chance** to chase a flare instead. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
 
-Every jet can release flares once every **four seconds**, with unlimited bursts. Press again for each burst. Enemy pilots and your wingman check for the same inbound warning at their normal reaction intervals and use the same cooldown and odds.
+Every jet can release flares once every **four seconds**, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown and odds.
 
 All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. The cannon fires along the nose, including while holding the target camera. When your missile detonates, **MISSILE HIT** confirms actual damage with a loud blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
 
@@ -36,11 +46,17 @@ The kill counts and radar releases the aircraft at the moment of defeat. The wre
 | Pilot | Leads turns, opens space for 2.8 s when outmaneuvered and anticipates terrain | 1.85 s | Regular, within 790 m |
 | Ace | Cuts across the flight path, breaks for 1.4 s and anticipates terrain | 0.85 s | Frequent, within 875 m |
 
-Allied and enemy aircraft share the three [pilot profiles](../scripts/ai/enemy_pilot.gd). They supply stick, throttle, brake and trigger inputs to the same jet scene as the player. Each jet uses its aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker, ammunition, cooldowns and reload. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity. A missile warning can trigger a defensive break.
+Allied and enemy aircraft share the [pilot profiles](../scripts/ai/enemy_pilot.gd). They supply stick, throttle, brake and trigger inputs to the same jet scene as the player. Each jet uses its aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker, ammunition, cooldowns and reload. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity. A missile warning can trigger a defensive break.
+
+### Extending the setup menu
+
+The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../scripts/player/aircraft_catalog.gd) and [pilot profiles](../scripts/ai/enemy_pilot.gd). Add aircraft under `assets/models/` with unique IDs. Register a new difficulty in `Difficulty` and `PROFILES` to offer it on both sides. Its `threat` value sets its weight in the balance estimate, where Novice is 1. The optional profile field `name` overrides the title derived from the enum key. Keep IDs and enum keys stable across releases. Saved flights use those identifiers so list ordering can change safely.
+
+[Endless setup](../scripts/world/endless_setup.gd) validates settings, expands flights into spawn slots and defines the classic Progressive mix separately. Adding a new selectable tier leaves the mix unchanged until you explicitly tune `_progression()`.
 
 ## Reading the flight HUD
 
-The lower-left radar rotates with your heading. Each ring marks another kilometre from your aircraft. A cyan triangle shows your wingman's heading and a cyan **ALLY** marker identifies the aircraft in view. Red triangles point along enemy headings, squares mark practice balloons, and a white circle identifies your selected target. Hollow symbols at the edge show the bearing of contacts beyond the visible grid, up to 6 km away.
+The lower-left radar rotates with your heading. Each ring marks another kilometre from your aircraft. Cyan triangles show allied headings and a cyan **ALLY** marker identifies the aircraft in view. Red triangles point along enemy headings, squares mark practice balloons, and a white circle identifies your selected target. Hollow symbols at the edge show the bearing of contacts beyond the visible grid, up to 6 km away.
 
 The lower-right **GUN** and **MSL** counters show remaining ammunition. The four missile symbols beside your aircraft fill from the bottom in amber during the shared 0.55-second firing delay, then turn green when ready. Empty rails go dim. After the last missile, **RLD** appears and the symbols show the five-second reload.
 
@@ -99,7 +115,7 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, flare diversion and cooldown, shootdown timing and impacts, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn

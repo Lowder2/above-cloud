@@ -4,8 +4,9 @@ extends Control
 
 const FLIGHT_MODES := [
 	{"name": "FREE FLIGHT", "scene": "res://scenes/flight/free_flight.tscn"},
-	{"name": "ENDLESS DOGFIGHT", "scene": "res://scenes/flight/endless_dogfight.tscn"},
+	{"name": "ENDLESS DOGFIGHT", "scene": "res://scenes/flight/endless_dogfight.tscn", "setup": true},
 ]
+const ENDLESS_MENU := preload("res://scripts/ui/endless_menu.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const CLOUDS := preload("res://scripts/world/cloud_field.gd")
@@ -31,6 +32,8 @@ var _hangar_stat_bars: Dictionary = {}
 var _hangar_warning_label: Label
 var _hangar_deploy_button: Button
 var _mode_selector: OptionButton
+var _endless_menu: ENDLESS_MENU
+var _front_page: Control
 var _aircraft_button: Button
 var _badge_label: Label
 var _deploy_button: Button
@@ -150,6 +153,9 @@ func _build_backdrop() -> void:
 
 
 func _build_ui() -> void:
+	_front_page = Control.new()
+	_front_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_front_page)
 	var gradient := Gradient.new()
 	gradient.set_color(0, Color(0.01, 0.03, 0.05, 0.72))
 	gradient.set_color(1, Color(0.01, 0.03, 0.05, 0.06))
@@ -165,19 +171,19 @@ func _build_ui() -> void:
 	shade.stretch_mode = TextureRect.STRETCH_SCALE
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
+	_front_page.add_child(shade)
 
 	var bottom_shade := ColorRect.new()
 	bottom_shade.color = Color(0.01, 0.03, 0.04, 0.55)
 	bottom_shade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bottom_shade.offset_top = -420.0
 	bottom_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bottom_shade)
+	_front_page.add_child(bottom_shade)
 
 	var title_block := VBoxContainer.new()
 	title_block.position = Vector2(64, 76)
 	title_block.add_theme_constant_override("separation", 4)
-	add_child(title_block)
+	_front_page.add_child(title_block)
 
 	var title := Label.new()
 	title.text = "ABOVE"
@@ -215,7 +221,7 @@ func _build_ui() -> void:
 	menu.offset_bottom = -54.0
 	menu.offset_top = -326.0
 	menu.add_theme_constant_override("separation", 9)
-	add_child(menu)
+	_front_page.add_child(menu)
 
 	_deploy_button = _menu_button(menu, "DEPLOY", _open_hangar, true)
 	_aircraft_button = _menu_button(menu, "AIRCRAFT: ...", _open_hangar)
@@ -234,7 +240,7 @@ func _build_ui() -> void:
 	footer.offset_right = -40.0
 	footer.offset_bottom = -18.0
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(footer)
+	_front_page.add_child(footer)
 
 	_badge_label = Label.new()
 	_badge_label.add_theme_font_size_override("font_size", 12)
@@ -244,10 +250,16 @@ func _build_ui() -> void:
 	_badge_label.offset_top = 44.0
 	_badge_label.offset_right = -44.0
 	_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(_badge_label)
+	_front_page.add_child(_badge_label)
 
 	_build_controls_panel()
 	_build_hangar_panel()
+	_endless_menu = ENDLESS_MENU.new()
+	add_child(_endless_menu)
+	_endless_menu.cancelled.connect(_open_hangar)
+	_endless_menu.deployed.connect(func(setup: Dictionary):
+		Settings.endless_setup = setup
+		_start_flight())
 	_refresh_aircraft_ui()
 
 
@@ -381,6 +393,7 @@ func _build_hangar_panel() -> void:
 	column.add_child(sep1)
 
 	var scroll := ScrollContainer.new()
+	scroll.follow_focus = true
 	scroll.custom_minimum_size = Vector2(0, 214)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -489,7 +502,7 @@ func _build_hangar_panel() -> void:
 	actions.add_theme_constant_override("separation", 10)
 	column.add_child(actions)
 
-	_hangar_deploy_button = _menu_button(actions, "DEPLOY", _start_flight, true)
+	_hangar_deploy_button = _menu_button(actions, "DEPLOY", _confirm_mode, true)
 	_hangar_deploy_button.custom_minimum_size = Vector2(240, 44)
 	_hangar_deploy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -520,7 +533,18 @@ func _build_mode_selector(column: VBoxContainer) -> void:
 	_mode_selector.add_theme_font_size_override("font_size", 14)
 	for mode: Dictionary in FLIGHT_MODES:
 		_mode_selector.add_item(mode.name)
+	_mode_selector.item_selected.connect(func(index: int):
+		_hangar_deploy_button.text = "SET UP DOGFIGHT  >" if FLIGHT_MODES[index].get("setup", false) else "DEPLOY")
 	column.add_child(_mode_selector)
+
+
+func _confirm_mode() -> void:
+	if FLIGHT_MODES[_mode_selector.selected].get("setup", false):
+		_hangar_panel.hide()
+		_front_page.hide()
+		_endless_menu.open(_selected_id)
+	else:
+		_start_flight()
 
 
 func _spawn_preview_jet(aircraft_id: String) -> void:
@@ -617,6 +641,8 @@ func _refresh_aircraft_ui() -> void:
 
 
 func _open_hangar() -> void:
+	_endless_menu.hide()
+	_front_page.show()
 	_controls_panel.visible = false
 	_hangar_panel.visible = true
 	_refresh_aircraft_ui()
@@ -649,7 +675,9 @@ func _intro_animation() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause"):
+	if _endless_menu.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")):
+		_open_hangar()
+	elif event.is_action_pressed("pause"):
 		if _hangar_panel.visible:
 			_close_hangar()
 		elif _controls_panel.visible:
@@ -672,7 +700,7 @@ func _process(delta: float) -> void:
 	if _jet.has_method("set_control_surfaces"):
 		_jet.set_control_surfaces(0.24, -0.16, 0.0, 0.0, 0.0, delta)
 
-	var target_blend := 1.0 if _hangar_panel != null and _hangar_panel.visible else 0.0
+	var target_blend := 1.0 if _hangar_panel.visible or _endless_menu.visible else 0.0
 	_hangar_cam_blend = move_toward(_hangar_cam_blend, target_blend, delta * 2.4)
 	var b := smoothstep(0.0, 1.0, _hangar_cam_blend)
 

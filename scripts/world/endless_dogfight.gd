@@ -1,21 +1,28 @@
 extends "res://scripts/world/flight_world.gd"
-## Dogfight sandbox. Each defeated squadron brings in another MiG-21bis wave.
+## Each defeated squadron brings in the next configured wave.
 
-const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
-const ENEMY_AIRCRAFT := "mig21bis"
-const ALLIED_AIRCRAFT := "f35a"
+const SETUP := preload("res://scripts/world/endless_setup.gd")
 const WAVE_BREAK := 3.5
 const SERVICE_INTERVAL := 20
 const INGRESS_DISTANCE := 3100.0
-const FORMATION_WIDTH := 5
+# Distance from the player to each squad's leader.
+const ENEMY_RANGE := Vector2(2600.0, 4200.0)
+const ALLY_RANGE := Vector2(450.0, 1400.0)
+# Finger-four, leader first. Metres to the side of and behind the leader.
+const WING_FORMATION: Array[Vector2] = [Vector2.ZERO, Vector2(-110, 90), Vector2(110, 90), Vector2(220, 180)]
 
 var round_number := 0
 var enemies_remaining := 0
-var wingman: CharacterBody3D
+var allies: Array[CharacterBody3D] = []
+var _setup: Dictionary
+var _allied_slots: Array[Dictionary]
 var _next_wave_in := 0.0
 
 
 func _start_mode() -> void:
+	_setup = SETUP.normalize(Settings.endless_setup)
+	_allied_slots = SETUP.roster(_setup.allies)
+	allies.resize(_allied_slots.size())
 	enemy_lost.connect(_on_bandit_lost)
 	_spawn_wave()
 
@@ -28,22 +35,65 @@ func _physics_process(delta: float) -> void:
 		_spawn_wave()
 
 
-func _wave_roster(wave: int) -> Array[int]:
-	var count := 4 + floori((wave - 1) / 5.0)
-	# Introduce Pilot in round 11 and Ace in round 31, keeping lower tiers in the mix.
-	var experienced_share := clampf((wave - 10) * 0.01, 0.0, 0.90)
-	var ace_share := clampf((wave - 30) * 0.006, 0.0, 0.70)
-	var experienced_count := ceili(count * experienced_share)
-	var ace_count := ceili(count * ace_share)
-	var roster: Array[int] = []
-	for i in count:
-		if i < ace_count:
-			roster.append(PILOT.Difficulty.ACE)
-		elif i < experienced_count:
-			roster.append(PILOT.Difficulty.PILOT)
-		else:
-			roster.append(PILOT.Difficulty.NOVICE)
-	return roster
+func _wave_roster(wave: int) -> Array[Dictionary]:
+	var extra := floori((wave - 1) / 5.0) if _setup.grow else 0
+	return SETUP.roster(_setup.enemies, extra, wave)
+
+
+func _reinforce_allies(origin: Vector2, forward: Vector2, center: Vector2) -> void:
+	# Survivors fly on. Replacements arrive together in fresh squads.
+	var missing: Array[int] = []
+	for i in allies.size():
+		if not is_instance_valid(allies[i]) or allies[i].dead:
+			missing.append(i)
+	var ahead := Vector3(center.x, jet.global_position.y, center.y)
+	var poses := _squad_poses(missing.size(), origin, forward, PI, ALLY_RANGE, ahead)
+	for i in missing.size():
+		var slot := _allied_slots[missing[i]]
+		allies[missing[i]] = _spawn_ally(slot.level, slot.aircraft, poses[i])
+
+
+## Scatter squads around origin, with each jet in formation on its leader and facing aim.
+## Any remainder flies as a smaller squad.
+func _squad_poses(count: int, origin: Vector2, forward: Vector2, spread: float, distance: Vector2, aim: Vector3) -> Array[Transform3D]:
+	var poses: Array[Transform3D] = []
+	var leaders: Array[Vector2] = []
+	while poses.size() < count:
+		var leader := _open_airspace(leaders, origin, forward, spread, distance)
+		leaders.append(leader)
+		var back := (leader - Vector2(aim.x, aim.z)).normalized()
+		var points: Array[Vector2] = []
+		var floor_y := 0.0
+		for offset in WING_FORMATION.slice(0, count - poses.size()):
+			var point: Vector2 = leader + back.orthogonal() * offset.x + back * offset.y
+			points.append(point)
+			floor_y = maxf(floor_y, terrain.sample_height(point.x, point.y) + 360.0)
+		# One height for the whole squad keeps the formation level over uneven ground.
+		var height := clampf(jet.global_position.y + randf_range(-100.0, 400.0), floor_y, jet.CEILING - 450.0)
+		var facing := Basis.looking_at(aim - Vector3(leader.x, height, leader.y))
+		for point in points:
+			poses.append(Transform3D(facing, Vector3(point.x, height, point.y)))
+	return poses
+
+
+func _open_airspace(leaders: Array[Vector2], origin: Vector2, forward: Vector2, spread: float, distance: Vector2) -> Vector2:
+	# Try several random points and keep the one farthest from other squads.
+	# This always finds a spot, so squadron size needs no cap.
+	var limit: float = jet.WORLD_RADIUS - 900.0
+	var best := (origin + forward * distance.y).limit_length(limit)
+	var best_gap := -1.0
+	for attempt in 24:
+		var bearing := forward.rotated(randf_range(-spread, spread))
+		var point: Vector2 = (origin + bearing * randf_range(distance.x, distance.y)).limit_length(limit)
+		if point.distance_to(origin) < distance.x:
+			continue
+		var gap := INF
+		for leader in leaders:
+			gap = minf(gap, point.distance_to(leader))
+		if gap > best_gap:
+			best_gap = gap
+			best = point
+	return best
 
 
 func _spawn_wave() -> void:
@@ -62,36 +112,18 @@ func _spawn_wave() -> void:
 	if (origin + forward * INGRESS_DISTANCE).length() > ingress_limit:
 		forward = -origin.normalized()
 	var center := (origin + forward * INGRESS_DISTANCE).limit_length(ingress_limit)
-	var wing := forward.orthogonal()
-	if not is_instance_valid(wingman):
-		# Bring a replacement in alongside the player only between waves.
-		var flank := (origin + forward * 450.0 - wing * 260.0).limit_length(jet.WORLD_RADIUS - 500.0)
-		var floor_y: float = terrain.sample_height(flank.x, flank.y) + 360.0
-		var height := clampf(player_position.y + 60.0, floor_y, jet.CEILING - 450.0)
-		var start := Vector3(flank.x, height, flank.y)
-		var heading := Vector3(center.x - flank.x, 0.0, center.y - flank.y)
-		wingman = _spawn_ally(PILOT.Difficulty.PILOT, ALLIED_AIRCRAFT, Transform3D(Basis.looking_at(heading), start))
-	var rows := ceili(roster.size() / float(FORMATION_WIDTH))
-	var row_spacing := minf(360.0, 1150.0 / maxi(rows - 1, 1))
+	_reinforce_allies(origin, forward, center)
+	var poses := _squad_poses(roster.size(), origin, forward, deg_to_rad(60.0), ENEMY_RANGE, player_position)
 	var lead: CharacterBody3D
-	for slot in roster.size():
-		# Each row is a shallow V. Reserve space behind the lead as the formation grows.
-		var column := slot % FORMATION_WIDTH
-		var wing_slot := ceili(column * 0.5) * (1 if column % 2 == 0 else -1)
-		var row := floori(slot / float(FORMATION_WIDTH))
-		var offset := wing * (wing_slot * 210.0) + forward * (row * row_spacing + absf(wing_slot) * 70.0)
-		var point := center + offset
-		var safe_altitude: float = terrain.sample_height(point.x, point.y) + 360.0
-		var altitude := clampf(player_position.y + 140.0 + absf(wing_slot) * 42.0, safe_altitude, jet.CEILING - 450.0)
-		var spawn := Vector3(point.x, altitude, point.y)
-		var pose := Transform3D(Basis.looking_at(player_position - spawn), spawn)
-		var bandit := _spawn_enemy(roster[slot], ENEMY_AIRCRAFT, pose)
-		if slot == 0:
+	for i in roster.size():
+		var bandit := _spawn_enemy(roster[i].level, roster[i].aircraft, poses[i])
+		if i == 0:
 			lead = bandit
 
 	jet.targeting.track(lead)
 	_update_round_status()
-	hud.show_message("ROUND %d\n%d MiG-21s INBOUND" % [round_number, enemies_remaining], 3.0)
+	var contact := "HOSTILE" if enemies_remaining == 1 else "HOSTILES"
+	hud.show_message("ROUND %d\n%d %s INBOUND" % [round_number, enemies_remaining, contact], 3.0)
 
 
 func _on_bandit_lost(_bandit: CharacterBody3D, shot_down: bool) -> void:
@@ -105,8 +137,9 @@ func _on_bandit_lost(_bandit: CharacterBody3D, shot_down: bool) -> void:
 	var message := "ROUND %d CLEARED" % round_number
 	if round_number % SERVICE_INTERVAL == 0 and not jet.dead:
 		jet.repair_and_rearm()
-		if is_instance_valid(wingman) and not wingman.dead:
-			wingman.repair_and_rearm()
+		for ally in allies:
+			if is_instance_valid(ally) and not ally.dead:
+				ally.repair_and_rearm()
 		message += "\nHULL REPAIRED  //  AMMO REPLENISHED"
 	hud.show_message(message, WAVE_BREAK)
 

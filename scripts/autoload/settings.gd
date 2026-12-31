@@ -7,6 +7,7 @@ signal quality_changed(level: int)
 
 const CONFIG_PATH := "user://settings.cfg"
 const QUALITY_NAMES := ["LOW", "MEDIUM", "HIGH", "ULTRA"]
+const ENDLESS := preload("res://scripts/world/endless_setup.gd")
 
 var quality: int = 2
 var mouse_flight: bool = false
@@ -14,6 +15,7 @@ var volume: float = 0.85
 var invert_pitch: bool = false
 var fullscreen: bool = false
 var selected_aircraft: String = "f35a"
+var endless_setup: Dictionary = ENDLESS.DEFAULTS.duplicate(true)
 
 
 func _ready() -> void:
@@ -32,6 +34,7 @@ func _register_actions() -> void:
 	# A: cannon, B: missile, RSB/R3: flares, X: camera view, Y: target camera
 	var bindings := {
 		"ui_accept": [_btn(JOY_BUTTON_A)],
+		"ui_cancel": [_btn(JOY_BUTTON_B)],
 		"pitch_up": [_key(KEY_S), _key(KEY_DOWN), _axis(JOY_AXIS_LEFT_Y, 1.0), _btn(JOY_BUTTON_DPAD_DOWN)],
 		"pitch_down": [_key(KEY_W), _key(KEY_UP), _axis(JOY_AXIS_LEFT_Y, -1.0), _btn(JOY_BUTTON_DPAD_UP)],
 		"roll_left": [_key(KEY_A), _key(KEY_LEFT), _axis(JOY_AXIS_LEFT_X, -1.0), _btn(JOY_BUTTON_DPAD_LEFT)],
@@ -122,6 +125,7 @@ func _load_settings() -> void:
 	invert_pitch = bool(cfg.get_value("controls", "invert_pitch", invert_pitch))
 	fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
 	selected_aircraft = str(cfg.get_value("hangar", "selected_aircraft", selected_aircraft))
+	endless_setup = ENDLESS.normalize(cfg.get_value("endless", "setup", {}))
 
 
 func _save_settings() -> void:
@@ -132,4 +136,5 @@ func _save_settings() -> void:
 	cfg.set_value("controls", "invert_pitch", invert_pitch)
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("hangar", "selected_aircraft", selected_aircraft)
+	cfg.set_value("endless", "setup", endless_setup)
 	cfg.save(CONFIG_PATH)
