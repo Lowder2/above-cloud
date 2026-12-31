@@ -243,6 +243,11 @@ func is_open(id: String) -> bool:
 	return objective != null and objective.state == OBJECTIVE.State.ACTIVE
 
 
+func has_failed(id: String) -> bool:
+	var objective := _objective(id)
+	return objective != null and objective.state == OBJECTIVE.State.FAILED
+
+
 func _settle(id: String, result: OBJECTIVE.State) -> void:
 	if is_open(id):
 		_objective(id).state = result

@@ -210,6 +210,7 @@ func _combat() -> void:
 	await _lost_lock()
 	await _defensive_break()
 	await _idle_novices()
+	await _edge_dive()
 
 
 func _teams() -> void:
@@ -482,6 +483,30 @@ func _idle_novices() -> void:
 	for jet in jets:
 		if is_instance_valid(jet):
 			jet.queue_free()
+	await _clear_fight()
+
+
+## A Novice in a fight dives for show, crosses the edge of the map and has to turn back.
+func _edge_dive() -> void:
+	var enemy := _spawn(PILOT.Difficulty.NOVICE, "mig21bis")
+	player.invulnerable = 0.0
+	player.position = Vector3(1500, 1400, -4600)
+	enemy.position = Vector3(0, 1300, -5700)
+	enemy.basis = Basis.IDENTITY
+	enemy.speed = 300.0
+	enemy.pilot.hold_fire = true
+	enemy.targeting.track(player)
+	enemy.pilot._begin_act(enemy, PILOT.Act.DIVE)
+	enemy.pilot._act_left = 20.0
+	var interrupted := false
+	player.set_physics_process(false)
+	for frame in 60 * 12:
+		await _step(1)
+		if not is_instance_valid(enemy) or enemy.dead:
+			break
+		interrupted = interrupted or (enemy.pilot.act == PILOT.Act.NONE and enemy.velocity.y < -100.0)
+	_check("A Novice whose dive is cut short still pulls out", interrupted and is_instance_valid(enemy) and not enemy.dead)
+	player.set_physics_process(true)
 	await _clear_fight()
 
 

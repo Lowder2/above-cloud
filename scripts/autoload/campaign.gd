@@ -10,6 +10,8 @@ const MISSIONS: Array[Dictionary] = [
 		"briefing": "Join your wingman, clear two flights of fighters and leave before more arrive."},
 	{"id": "live_fire", "title": "LIVE FIRE", "scene": "res://scenes/missions/live_fire.tscn",
 		"briefing": "Destroy a defended supply base, sink a patrol boat and protect an allied depot."},
+	{"id": "broken_wing", "title": "BROKEN WING", "scene": "res://scenes/missions/broken_wing.tscn",
+		"briefing": "A damaged F-14 needs a way home. Clear the fighters and the anti-air site in its path, then bring it out."},
 ]
 const SAVE_VERSION := 1
 
