@@ -192,6 +192,19 @@ static func get_by_id(id: String) -> Dictionary:
 	return all[0]
 
 
+## Middle of the nozzles, in the aircraft's space.
+static func exhaust_center(spec: Dictionary) -> Vector3:
+	var nozzles: Array = spec.get("exhaust_offsets", [])
+	if nozzles.is_empty():
+		# Models without exhaust data use the rear of the hull.
+		var hull: Vector3 = spec.get("collision_size", Vector3.ZERO)
+		return spec.get("collision_offset", Vector3.ZERO) + Vector3.BACK * hull.z * 0.5
+	var total := Vector3.ZERO
+	for nozzle: Vector3 in nozzles:
+		total += nozzle
+	return total / nozzles.size()
+
+
 static func _list_model_files() -> Array[String]:
 	var found: Dictionary = {}
 	# ResourceLoader.list_directory works in both editor and exported builds (Godot 4.4+).

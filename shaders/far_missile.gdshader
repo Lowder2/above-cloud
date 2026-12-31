@@ -11,7 +11,7 @@ void vertex() {
 	float speed = max(length(motion), 1.0);
 	vec3 forward = motion / speed;
 	float along = VERTEX.z;
-	float trail = min((COLOR.x + age) * speed * 0.8, 1500.0);
+	float trail = min((COLOR.x + age) * speed * 0.8, 1800.0);
 	vec3 center = MODEL_MATRIX[3].xyz + motion * age - forward * trail * along;
 	vec3 eye = CAMERA_POSITION_WORLD - center;
 	vec3 side = normalize(cross(forward, eye) + vec3(0.0001));

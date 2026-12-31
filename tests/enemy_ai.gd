@@ -97,6 +97,7 @@ func _teams() -> void:
 	await _gun_sight()
 	await _player_advantage()
 	await _missile_evasion()
+	await _outturning_missiles()
 	await _hunter_limit()
 
 
@@ -295,10 +296,8 @@ func _opening_pass(level: int) -> void:
 	# Isolate missile damage from any follow-up gun burst during the merge.
 	enemy.gun.set_physics_process(false)
 	await _step(155)
-	if level == PILOT.Difficulty.NOVICE:
-		_check("Late crossing shot misses", not player.missile_inbound() and player.health == player.max_health)
-	else:
-		_check("Missile damages player once", player.health == player.max_health - 3)
+	# These cross more than ten meters from the exhaust, too wide for the fuse.
+	_check("Front-quarter crossing shot misses", not player.missile_inbound() and player.health == player.max_health)
 	await _clear_fight()
 
 
@@ -758,6 +757,7 @@ func _player_advantage() -> void:
 	var theirs: Area3D = player.inbound.keys()[0]
 	_check("Player missiles keep full homing, AI missiles lose 20%", mine.air_turn_rate == 0.72 and is_equal_approx(theirs.air_turn_rate, 0.72 * 0.8))
 	_check("Player missiles resist flares nine times out of ten", mine.flare_chance == 0.1 and theirs.flare_chance == 0.9)
+	_check("Player missiles have a 30% larger hitbox, enemy missiles 20% smaller", mine.hit_scale == 1.3 and theirs.hit_scale == 0.8)
 	seed(77)
 	var diverted := 0
 	for i in 200:
@@ -807,6 +807,45 @@ func _missile_evasion() -> void:
 			_check("Novice ignores a missile entirely", enemy.missile_inbound() and enemy.flare_cooldown == 0.0 and enemy.pilot.mode != PILOT.Mode.EVADE)
 			missile.target = null
 		await _clear_fight()
+
+
+## Missiles chase the exhaust, so a hard turn drags most of them past the tail.
+func _outturning_missiles() -> void:
+	var hits := {}
+	for turning in [false, true]:
+		player.respawn()
+		player.invulnerable = 0.0
+		player.global_transform = Transform3D(Basis(Vector3.BACK, PI * 0.48 if turning else 0.0), Vector3(0, 2500, 0))
+		player.speed = 480.0
+		var nozzle: Vector3 = player.to_local(player.exhaust_position())
+		_check("Missiles aim at the exhaust", nozzle.distance_to(player.aircraft_spec.exhaust_offsets[0]) < 0.01)
+		var volley := []
+		for bearing in [-30.0, 0.0, 30.0]:
+			for distance in [600.0, 1000.0, 1500.0, 2100.0]:
+				var missile: Area3D = preload("res://scenes/weapons/missile.tscn").instantiate()
+				var behind := Vector3.BACK.rotated(Vector3.UP, deg_to_rad(bearing))
+				missile.target_group = &"friendlies"
+				missile.collision_mask = 3
+				missile.hit_scale = missile.ENEMY_HIT_SCALE
+				missile.position = player.global_position + behind * distance
+				missile.direction = -behind
+				missile.speed = 395.0
+				missile.target = player
+				missile.resolved.connect(func(hit): volley.append(hit))
+				world.add_child(missile)
+		var held := ["throttle_down", "pitch_up"] if turning else ["throttle_up"]
+		for action in held:
+			Input.action_press(action)
+		for frame in 560:
+			player.health = player.max_health
+			await _step(1)
+		for action in held:
+			Input.action_release(action)
+		hits[turning] = volley.count(true)
+		_check("Every missile finished its run", volley.size() == 12)
+	_check("Missiles from behind hit %d of 12 flying straight and %d of 12 in a hard turn" % [hits[false], hits[true]], hits[false] == 12 and hits[true] <= 5)
+	player.respawn()
+	await _step(2)
 
 
 ## A tracking missile without a node, so nothing hits during the check.

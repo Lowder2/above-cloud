@@ -7,7 +7,7 @@ const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
 const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
-const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "flares", "wreck", "hit"]
+const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "hit"]
 
 var world: Node3D
 var jet: Node3D
@@ -53,6 +53,9 @@ func _run() -> void:
 	for view in _only:
 		jet.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 900, 5200))
 		jet.speed = 250.0
+		camera.fov = 70.0
+		for other in world.battle.jets.duplicate():
+			other.free()
 		jet.model.clear_trails()
 		jet.model.set_afterburner(0.0)
 		await call("_view_" + view)
@@ -200,6 +203,64 @@ func _view_flares() -> void:
 	jet.velocity = -jet.global_basis.z * jet.speed
 	jet._release_flares()
 	await _fly(0.7, _aside.bind(Vector3(18, 22, 130), Vector3(0, -4, 40)))
+
+
+## Rows of allies on the left and enemies on the right, showing how well they stand out.
+func _line_up(ranges: Array, spacing: float) -> Array:
+	jet.global_position.y = 1000.0
+	camera.current = true
+	camera.fov = 40.0
+	camera.global_position = jet.global_position + Vector3(0, 0, -200)
+	camera.rotation = Vector3.ZERO
+	var line := []
+	for i in ranges.size():
+		for side in [-1.0, 1.0]:
+			var turn := Basis(Vector3.UP, side * -0.7) * Basis(Vector3.BACK, side * 0.6)
+			var at: Vector3 = camera.position + Vector3(side * ranges[i] * spacing, (i - 1.0) * ranges[i] * 0.09, -ranges[i])
+			var other: CharacterBody3D = world._spawn_ai(2, "f35a" if side < 0.0 else "mig21bis", Transform3D(turn, at), side > 0.0)
+			other.set_physics_process(false)
+			other.model.set_afterburner(i % 2)
+			line.append(other)
+	return line
+
+
+func _view_teams() -> void:
+	_line_up([60.0, 160.0, 320.0], 0.17)
+	await _fly(0.3)
+
+
+func _view_teams_far() -> void:
+	_line_up([700.0, 1400.0, 2800.0], 0.12)
+	await _fly(0.3)
+
+
+## The same as teams_far, drawn the way large battles draw distant jets.
+func _view_teams_batch() -> void:
+	for other in _line_up([700.0, 1400.0, 2800.0], 0.12):
+		other.velocity = Vector3.ZERO
+		world.battle._send_far(other)
+		other.model.hide()
+	await _fly(0.05)
+
+
+## Wings tilted from a direct reflection of the sun by 0, 3 and 8 degrees, bottom to top.
+func _view_glint() -> void:
+	var line := _line_up([300.0, 700.0, 1400.0], 0.12)
+	for i in line.size():
+		var to_eye: Vector3 = line[i].global_position.direction_to(camera.global_position)
+		var mirror: Vector3 = (world.sun.global_basis.z + to_eye).normalized()
+		mirror = mirror.rotated(mirror.cross(Vector3.RIGHT).normalized(), deg_to_rad([0.0, 3.0, 8.0][i / 2]))
+		line[i].global_basis = Basis.looking_at(mirror.cross(Vector3.RIGHT), mirror)
+	await _fly(0.3)
+
+
+func _view_teams_vapor() -> void:
+	var line := _line_up([500.0], 0.12)
+	await _fly(1.5, func() -> void:
+		for other in line:
+			other.global_basis *= Basis(Vector3.RIGHT, 0.5 / 60.0)
+			other.global_position -= other.global_basis.z * 220.0 / 60.0
+			other.model.update_trails(0.6, 1.0, 0.6, 1.0 / 60.0))
 
 
 func _view_wreck() -> void:

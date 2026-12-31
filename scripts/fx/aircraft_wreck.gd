@@ -21,6 +21,7 @@ func launch(jet: CharacterBody3D) -> void:
 	var side: float = signf(_roll_rate) if absf(_roll_rate) > 0.2 else [-1.0, 1.0].pick_random()
 	_spin = side * randf_range(0.75, 1.8)
 	jet.model.reparent(self)
+	jet.model.set_team(-1.0) # Out of the fight, so it no longer stands out.
 
 	var fire := _build_fire()
 	fire.position = Vector3(-side * 1.25, 0.4, 2.8)

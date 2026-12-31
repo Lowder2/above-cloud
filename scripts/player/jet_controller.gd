@@ -32,6 +32,7 @@ const TIP_VAPOR_SPEED_START := 130.0
 const TIP_VAPOR_SPEED_FULL := 210.0
 const TIP_VAPOR_G_START := 5.0
 const TIP_VAPOR_G_FULL := 9.0
+const AI_TIP_VAPOR_G := Vector2(3.2, 6.5) # Start and full.
 const MAX_CLOUD_SPEED_LOSS := 0.03
 # Moderate arcade energy model. Pull along the flight path is about 2.5 g.
 const GRAVITY_PULL := 24.0
@@ -61,6 +62,7 @@ var inbound := {}
 var far_slot := -1
 var far_time := 0.0
 var aircraft_spec: Dictionary = {}
+var _exhaust := Vector3.ZERO # Middle of the nozzles, in local space.
 @onready var camera_rig: Camera3D = get_node_or_null("CameraRig")
 @onready var gun: Node3D = $Gun
 @onready var launcher: Node3D = $Launcher
@@ -187,6 +189,7 @@ func apply_aircraft(aircraft_id: String) -> void:
 	if spec.is_empty():
 		return
 	aircraft_spec = spec
+	_exhaust = AIRCRAFT_CATALOG.exhaust_center(spec)
 
 	if detailed:
 		_mount_model(spec)
@@ -250,6 +253,8 @@ func _mount_model(spec: Dictionary) -> void:
 		model = glb_wrapper
 	else:
 		model = old_model
+	if pilot:
+		model.set_team(1.0 if is_enemy else 0.0)
 
 
 func _apply_flight_profile(profile: Dictionary) -> void:
@@ -435,6 +440,11 @@ func far_step(delta: float) -> void:
 ## Distant jets move between steps. Use this for anything the player sees or aims at.
 func current_position() -> Vector3:
 	return global_position if detailed else global_position + velocity * (battle.now - far_time)
+
+
+## The heat source that missiles chase.
+func exhaust_position() -> Vector3:
+	return current_position() + global_basis * _exhaust
 
 
 ## How far the jet will move in the given time if it holds its current turn.
@@ -643,15 +653,18 @@ func _update_effects(delta: float) -> void:
 		_rock_airframe(delta)
 	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
 	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, _brake, slow_ratio, delta)
-	if pilot and not battle.shows_vapor(self):
+	var vapor: float = battle.vapor_level(self) if pilot else 1.0
+	if vapor <= 0.0:
 		model.clear_trails()
 		return
 	# Wingtip vortices appear before the broader condensation over the wings. Damp air near cloud helps both.
 	var damp_g := g_load + cloud_density * 3.0
 	var lex_vapor := smoothstep(BODY_VAPOR_SPEED_START, BODY_VAPOR_SPEED_FULL, speed) \
 		* smoothstep(BODY_VAPOR_G_START, BODY_VAPOR_G_FULL, damp_g)
+	# Other jets show theirs sooner, which makes a turning fight easier to read.
+	var tip_g := AI_TIP_VAPOR_G if pilot else Vector2(TIP_VAPOR_G_START, TIP_VAPOR_G_FULL)
 	var tip_vapor := smoothstep(TIP_VAPOR_SPEED_START, TIP_VAPOR_SPEED_FULL, speed) \
-		* smoothstep(TIP_VAPOR_G_START, TIP_VAPOR_G_FULL, damp_g)
+		* smoothstep(tip_g.x, tip_g.y, damp_g) * vapor
 	var exhaust_level := lerpf(0.25, 1.0, afterburner_level)
 	model.update_trails(lex_vapor, tip_vapor, exhaust_level, delta)
 	if pilot:

@@ -11,7 +11,14 @@ mat3 battle_spin(vec3 a) {
 	return pitch * roll * yaw;
 }
 
-// state is 0 for allies, 1 for enemies and 2 + fall time for wrecks.
+// state is 0 for allies, 1 for enemies and 2 + fall time for wrecks. A lit afterburner
+// adds up to BURNER to the first two, which air_battle.gd writes.
+const float BURNER = 0.4;
+
+float battle_burner(float state) {
+	return clamp((state - step(0.5, state)) / BURNER, 0.0, 1.0);
+}
+
 vec3 battle_travel(vec3 motion, float age, float state) {
 	if (state < 1.5) {
 		return motion * age;

@@ -5,7 +5,7 @@ extends MultiMeshInstance3D
 ## Each puff covers a stretch of the path and is written once. smoke_trail.gdshader
 ## grows, drifts, lights and fades it from there, so old smoke costs no script time.
 
-const LIFETIME := 5.0
+const LIFETIME := 6.0
 const SMOKE_SHADER := preload("res://shaders/smoke_trail.gdshader")
 ## Longest stretch of path one puff covers.
 const SPACING := 8.0

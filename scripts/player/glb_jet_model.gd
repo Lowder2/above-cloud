@@ -5,11 +5,21 @@ extends Node3D
 ##   set_control_surfaces(pitch_in, roll_in, yaw_in, brake_in, slow_ratio, delta)
 ##   update_trails(body_level, tip_level, exhaust_level, delta)
 ##   clear_trails()
+##   set_team(team)
 
+const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const AFTERBURNER_SHADER := preload("res://shaders/afterburner.gdshader")
 const VAPOR_TRAIL_SHADER := preload("res://shaders/vapor_trail.gdshader")
 const WING_VAPOR_SHADER := preload("res://shaders/wing_vapor.gdshader")
+const HULL_SHADER := preload("res://shaders/jet_hull.gdshader")
+const SPARK_SHADER := preload("res://shaders/jet_spark.gdshader")
+const FAR_MESH := preload("res://scripts/world/far_jet_mesh.gd")
 const TRAIL_HISTORY := 0.55
+# AI jets leave longer, denser wingtip trails. Sampling them less often keeps them cheap.
+const AI_TRAIL_HISTORY := 1.4
+const AI_TRAIL_INTERVAL := 0.05
+const AI_TRAIL_OPACITY := 0.62
+const AI_TRAIL_THINNEST := 0.0009 # Half width per meter of range, about a pixel.
 const VAPOR_FLOW := 34.0 # Meters per second. True airspeed would only strobe.
 
 var aircraft_spec: Dictionary = {}
@@ -58,6 +68,13 @@ var _burner_lights: Array[OmniLight3D] = []
 var _core_materials: Array[StandardMaterial3D] = []
 var _core_base_energies: Array[float] = []
 
+# Only AI jets have a team. The player's own aircraft keeps its imported materials.
+var _team := -1.0
+var _painted: Array[MeshInstance3D] = []
+var _spark: MeshInstance3D
+static var _hulls := {} # Imported material to its jet_hull counterpart.
+static var _spark_mesh: ArrayMesh
+
 # Vapor & exhaust trails
 class TrailSample:
 	var pose: Transform3D
@@ -65,6 +82,9 @@ class TrailSample:
 	var age := 0.0
 
 var _trail_samples: Array[TrailSample] = []
+var _trail_history := TRAIL_HISTORY
+var _trail_interval := 0.0
+var _trail_thinnest := 0.0
 var _trail_mesh := ImmediateMesh.new()
 var _trail_styles: Array[Dictionary] = []
 var _wing_vapor: MeshInstance3D
@@ -82,6 +102,71 @@ func _ready() -> void:
 	_build_afterburners(exhaust_positions)
 	_build_trails(exhaust_positions)
 	set_afterburner(0.0)
+
+
+## 0 for an ally and 1 for an enemy makes the jet easier to see. See jet_presence.gdshaderinc.
+## A negative team restores the plain aircraft.
+func set_team(team: float) -> void:
+	var shown := team >= 0.0
+	if shown != (_team >= 0.0):
+		for part in _painted:
+			for surface in part.mesh.get_surface_count():
+				var imported := part.mesh.surface_get_material(surface)
+				if _is_paint(imported):
+					part.set_surface_override_material(surface, _hull_for(imported) if shown else null)
+	_team = team
+	if not shown:
+		if _spark:
+			_spark.hide()
+		return
+	for part in _painted:
+		part.set_instance_shader_parameter("team", team)
+	if _spark == null:
+		_build_spark()
+	_spark.show()
+	_spark.set_instance_shader_parameter("team", team)
+	_trail_history = AI_TRAIL_HISTORY
+	_trail_interval = AI_TRAIL_INTERVAL
+	_trail_thinnest = AI_TRAIL_THINNEST
+	_trail_styles[0].lifetime = AI_TRAIL_HISTORY
+	_trail_styles[0].color.a = AI_TRAIL_OPACITY
+
+
+func _is_paint(material: Material) -> bool:
+	return material is StandardMaterial3D and material.albedo_texture != null \
+		and material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and not material.emission_enabled
+
+
+func _hull_for(source: StandardMaterial3D) -> ShaderMaterial:
+	if not _hulls.has(source):
+		var hull := ShaderMaterial.new()
+		hull.shader = HULL_SHADER
+		hull.set_shader_parameter("albedo", source.albedo_color)
+		hull.set_shader_parameter("paint", source.albedo_texture)
+		hull.set_shader_parameter("orm", source.roughness_texture)
+		hull.set_shader_parameter("seams", source.normal_texture)
+		hull.set_shader_parameter("metallic", source.metallic)
+		hull.set_shader_parameter("roughness", source.roughness)
+		hull.set_shader_parameter("seam_depth", source.normal_scale)
+		_hulls[source] = hull
+	return _hulls[source]
+
+
+func _build_spark() -> void:
+	if _spark_mesh == null:
+		_spark_mesh = ArrayMesh.new()
+		_spark_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, FAR_MESH.spark_arrays())
+	var material := ShaderMaterial.new()
+	material.shader = SPARK_SHADER
+	material.render_priority = 102
+	material.set_shader_parameter("exhaust", CATALOG.exhaust_center(aircraft_spec))
+	_spark = MeshInstance3D.new()
+	_spark.mesh = _spark_mesh
+	_spark.material_override = material
+	_spark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# The sprites outgrow the jet at long range.
+	_spark.custom_aabb = AABB(Vector3.ONE * -180.0, Vector3.ONE * 360.0)
+	add_child(_spark)
 
 
 func is_loaded() -> bool:
@@ -167,6 +252,8 @@ func _polish_mesh_instance(mi: MeshInstance3D) -> void:
 		return
 	for surf_idx in mi.mesh.get_surface_count():
 		var mat := mi.get_active_material(surf_idx)
+		if _is_paint(mat) and not _painted.has(mi):
+			_painted.append(mi)
 		if mat is StandardMaterial3D:
 			var mname := mat.resource_name.to_lower()
 			if mname.contains("core") or (lname.contains("nozzle") and mat.emission_enabled):
@@ -288,6 +375,8 @@ func set_afterburner(level: float) -> void:
 		var base_e := _core_base_energies[i]
 		mat.emission_energy_multiplier = lerpf(base_e * 0.65, base_e * 4.2, lv)
 		mat.emission = Color(1.0, lerpf(0.22, 0.56, lv), lerpf(0.04, 0.24, lv))
+	if _spark:
+		_spark.set_instance_shader_parameter("burner", lv)
 
 
 func set_control_surfaces(pitch_in: float, roll_in: float, yaw_in: float, brake_in: float, slow_ratio: float, delta: float) -> void:
@@ -407,13 +496,16 @@ func update_trails(body_level: float, tip_level: float, exhaust_level: float, de
 	_update_wing_vapor(body_level, delta)
 	for sample in _trail_samples:
 		sample.age += delta
-	while not _trail_samples.is_empty() and _trail_samples.back().age >= TRAIL_HISTORY:
+	while not _trail_samples.is_empty() and _trail_samples.back().age >= _trail_history:
 		_trail_samples.pop_back()
 
-	var sample := TrailSample.new()
-	sample.pose = global_transform
-	sample.strength = Vector2(tip_level, exhaust_level)
-	_trail_samples.push_front(sample)
+	# The newest sample follows the jet until it is an interval away from the last one.
+	if _trail_samples.size() < 2 or _trail_samples[1].age >= _trail_interval + delta * 0.5:
+		_trail_samples.push_front(TrailSample.new())
+	var newest := _trail_samples[0]
+	newest.age = 0.0
+	newest.pose = global_transform
+	newest.strength = Vector2(tip_level, exhaust_level)
 
 	_trail_mesh.clear_surfaces()
 	var camera := get_viewport().get_camera_3d()
@@ -465,7 +557,7 @@ func _draw_trail(channel: int, side: float, eye: Vector3, to_local_space: Transf
 		if across.dot(previous_across) < 0.0:
 			across = -across
 		previous_across = across
-		var width := lerpf(width_range.x, width_range.y, progress)
+		var width := maxf(lerpf(width_range.x, width_range.y, progress), eye.distance_to(center) * _trail_thinnest)
 		var offset := across * width
 		var opacity := sample.strength[channel] * (1.0 - smoothstep(0.0, 1.0, progress)) * tint.a
 		_trail_mesh.surface_set_color(Color(tint, opacity))
