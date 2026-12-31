@@ -33,6 +33,7 @@ func launch(jet: CharacterBody3D) -> void:
 
 	AudioBank.play_at("airframe_kill", global_position, 700.0, 5.0, self)
 	var burning := AudioStreamPlayer3D.new()
+	burning.bus = &"SFX"
 	burning.stream = AudioBank.stream("wreck_fall")
 	burning.unit_size = 70.0
 	burning.max_distance = 1800.0

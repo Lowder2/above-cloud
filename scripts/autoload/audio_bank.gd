@@ -23,6 +23,10 @@ var _buf := PackedByteArray()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	for bus: String in ["Music", "Voice", "SFX"]:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+		AudioServer.set_bus_send(AudioServer.bus_count - 1, "Master")
 	# Several deep blasts can overlap the engine. Keep their sum from clipping.
 	var limiter := AudioEffectHardLimiter.new()
 	limiter.ceiling_db = -0.5
@@ -44,6 +48,7 @@ func play_ui(sound: String, pitch_variation: float = 0.0, volume_db: float = 0.0
 	if _repeats_too_soon(sound):
 		return
 	var player := AudioStreamPlayer.new()
+	player.bus = &"SFX"
 	player.stream = stream(_pick_variant(sound))
 	player.volume_db = volume_db
 	player.pitch_scale = 1.0 + _rng.randf_range(-pitch_variation, pitch_variation)
@@ -61,6 +66,7 @@ func play_at(sound: String, at: Vector3, reach: float, volume_db := 0.0, carrier
 	if camera == null or not _claim_voice(at, camera.global_position):
 		return
 	var player := AudioStreamPlayer3D.new()
+	player.bus = &"SFX"
 	player.stream = stream(sound)
 	player.unit_size = reach
 	player.max_distance = reach * 25.0

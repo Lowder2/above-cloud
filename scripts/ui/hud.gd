@@ -86,6 +86,7 @@ func _ready() -> void:
 	get_tree().root.size_changed.connect(_redraw)
 	camera = jet.get_node("CameraRig")
 	_missile_alarm = AudioStreamPlayer.new()
+	_missile_alarm.bus = &"SFX"
 	_missile_alarm.stream = AudioBank.stream("missile_warning")
 	add_child(_missile_alarm)
 	jet.launcher.missile_result.connect(_show_missile_result)

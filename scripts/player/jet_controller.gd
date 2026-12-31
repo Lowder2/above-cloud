@@ -107,6 +107,12 @@ var max_health: int:
 	get: return AI_HEALTH if pilot else PLAYER_HEALTH
 var health := float(PLAYER_HEALTH) # Enemy cannon rounds take fractions of a point.
 var pilot: AI_PILOT
+## Flies the player's jet during a cutscene. Never set "pilot" for that, since it marks AI jets.
+var autopilot: AI_PILOT:
+	set(value):
+		autopilot = value
+		_mouse_stick = Vector2.ZERO
+		_gun_safe = true
 var is_enemy := false
 var target_group: StringName = &"targets"
 var weapon_mask := 1 | 8
@@ -136,6 +142,7 @@ var _pitch_cmd := 0.0
 var _roll_cmd := 0.0
 var _yaw_cmd := 0.0
 var _mouse_stick := Vector2.ZERO
+var _gun_safe := false # Until the trigger is released, so skipping a cutscene never fires.
 var _respawn_left := 0.0
 var _engine: AudioStreamPlayer3D
 var _turbine: AudioStreamPlayer3D
@@ -319,6 +326,7 @@ func set_detailed(value: bool) -> void:
 
 func _build_audio() -> void:
 	_engine = AudioStreamPlayer3D.new()
+	_engine.bus = &"SFX"
 	_engine.stream = AudioBank.stream("engine")
 	# Other aircraft need to carry over the player's own engine.
 	_engine.unit_size = 80.0 if pilot else 32.0
@@ -329,6 +337,7 @@ func _build_audio() -> void:
 	_engine.play()
 
 	_turbine = AudioStreamPlayer3D.new()
+	_turbine.bus = &"SFX"
 	_turbine.stream = AudioBank.stream("turbine")
 	_turbine.unit_size = 24.0
 	_turbine.max_distance = 900.0
@@ -337,6 +346,7 @@ func _build_audio() -> void:
 	_turbine.play()
 
 	_afterburner = AudioStreamPlayer3D.new()
+	_afterburner.bus = &"SFX"
 	_afterburner.stream = AudioBank.stream("afterburner")
 	_afterburner.unit_size = 100.0 if pilot else 40.0
 	_afterburner.max_distance = 2600.0
@@ -346,6 +356,7 @@ func _build_audio() -> void:
 	_afterburner.play()
 
 	_wind = AudioStreamPlayer3D.new()
+	_wind.bus = &"SFX"
 	_wind.stream = AudioBank.stream("wind")
 	_wind.unit_size = 40.0
 	_wind.max_distance = 500.0
@@ -354,11 +365,13 @@ func _build_audio() -> void:
 	_wind.play()
 
 	_alarm = AudioStreamPlayer.new()
+	_alarm.bus = &"SFX"
 	_alarm.stream = AudioBank.stream("alarm")
 	_alarm.volume_db = -12.0
 	add_child(_alarm)
 
 	_flare_sound = AudioStreamPlayer3D.new()
+	_flare_sound.bus = &"SFX"
 	_flare_sound.stream = AudioBank.stream("flares")
 	_flare_sound.unit_size = 30.0
 	_flare_sound.max_distance = 900.0
@@ -370,6 +383,8 @@ func _build_audio() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if autopilot:
+		return
 	if event.is_action_pressed("camera_toggle"):
 		camera_rig.toggle_mode()
 	elif event.is_action_pressed("toggle_mouse_flight"):
@@ -482,14 +497,15 @@ func _update_velocity() -> void:
 
 func _read_controls(delta: float) -> void:
 	var stick: Vector3
-	if pilot:
-		pilot.update(self, delta)
-		stick = pilot.stick
-		_thrust = clampf(pilot.power, 0.0, 1.0)
-		_brake = clampf(-pilot.power, 0.0, 1.0)
-		fire_gun = pilot.fire_gun
-		fire_missile = pilot.fire_missile
-		drop_flares = pilot.drop_flares
+	var flown_by := pilot if pilot else autopilot
+	if flown_by:
+		flown_by.update(self, delta)
+		stick = flown_by.stick
+		_thrust = clampf(flown_by.power, 0.0, 1.0)
+		_brake = clampf(-flown_by.power, 0.0, 1.0)
+		fire_gun = flown_by.fire_gun
+		fire_missile = flown_by.fire_missile
+		drop_flares = flown_by.drop_flares
 	else:
 		stick.x = Input.get_axis("pitch_down", "pitch_up") + _mouse_stick.y
 		stick.y = Input.get_axis("yaw_right", "yaw_left")
@@ -500,6 +516,9 @@ func _read_controls(delta: float) -> void:
 		_thrust = Input.get_action_strength("throttle_up")
 		_brake = Input.get_action_strength("throttle_down")
 		fire_gun = Input.is_action_pressed("fire_gun")
+		if _gun_safe:
+			_gun_safe = fire_gun
+			fire_gun = false
 		fire_missile = Input.is_action_just_pressed("fire_missile")
 		drop_flares = Input.is_action_just_pressed("drop_flares")
 	_pitch_cmd = clampf(stick.x, -1.0, 1.0)

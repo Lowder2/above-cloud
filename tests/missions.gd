@@ -308,11 +308,20 @@ func _progress() -> void:
 	await get_tree().scene_changed
 
 
+func _skip_scene() -> void:
+	world.cutscene.skip()
+	while world.cutscene:
+		await _step(1)
+
+
 ## The mission in the menu, played through by moving the player and shooting for them.
 func _shakedown() -> void:
 	await _play("shakedown")
 	player.invulnerable = INF
 	_check("Shakedown starts with a wingman", world.unit("wingman") != null and world.is_open("wingman"))
+	_check("It opens with a scene and a radio call", world.cutscene != null and world.cutscene.playing)
+	await _skip_scene()
+	_check("The rest of the opening call follows the scene", world.radio.on_air != null)
 	await _step(60)
 	var pilot: RefCounted = world.unit("wingman").pilot
 	_check("The wingman flies in formation", pilot.order == pilot.Order.FORMATION and _count("allies") == 1 and world.unit("wingman").position.distance_to(player.position) < 200.0)
@@ -329,6 +338,9 @@ func _shakedown() -> void:
 	_shoot_down("targets", 1)
 	await _step(3)
 	_check("Reinforcements arrive before the first flight is gone", _count("targets") == 3)
+	_check("A scene shows them coming, with an urgent call", world.cutscene != null and world.radio.on_air.id == "reinforcements")
+	await _skip_scene()
+	player.invulnerable = INF
 	var wingman: CharacterBody3D = world.unit("wingman")
 	wingman.invulnerable = 0.0
 	wingman.take_damage(99)

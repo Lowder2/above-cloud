@@ -227,6 +227,11 @@ static func _halton(index: int, base: int) -> float:
 	return result
 
 
+## Call when the camera jumps, since old frames would smear across the new view.
+func forget_history() -> void:
+	_settled = 0
+
+
 func set_lighting(sun_direction: Vector3, sun_color := Color(1.0, 0.93, 0.83)) -> void:
 	RenderingServer.global_shader_parameter_set("cloud_sun", sun_direction.normalized())
 	_material.set_shader_parameter("sun_color", sun_color)
@@ -243,7 +248,7 @@ func set_quality(level: int) -> void:
 	for rays in _rays:
 		rays.set_shader_parameter("steps", maxi(_ray_steps, 1))
 	_material.set_shader_parameter("ray_energy", RAY_ENERGY if _ray_steps > 0 else 0.0)
-	_settled = 0
+	forget_history()
 
 
 ## Matches cloud_density() in clouds.gdshaderinc.

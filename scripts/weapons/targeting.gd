@@ -29,6 +29,7 @@ func _ready() -> void:
 	if jet.pilot:
 		return
 	_tone = AudioStreamPlayer.new()
+	_tone.bus = &"SFX"
 	_tone.stream = AudioBank.stream("beep")
 	_tone.volume_db = -18.0
 	add_child(_tone)

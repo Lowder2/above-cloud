@@ -14,6 +14,9 @@ enum Failure { PLAYER_LOST, UNIT_LOST, TIME_EXPIRED, LEFT_AREA }
 
 const TRIGGER := preload("res://scripts/missions/trigger.gd")
 const OBJECTIVE := preload("res://scripts/missions/objective.gd")
+const RADIO := preload("res://scripts/missions/radio.gd")
+const SUBTITLES := preload("res://scripts/ui/subtitles.gd")
+const CUTSCENE := preload("res://scripts/missions/cutscene.gd")
 const REPORT := preload("res://scripts/ui/mission_report.gd")
 const Skill := preload("res://scripts/ai/enemy_pilot.gd").Difficulty
 const FAILURES := {
@@ -36,6 +39,8 @@ var failure_text := ""
 var objectives: Array[OBJECTIVE] = []
 var triggers: Array[TRIGGER] = []
 var report: REPORT
+var radio := RADIO.new()
+var cutscene: CUTSCENE # The one playing, if any.
 var _units := {} # Named jets, which may be gone.
 var _direct := true # The current phase was not reached from the one before.
 var _time_left := INF
@@ -47,10 +52,19 @@ func _phases() -> Dictionary:
 	return {}
 
 
+## Everything said on the radio, by ID. See radio.gd for the fields.
+func _lines() -> Dictionary:
+	return {}
+
+
 func _build_ui() -> void:
 	mode_name = Campaign.get_mission(mission_id).get("title", mode_name)
 	super()
 	pause_menu.in_mission = true
+	var subtitles := SUBTITLES.new()
+	add_child(subtitles)
+	add_child(radio)
+	radio.line_changed.connect(subtitles.show_line)
 	var layer := CanvasLayer.new()
 	layer.layer = 31 # Above the pause menu.
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -118,6 +132,8 @@ func save_checkpoint() -> void:
 
 
 func _end_phase() -> void:
+	if cutscene:
+		cutscene.stop()
 	for trigger in triggers:
 		trigger.stop()
 	triggers.clear()
@@ -157,7 +173,6 @@ func _physics_process(delta: float) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			report.open(self)
 		return
-	elapsed += delta
 	phase_time += delta
 	# A callback may end the phase, which stops the rest of its triggers.
 	for trigger: TRIGGER in triggers.duplicate():
@@ -165,11 +180,14 @@ func _physics_process(delta: float) -> void:
 	if state != State.RUNNING:
 		return
 	triggers = triggers.filter(func(trigger): return trigger.active)
+	hud.objectives = objectives.filter(func(objective): return objective.listed)
+	if cutscene:
+		return # The clocks wait.
+	elapsed += delta
 	_time_left -= delta
 	_outside = _outside + delta if jet.out_of_bounds else 0.0
 	hud.time_left = _time_left
 	hud.area_time = AREA_GRACE - _outside if jet.out_of_bounds else INF
-	hud.objectives = objectives.filter(func(objective): return objective.listed)
 	if _time_left <= 0.0:
 		fail(Failure.TIME_EXPIRED)
 	elif _outside >= AREA_GRACE:
@@ -268,6 +286,24 @@ func add_squadron(count: int, skill: Skill, aircraft: String, position: Vector3,
 			squadron.append(_spawn_ai(skill, aircraft, pose, hostile))
 		leader += back * WING_GAP
 	return squadron
+
+
+# --- Story ---
+
+## Queue a radio line. Wait for its end with on_signal(say("id").finished, ...).
+func say(id: String) -> RADIO.Line:
+	return radio.say(id, _lines()[id])
+
+
+## Starts with the next step. The mission's clocks wait, but triggers and on_timer() go on,
+## so they can time events to the scene. It ends early if the phase does.
+func play_cutscene(scene: CUTSCENE) -> CUTSCENE:
+	if cutscene:
+		cutscene.stop()
+	cutscene = scene
+	scene.world = self
+	add_child(scene)
+	return scene
 
 
 # --- Triggers. All of them end with the phase. ---

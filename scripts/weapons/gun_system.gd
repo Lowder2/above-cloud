@@ -96,6 +96,7 @@ func build_effects() -> void:
 
 func _build_player(sound: String) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
+	player.bus = &"SFX"
 	player.stream = AudioBank.stream(sound)
 	player.unit_size = 34.0
 	player.max_distance = 1600.0
