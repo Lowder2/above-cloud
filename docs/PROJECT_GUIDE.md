@@ -22,7 +22,13 @@ Each missile leaves a [continuous smoke trail](../scripts/fx/missile_trail.gd) t
 
 The [pilot](../scripts/ai/enemy_pilot.gd) supplies stick, throttle, brake and trigger inputs to the same jet scene as the player. Both jets use the selected aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker, ammunition, cooldowns and reload. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity. A missile warning can trigger a defensive break.
 
-The **DMG** gauge at lower right starts at 0% and reaches 100% at destruction. Each green segment represents one missile's worth of remaining hull. Damaged portions turn red. The player has 18 hull points and each opponent has six, regardless of difficulty. A cannon hit costs one point and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
+## Reading the flight HUD
+
+The lower-left radar rotates with your heading. Each ring marks another kilometre from your aircraft. Red triangles point along enemy headings, squares mark practice balloons, and a white circle identifies your selected target. Hollow symbols at the edge show the bearing of contacts beyond the visible grid, up to 6 km away.
+
+The lower-right **GUN** and **MSL** counters show remaining ammunition. The four missile symbols beside your aircraft fill from the bottom in amber during the shared 0.55-second firing delay, then turn green when ready. Empty rails go dim. After the last missile, **RLD** appears and the symbols show the five-second reload.
+
+**DMG** starts at 0% and reaches 100% at destruction. Red fills the F-35A or MiG-21 silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. A cannon hit costs one point and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
 
 ## Run the project
 

@@ -1,14 +1,17 @@
 extends CanvasLayer
-## Modern jet HUD: pitch ladder, tapes, radar, weapon state, lock reticle,
-## warnings and score. Pure canvas drawing, no textures.
+## Heading-up flight instruments, targeting, stores and airframe status.
 
-const GREEN := Color("42df99")
-const DIM := Color("95cbb8")
+const GREEN := Color("86ff9a")
+const DIM := Color("b0e7c1")
 const WHITE := Color("edf9f7")
-const AMBER := Color("ffb43d")
+const AMBER := Color("ffbf4c")
 const RED := Color("ff5149")
 const INK := Color("031711")
 const PANEL := Color("041b1bcb")
+const MARGIN := Vector2(92, 52)
+const RADAR_SIZE := 304.0
+const RADAR_RANGE := 6000.0
+const RADAR_PX_PER_KM := 50.0
 
 @export var jet: Node3D
 
@@ -26,6 +29,24 @@ var _result_time := 0.0
 var _missile_hit := false
 var _damage_flash := 0.0
 var _last_health: int
+
+# Half profiles from nose to nozzle, mirrored about the aircraft centerline.
+var _lightning := _mirror([
+	Vector2(0, 0), Vector2(5, 13), Vector2(8, 32), Vector2(14, 38),
+	Vector2(15, 51), Vector2(53, 84), Vector2(53, 96), Vector2(49, 98),
+	Vector2(16, 94), Vector2(15, 105), Vector2(31, 125), Vector2(31, 140),
+	Vector2(12, 132), Vector2(9, 124), Vector2(7, 127), Vector2(6, 136), Vector2(0, 136)
+])
+var _fishbed := _mirror([
+	Vector2(0, 0), Vector2(2, 6), Vector2(5, 6), Vector2(7, 26), Vector2(7, 46),
+	Vector2(38, 96), Vector2(38, 103), Vector2(7, 96), Vector2(6, 111),
+	Vector2(20, 131), Vector2(20, 137), Vector2(5, 132), Vector2(4, 144), Vector2(0, 144)
+])
+var _missile_shape := _mirror([
+	Vector2(0, 0), Vector2(3, 8), Vector2(3, 31), Vector2(7, 38), Vector2(7, 42),
+	Vector2(3, 42), Vector2(3, 71), Vector2(9, 81), Vector2(9, 88),
+	Vector2(3, 87), Vector2(3, 91), Vector2(0, 91)
+])
 
 
 func _ready() -> void:
@@ -97,12 +118,10 @@ func _draw_hud() -> void:
 	_draw_gun_reticle(view)
 	_draw_ladder(view)
 	_draw_heading(view)
-	_draw_speed(view)
-	_draw_altitude(view)
-	_draw_weapons(view)
-	_draw_radar(view)
+	_draw_flight_data(view)
 	_draw_target(view)
-	_draw_damage(view)
+	_draw_radar(view)
+	_draw_stores(view)
 	_draw_warnings(view)
 	_draw_score(view)
 	_draw_message(view)
@@ -224,7 +243,7 @@ func _draw_ladder(view: Vector2) -> void:
 
 	for deg in range(-60, 61, 5):
 		var delta := deg - pitch_deg
-		if absf(delta) > 24.0:
+		if deg == 0 or absf(delta) > 24.0:
 			continue
 		var offset := delta * px_per_deg
 		var half_width := 54.0 if deg % 10 != 0 else 118.0
@@ -263,120 +282,119 @@ func _draw_heading(view: Vector2) -> void:
 	var heading: float = jet.get_heading_degrees()
 	var cx := view.x * 0.5
 	var top := 62.0
-	canvas.draw_rect(Rect2(cx - 204.0, top - 18.0, 408.0, 34.0), PANEL)
 	for offset in range(-60, 61, 5):
 		if abs(offset) < 10:
 			continue
 		var deg := _wrap_deg(heading + offset)
-		var x := cx + offset * 3.1
+		var x := cx + offset * 3.8
 		var major := offset % 10 == 0
-		canvas.draw_line(Vector2(x, top + 6.0), Vector2(x, top + (14.0 if major else 10.0)), GREEN, 1.4 if major else 1.0)
+		_line(Vector2(x, top + 6.0), Vector2(x, top + (14.0 if major else 10.0)), GREEN, 1.4 if major else 1.0)
 		if major:
-			_text(Vector2(x - 16.0, top - 2.0), "%03d" % int(deg), 11, DIM, HORIZONTAL_ALIGNMENT_CENTER, 32.0)
-	canvas.draw_rect(Rect2(cx - 22.0, top - 4.0, 44.0, 18.0), Color(0.0, 0.08, 0.05, 0.65))
-	canvas.draw_rect(Rect2(cx - 22.0, top - 4.0, 44.0, 18.0), GREEN, false, 1.0)
-	_text(Vector2(cx - 22.0, top + 10.0), "%03d" % int(heading), 13, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 44.0)
-	canvas.draw_rect(Rect2(cx - 4.0, top + 20.0, 8.0, 4.0), GREEN)
+			_text(Vector2(x - 16.0, top), "%03d" % int(deg), 13, GREEN, HORIZONTAL_ALIGNMENT_CENTER, 32.0)
+	var box := Rect2(cx - 22, top - 12, 44, 26)
+	canvas.draw_rect(box.grow(2), Color(INK, 0.55))
+	canvas.draw_rect(box, GREEN, false, 1.5)
+	_text(Vector2(cx - 22, top + 7), "%03d" % int(heading), 17, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 44)
 
 
-func _draw_speed(view: Vector2) -> void:
-	var center := Vector2(112.0, view.y * 0.5)
-	var kph: float = jet.get_speed_kph()
-	canvas.draw_rect(Rect2(center.x - 28.0, center.y - 128.0, 126.0, 256.0), PANEL)
-	for i in range(-10, 11):
-		var value := roundf(kph / 50.0) * 50.0 + i * 50.0
-		if value < 0.0 or absf(value - kph) > 275.0:
-			continue
-		var y: float = center.y + (value - kph) * 0.44
-		var major := int(value) % 100 == 0
-		canvas.draw_line(Vector2(center.x + 30.0, y), Vector2(center.x + (46.0 if major else 38.0), y), GREEN, 1.2 if major else 0.9)
-		if major:
-			_text(Vector2(center.x + 50.0, y + 4.0), "%d" % int(value), 12, DIM)
-	canvas.draw_rect(Rect2(center.x - 26.0, center.y - 15.0, 56.0, 30.0), Color(0.0, 0.09, 0.06, 0.9))
-	canvas.draw_rect(Rect2(center.x - 26.0, center.y - 15.0, 56.0, 30.0), GREEN, false, 1.2)
-	_text(Vector2(center.x - 26.0, center.y + 6.0), "%d" % int(kph), 16, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 56.0)
-	_text(Vector2(center.x - 22.0, center.y + 36.0), "KM/H", 11, DIM)
+func _draw_flight_data(view: Vector2) -> void:
+	var speed := view * 0.5 + Vector2(-370, 0)
+	var alt := view * 0.5 + Vector2(264, 0)
+	_draw_readout(speed, "SPEED", "KM/H", int(jet.get_speed_kph()), 1)
+	_draw_readout(alt, "ALT", "M", int(jet.get_altitude_m()), -1)
+
+	var burning: bool = jet.afterburner_level > 0.5
+	var thrust_color := AMBER if burning else GREEN
+	_text(speed + Vector2(0, 39), "AB" if burning else "THR", 14, thrust_color)
+	var bar := Rect2(speed + Vector2(36, 29), Vector2(62, 9))
+	canvas.draw_rect(bar.grow(1.5), INK)
+	canvas.draw_rect(bar, Color(GREEN, 0.22))
+	bar.size.x *= jet.throttle
+	canvas.draw_rect(bar, thrust_color)
 	if jet.mouse_flight:
-		_text(Vector2(center.x - 22.0, center.y - 34.0), "MOUSE", 10, AMBER)
+		_text(speed + Vector2(0, 60), "MOUSE", 14, AMBER)
+	var g: float = jet.get_g_load()
+	var g_color := RED if g > 7.5 else AMBER if g > 5.0 else GREEN
+	_text(alt + Vector2(0, 40), "%.1f G" % g, 16, g_color, HORIZONTAL_ALIGNMENT_RIGHT, 106)
 
 
-func _draw_altitude(view: Vector2) -> void:
-	var center := Vector2(view.x - 112.0, view.y * 0.5)
-	var altitude: float = jet.get_altitude_m()
-	canvas.draw_rect(Rect2(center.x - 94.0, center.y - 128.0, 118.0, 256.0), PANEL)
-	for i in range(-10, 11):
-		var value := roundf(altitude / 100.0) * 100.0 + i * 100.0
-		if value < 0.0 or absf(value - altitude) > 380.0:
-			continue
-		var y: float = center.y + (value - altitude) * 0.33
-		var major := int(value) % 500 == 0
-		canvas.draw_line(Vector2(center.x - 44.0 if major else center.x - 36.0, y), Vector2(center.x - 26.0, y), GREEN, 1.2 if major else 0.9)
-		if major:
-			_text(Vector2(center.x - 92.0, y + 4.0), "%d" % int(value), 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 46.0)
-	canvas.draw_rect(Rect2(center.x - 28.0, center.y - 15.0, 56.0, 30.0), Color(0.0, 0.09, 0.06, 0.9))
-	canvas.draw_rect(Rect2(center.x - 28.0, center.y - 15.0, 56.0, 30.0), GREEN, false, 1.2)
-	_text(Vector2(center.x - 28.0, center.y + 6.0), "%d" % int(altitude), 16, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 56.0)
-	_text(Vector2(center.x - 20.0, center.y + 38.0), "METERS", 10, DIM)
+func _draw_readout(pos: Vector2, label: String, unit: String, value: int, side: int) -> void:
+	var edge := pos if side > 0 else pos + Vector2(106, 0)
+	var tip := edge + Vector2(106 * side, 0)
+	var box := PackedVector2Array([
+		edge + Vector2(0, -18), tip + Vector2(-16 * side, -18), tip,
+		tip + Vector2(-16 * side, 18), edge + Vector2(0, 18), edge + Vector2(0, -18)
+	])
+	canvas.draw_colored_polygon(box, Color(INK, 0.36))
+	_stroke(box, GREEN, 1.8)
+	var origin := pos + Vector2(0 if side > 0 else 16, 0)
+	_text(origin + Vector2(0, -25), label, 17, GREEN)
+	_text(origin + Vector2(0, -25), unit, 11, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 90)
+	_text(origin + Vector2(0, 9), str(value), 25, GREEN, HORIZONTAL_ALIGNMENT_CENTER, 90)
 
 
-func _draw_weapons(view: Vector2) -> void:
-	var gun := jet.get_node("Gun")
-	var launcher := jet.get_node("Launcher")
-	var base := Vector2(view.x * 0.5 - 150.0, view.y - 48.0)
-	canvas.draw_rect(Rect2(base.x, base.y, 300.0, 30.0), PANEL)
-
-	_text(base + Vector2(14.0, 20.0), "GUN", 11, DIM)
-	_text(base + Vector2(52.0, 21.0), "%04d" % gun.ammo, 15, WHITE if gun.ammo > 0 else RED)
-
-	_text(base + Vector2(154.0, 20.0), "MSL", 11, DIM)
-	_text(base + Vector2(188.0, 21.0), "%03d" % launcher.ammo, 15, WHITE if launcher.ammo > 0 else RED)
-	for i in 2:
-		var filled: bool = launcher.ammo > i and not launcher.reloading
-		var pip := Rect2(base + Vector2(236.0 + i * 16.0, 6.0), Vector2(10.0, 18.0))
-		canvas.draw_rect(pip, Color(0.2, 0.9, 0.55, 0.9) if filled else Color(0.1, 0.3, 0.2, 0.7))
-		canvas.draw_rect(pip, DIM, false, 1.0)
-	if launcher.reloading:
-		_text(base + Vector2(272.0, 20.0), "RLD", 11, AMBER)
-
-	var throttle_width := 170.0
-	var throttle_x := view.x * 0.5 - throttle_width * 0.5
-	canvas.draw_rect(Rect2(throttle_x, view.y - 20.0, throttle_width, 7.0), Color(0.0, 0.08, 0.05, 0.8))
-	canvas.draw_rect(Rect2(throttle_x, view.y - 20.0, throttle_width * jet.throttle, 7.0), GREEN)
-	_text(base + Vector2(104.0, 20.0), "AB" if jet.afterburner_level > 0.5 else "THR", 10, AMBER if jet.afterburner_level > 0.5 else DIM)
+func _stroke(points: PackedVector2Array, color: Color, width := 1.6) -> void:
+	canvas.draw_polyline(points, Color(INK, color.a * 0.8), width + 2.0, true)
+	canvas.draw_polyline(points, color, width, true)
 
 
 func _draw_radar(view: Vector2) -> void:
-	var c := Vector2(142.0, view.y - 152.0)
-	var radius := 78.0
-	canvas.draw_circle(c, radius, PANEL)
-	canvas.draw_arc(c, radius, 0.0, TAU, 48, DIM, 1.2)
-	canvas.draw_arc(c, radius * 0.5, 0.0, TAU, 32, Color(0.55, 0.85, 0.68, 0.2), 1.0)
-	canvas.draw_line(c + Vector2(-radius, 0), c + Vector2(radius, 0), Color(0.55, 0.85, 0.68, 0.18), 1.0)
-	canvas.draw_line(c + Vector2(0, -radius), c + Vector2(0, radius), Color(0.55, 0.85, 0.68, 0.18), 1.0)
+	var scope := Rect2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE, RADAR_SIZE, RADAR_SIZE)
+	# Offset ownship toward the rear to give the forward sector more space.
+	var c := scope.position + Vector2(RADAR_SIZE * 0.5, 192)
+	var grid := Color(GREEN, 0.56)
+	canvas.draw_rect(scope, Color(INK, 0.65))
+	canvas.draw_rect(scope.grow(1), INK, false, 2.0)
+	canvas.draw_rect(scope, GREEN, false, 1.8)
+	canvas.draw_line(Vector2(scope.position.x, c.y), Vector2(scope.end.x, c.y), grid, 1.2)
+	canvas.draw_line(Vector2(c.x, scope.position.y), Vector2(c.x, scope.end.y), grid, 1.2)
+	for km in range(1, 4):
+		var radius := km * RADAR_PX_PER_KM
+		var cut := acos(minf((scope.end.y - c.y) / radius, 1.0))
+		canvas.draw_arc(c, radius, PI * 0.5 + cut, TAU + PI * 0.5 - cut, 96, grid, 1.3, true)
+	for side in [-1, 1]:
+		canvas.draw_line(c, c + Vector2(side * scope.size.x * 0.5, scope.position.y - c.y), grid, 1.3, true)
 
-	var sweep := fmod(_flicker * 1.6, TAU)
-	canvas.draw_line(c, c + Vector2(sin(sweep), -cos(sweep)) * radius, Color(0.4, 1.0, 0.65, 0.55), 1.6)
-	canvas.draw_circle(c, 2.5, WHITE)
-	_text(c + Vector2(-radius, radius + 15.0), "RADAR 6 KM", 9, DIM)
-
-	var heading: float = jet.get_heading_degrees()
-	var targeting := jet.get_node("Targeting")
+	var heading := deg_to_rad(jet.get_heading_degrees())
+	for i in 4:
+		var axis := Vector2.UP.rotated(i * PI * 0.5 - heading)
+		_text(c + axis * 86 + Vector2(-10, 6), "NESW"[i], 16, GREEN, HORIZONTAL_ALIGNMENT_CENTER, 20)
+	_text(scope.position + Vector2(0, -9), "RADAR   6 KM", 14, GREEN)
+	var ownship := PackedVector2Array([c + Vector2(0, -10), c + Vector2(7, 8), c + Vector2(0, 5), c + Vector2(-7, 8)])
+	canvas.draw_colored_polygon(ownship, GREEN)
+	var tracked: Node3D = jet.targeting.tracked
 	for node in get_tree().get_nodes_in_group("targets"):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
-		var to: Vector3 = node.global_position - jet.global_position
-		if to.length() > 6000.0:
+		var offset: Vector3 = node.global_position - jet.global_position
+		if offset.length_squared() > RADAR_RANGE * RADAR_RANGE:
 			continue
-		var bearing: float = rad_to_deg(atan2(to.x, -to.z)) - heading
-		var distance := Vector2(to.x, to.z).length()
-		var pos := c + Vector2(sin(deg_to_rad(bearing)), -cos(deg_to_rad(bearing))) * (distance / 6000.0) * radius
+		var relative := Vector2(offset.x, offset.z).rotated(-heading) * (RADAR_PX_PER_KM / 1000.0)
+		var pos := _radar_position(c, scope, relative)
+		var clipped := not pos.is_equal_approx(c + relative)
 		if node is CharacterBody3D:
-			var axis := Vector2.UP.rotated(deg_to_rad(node.get_heading_degrees() - heading))
-			var wing := axis.orthogonal() * 5.0
-			canvas.draw_colored_polygon(PackedVector2Array([pos + axis * 8.0, pos - axis * 5.0 + wing, pos - axis * 5.0 - wing]), RED)
-			continue
-		var blip := RED if node == targeting.tracked else AMBER
-		canvas.draw_rect(Rect2(pos - Vector2(3, 3), Vector2(6, 6)), blip)
+			var axis := Vector2.UP.rotated(deg_to_rad(node.get_heading_degrees()) - heading)
+			var wing := axis.orthogonal() * 4.0
+			var triangle := PackedVector2Array([pos + axis * 7, pos - axis * 5 + wing, pos - axis * 5 - wing])
+			if clipped:
+				triangle.append(triangle[0])
+				canvas.draw_polyline(triangle, RED, 1.6, true)
+			else:
+				canvas.draw_colored_polygon(triangle, RED)
+		else:
+			var square := Rect2(pos - Vector2(4, 4), Vector2(8, 8))
+			canvas.draw_rect(square, RED if node == tracked else AMBER, not clipped)
+		if node == tracked:
+			_arc(pos, 8, 0, TAU, 32, WHITE, 1.4)
+
+
+func _radar_position(center: Vector2, scope: Rect2, offset: Vector2) -> Vector2:
+	# Fit distant contacts to the bezel without changing their bearing.
+	var bounds := scope.grow(-12)
+	var edge := Vector2(bounds.end.x if offset.x > 0 else bounds.position.x,
+			bounds.end.y if offset.y > 0 else bounds.position.y)
+	var ratio := offset / (edge - center)
+	return center + offset / maxf(1.0, maxf(ratio.x, ratio.y))
 
 
 func _draw_target(view: Vector2) -> void:
@@ -448,30 +466,87 @@ func damage_percent() -> int:
 	return 100 if jet.dead else roundi(100.0 * (jet.max_health - jet.health) / jet.max_health)
 
 
-func _draw_damage(view: Vector2) -> void:
+func _draw_stores(view: Vector2) -> void:
+	var origin := view - MARGIN - Vector2(198, 238)
+	var gun := jet.get_node("Gun")
+	var launcher := jet.get_node("Launcher")
+	var ready: float = launcher.readiness()
 	var damage := damage_percent()
-	var color := RED if damage >= 75 else AMBER if damage >= 50 else GREEN
-	var base := view - Vector2(286, 118)
-	var panel := Rect2(base, Vector2(244, 82))
-	canvas.draw_rect(panel, PANEL)
-	canvas.draw_rect(Rect2(base, Vector2(4, 82)), color)
+	var damage_color := RED if damage >= 75 else AMBER if damage >= 50 else GREEN
+	var missile_color := AMBER if launcher.reloading or ready < 1.0 else GREEN
+	_draw_counter(origin, "GUN", str(gun.ammo), RED if gun.ammo == 0 or gun.overheated else GREEN)
+	_draw_counter(origin + Vector2(0, 34), "MSL", str(launcher.ammo), missile_color)
+	_draw_counter(origin + Vector2(0, 68), "DMG", "%d%%" % damage, damage_color)
+	if launcher.reloading:
+		_text(origin + Vector2(70, 34), "RLD", 16, AMBER)
+
+	var nose := origin + Vector2(88, 94)
+	_draw_airframe(nose, jet.aircraft_spec.id.begins_with("mig21"), damage)
+	var fill := _filled_region(_missile_shape, 91, ready)
+	for i in launcher.hardpoints.size():
+		var side := signf(launcher.hardpoints[i].position.x)
+		var mount := nose + Vector2(side * (80 + 26 * floori(i / 2.0)), 42)
+		canvas.draw_set_transform(mount)
+		var active: bool = not jet.dead and (launcher.rail_loaded(i) or launcher.reloading)
+		canvas.draw_colored_polygon(_missile_shape, Color(INK, 0.72))
+		if active:
+			for part in fill:
+				canvas.draw_colored_polygon(part, Color(missile_color, 0.7))
+		_stroke(_missile_shape, missile_color if active else Color(DIM, 0.5), 1.5)
+	canvas.draw_set_transform(Vector2.ZERO)
 	if _damage_flash > 0.0:
 		var strength := _damage_flash / 0.45
-		canvas.draw_rect(panel, Color(RED, strength * 0.45))
 		canvas.draw_rect(Rect2(Vector2.ZERO, view).grow(-4), Color(RED, strength * 0.8), false, 8.0)
-	_text(base + Vector2(18, 34), "DMG", 16, DIM)
-	_text(base + Vector2(74, 35), "%d%%" % damage, 26, color, HORIZONTAL_ALIGNMENT_RIGHT, 78)
-	# Each cell represents one missile. Cannon hits turn part of a cell red.
-	var lost: float = 1.0 if jet.dead else 1.0 - float(jet.health) / jet.max_health
-	for i in 6:
-		var cell := Rect2(base + Vector2(18 + i * 35, 52), Vector2(31, 12))
-		canvas.draw_rect(cell, GREEN)
-		var fraction := clampf(lost * 6.0 - i, 0.0, 1.0)
-		if fraction > 0:
-			canvas.draw_rect(Rect2(cell.position, Vector2(cell.size.x * fraction, cell.size.y)), RED)
-	var g: float = jet.get_g_load()
-	var g_color := RED if g > 7.5 else AMBER if g > 5.0 else DIM
-	_text(base + Vector2(160, 34), "%.1f G" % g, 15, g_color, HORIZONTAL_ALIGNMENT_RIGHT, 64)
+
+
+func _draw_counter(pos: Vector2, label: String, value: String, color: Color) -> void:
+	_text(pos, label, 24, GREEN)
+	_text(pos, value, 25, color, HORIZONTAL_ALIGNMENT_RIGHT, 178)
+
+
+func _mirror(profile: Array) -> PackedVector2Array:
+	var outline := PackedVector2Array(profile)
+	for i in range(profile.size() - 2, -1, -1):
+		outline.append(Vector2(-profile[i].x, profile[i].y))
+	return outline
+
+
+func _filled_region(shape: PackedVector2Array, height: float, level: float) -> Array[PackedVector2Array]:
+	if level <= 0.0:
+		return []
+	if level >= 1.0:
+		return [shape]
+	var y := height * (1.0 - level)
+	var mask := PackedVector2Array([Vector2(-60, y), Vector2(60, y), Vector2(60, height), Vector2(-60, height)])
+	return Geometry2D.intersect_polygons(shape, mask)
+
+
+func _draw_airframe(nose: Vector2, delta_wing: bool, damage: int) -> void:
+	canvas.draw_set_transform(nose)
+	var shape := _fishbed if delta_wing else _lightning
+	var height := 144.0 if delta_wing else 140.0
+	canvas.draw_colored_polygon(shape, Color(INK, 0.76))
+	canvas.draw_colored_polygon(shape, Color(GREEN, 0.25))
+	for part in _filled_region(shape, height, damage * 0.01):
+		canvas.draw_colored_polygon(part, Color(RED, 0.94))
+	var pen := WHITE if damage > 0 else GREEN
+	_stroke(shape, RED if damage == 100 else GREEN, 1.9)
+	# Canopy, spine, control surfaces and exhaust.
+	var canopy := _mirror([Vector2(0, 20), Vector2(3, 29), Vector2(3, 39), Vector2(0, 46)])
+	canvas.draw_polyline(canopy, pen, 1.4, true)
+	canvas.draw_line(Vector2(0, 46), Vector2(0, 126), pen, 1.2, true)
+	for side in [-1, 1]:
+		canvas.draw_set_transform(nose, 0, Vector2(side, 1))
+		if delta_wing:
+			canvas.draw_polyline(PackedVector2Array([Vector2(7, 46), Vector2(7, 96), Vector2(4, 132)]), pen, 1.2, true)
+			canvas.draw_line(Vector2(7, 89), Vector2(36, 96), pen, 1.2, true)
+			canvas.draw_line(Vector2(5, 123), Vector2(20, 132), pen, 1.2, true)
+		else:
+			canvas.draw_polyline(PackedVector2Array([Vector2(7, 31), Vector2(10, 63), Vector2(8, 103), Vector2(5, 124)]), pen, 1.2, true)
+			canvas.draw_line(Vector2(15, 51), Vector2(16, 94), pen, 1.2, true)
+			canvas.draw_line(Vector2(16, 86), Vector2(53, 91), pen, 1.2, true)
+			canvas.draw_polyline(PackedVector2Array([Vector2(11, 94), Vector2(23, 119), Vector2(15, 114), Vector2(11, 94)]), pen, 1.2, true)
+	canvas.draw_line(Vector2(-5, height - 10), Vector2(5, height - 10), pen, 1.4, true)
 
 
 func _draw_warnings(view: Vector2) -> void:
@@ -509,22 +584,18 @@ func _draw_warnings(view: Vector2) -> void:
 
 
 func _draw_score(view: Vector2) -> void:
-	canvas.draw_rect(Rect2(28, 31, 208, 102), PANEL)
-	_text(Vector2(42.0, 52.0), "ABOVE CLOUD", 13, WHITE)
-	_text(Vector2(42.0, 76.0), "SCORE %05d" % Global.score, 15, DIM)
-	_text(Vector2(42.0, 98.0), objective_status, 12, DIM)
-	_text(Vector2(42.0, 120.0), "ALT %.0f m   SPD %d km/h" % [jet.get_altitude_m(), int(jet.get_speed_kph())], 11, DIM)
-
+	_text(MARGIN + Vector2(0, 19), "SCORE  %05d" % Global.score, 24, GREEN)
+	_text(MARGIN + Vector2(0, 50), objective_status, 20, GREEN)
 	var fps := Engine.get_frames_per_second()
 	var fps_color := GREEN if fps >= 50 else (AMBER if fps >= 30 else RED)
-	_text(Vector2(view.x - 142.0, 52.0), "FPS %d" % fps, 13, fps_color, HORIZONTAL_ALIGNMENT_RIGHT, 100.0)
+	_text(Vector2(view.x - MARGIN.x - 100, MARGIN.y + 18), "FPS %d" % fps, 14, fps_color, HORIZONTAL_ALIGNMENT_RIGHT, 100)
 
 
 func _draw_message(view: Vector2) -> void:
 	if message_time <= 0.0:
 		return
 	var alpha := clampf(message_time, 0.0, 1.0)
-	var c := Vector2(view.x * 0.5, view.y * 0.27)
+	var c := Vector2(view.x * 0.5, view.y * 0.155)
 	var lines := message.split("\n")
 	var y := c.y
 	for line in lines:
@@ -536,8 +607,7 @@ func _draw_help(view: Vector2) -> void:
 	if help_time <= 0.0:
 		return
 	var alpha := clampf(help_time * 0.6, 0.0, 1.0)
-	# Leave the radar clear during the first pass.
-	var panel := Rect2(34.0, view.y - 366.0, 310.0, 118.0)
+	var panel := Rect2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE - 160, RADAR_SIZE, 118)
 	canvas.draw_rect(panel, Color(0.01, 0.05, 0.04, 0.55 * alpha))
 	canvas.draw_rect(panel, Color(0.4, 0.9, 0.6, 0.3 * alpha), false, 1.0)
 	var lines := [

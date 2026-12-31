@@ -17,6 +17,7 @@ var reloading := false
 var _cooldown := 0.0
 var _point_index := 0
 var _reload_left := 0.0
+var hardpoints: Array[Marker3D] = []
 
 var _sfx: AudioStreamPlayer3D
 
@@ -24,6 +25,9 @@ var _sfx: AudioStreamPlayer3D
 func _ready() -> void:
 	if jet == null:
 		jet = get_parent() as Node3D
+	for child in get_children():
+		if child is Marker3D:
+			hardpoints.append(child)
 	ammo = max_ammo
 	_sfx = AudioStreamPlayer3D.new()
 	_sfx.stream = AudioBank.stream("missile_launch")
@@ -46,6 +50,17 @@ func _physics_process(delta: float) -> void:
 		_launch()
 
 
+## All rails share the same firing delay. An empty magazine takes longer to refill.
+func readiness() -> float:
+	var remaining := _reload_left if reloading else _cooldown
+	var duration := reload_time if reloading else fire_cooldown
+	return clampf(1.0 - remaining / duration, 0.0, 1.0) if duration > 0.0 else 1.0
+
+
+func rail_loaded(index: int) -> bool:
+	return posmod(index - _point_index, hardpoints.size()) < ammo
+
+
 func refill() -> void:
 	ammo = max_ammo
 	reloading = false
@@ -61,10 +76,9 @@ func _launch() -> void:
 			AudioBank.play_ui("alarm", 0.05, -8.0)
 		return
 
-	var points := get_children().filter(func(c): return c is Marker3D)
-	if points.is_empty():
+	if hardpoints.is_empty():
 		return
-	var point: Marker3D = points[_point_index % points.size()]
+	var point := hardpoints[_point_index % hardpoints.size()]
 	_point_index += 1
 
 	var missile: Area3D = MISSILE.instantiate()
