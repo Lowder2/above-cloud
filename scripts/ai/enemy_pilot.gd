@@ -7,18 +7,21 @@ enum Mode { SEARCH, PURSUE, EXTEND, RECOVER }
 
 const PROFILES := {
 	Difficulty.NOVICE: {
+		"ally_priority": 0.80,
 		"reaction": 0.85, "lead": 0.0, "authority": 0.52, "closure": 35.0,
 		"break_angle": 42.0, "break_time": 5.5, "commit": 5.0,
 		"missile_delay": 4.5, "salvo_gap": 12.0,
 		"gun_range": 420.0, "burst": 0.12, "gun_pause": 6.5,
 	},
 	Difficulty.PILOT: {
+		"ally_priority": 0.50,
 		"reaction": 0.32, "lead": 0.38, "authority": 0.85, "closure": 85.0,
 		"break_angle": 83.0, "break_time": 2.8, "commit": 7.0,
 		"missile_delay": 1.85, "salvo_gap": 6.5,
 		"gun_range": 790.0, "burst": 0.32, "gun_pause": 1.25,
 	},
 	Difficulty.ACE: {
+		"ally_priority": 0.20,
 		"reaction": 0.16, "lead": 0.80, "authority": 1.0, "closure": 135.0,
 		"break_angle": 110.0, "break_time": 1.4, "commit": 8.0,
 		"missile_delay": 0.85, "salvo_gap": 4.8,
@@ -33,6 +36,8 @@ var fire_missile := false
 var mode := Mode.SEARCH
 var difficulty: Difficulty
 var aircraft_id: String
+var ally_priority: float:
+	get: return _skill.ally_priority
 
 var _terrain: Node3D
 var _skill: Dictionary
@@ -57,6 +62,16 @@ func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
 	_terrain = terrain
 
 
+func on_target_changed(_target: Node3D) -> void:
+	# Discard the old sighting and firing solution, keeping weapon cooldowns.
+	_age = INF
+	_sample_in = 0.0
+	_lock_time = 0.0
+	_burst_left = 0.0
+	_extend_left = 0.0
+	_commit_left = 0.0
+
+
 func update(jet: CharacterBody3D, delta: float) -> void:
 	fire_gun = false
 	fire_missile = false
@@ -67,7 +82,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_pause_left -= delta
 	_sample_in -= delta
 	_age += delta
-	var target: CharacterBody3D = jet.targeting.tracked
+	# The flight controller ticks before its sensor can discard a freed contact.
+	var target: Variant = jet.targeting.tracked
 	var evade := false
 	if not is_instance_valid(target) or target.dead or target.invulnerable > 0.0:
 		_age = INF
@@ -83,6 +99,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 			_contact = target.global_position
 			_motion = target.velocity
 			_age = 0.0
+		elif _age > 2.5:
+			jet.targeting.track(null)
 
 	var profile: Dictionary = jet.aircraft_spec.flight_profile
 	var cruise: float = profile.corner_speed + 60.0

@@ -49,6 +49,8 @@ func _run() -> void:
 	await _player_attack()
 	await _player_damage()
 	await _salvo_warning()
+	await _team_targeting()
+	await _team_combat()
 	world.queue_free()
 	await _step(2)
 	# Keep the runner under the root while the deployment buttons replace the active scene.
@@ -321,6 +323,74 @@ func _salvo_warning() -> void:
 	await _clear_fight()
 
 
+func _team_targeting() -> void:
+	seed(31285)
+	player.set_physics_process(false)
+	player.respawn()
+	player.invulnerable = 0.0
+	var start := Vector3(0, 3000, 0)
+	player.position = start + Vector3.RIGHT * 1000
+	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+		var ally := world._spawn_ally(level, "f35a", Transform3D(Basis.IDENTITY, start)) as CharacterBody3D
+		var near_jet := world._spawn_enemy(level, "mig21bis", Transform3D(Basis.IDENTITY, start + Vector3.BACK * 500)) as CharacterBody3D
+		var far_jet := world._spawn_enemy(level, "mig21bis", Transform3D(Basis.IDENTITY, start + Vector3.FORWARD * 2000)) as CharacterBody3D
+		var tier: String = PILOT.Difficulty.keys()[level]
+		_check("%s ally uses the shared pilot and airframe" % tier, ally.pilot.difficulty == level and ally._pitch_rate == player._pitch_rate and ally.max_health == near_jet.max_health)
+		var ally_picks := 0
+		var near_picks := 0
+		for i in 1000:
+			if near_jet.targeting._find_target() == ally:
+				ally_picks += 1
+			if ally.targeting._find_target() == near_jet:
+				near_picks += 1
+		var expected: int = [0, 800, 500, 200][level]
+		_check("%s enemy chose ally %d/1000 times" % [tier, ally_picks], absi(ally_picks - expected) < 50)
+		_check("%s ally chose closer enemy %d/1000 times" % [tier, near_picks], absi(near_picks - 800) < 50)
+		player.invulnerable = 1.0
+		_check("Protected player leaves only the ally eligible", near_jet.targeting._find_target() == ally)
+		player.invulnerable = 0.0
+		ally.queue_free()
+		_check("Losing the ally leaves only the player eligible", near_jet.targeting._find_target() == player)
+		near_jet.queue_free()
+		far_jet.queue_free()
+		await _step(2)
+	player.set_physics_process(true)
+
+
+func _team_combat() -> void:
+	player.set_physics_process(false)
+	player.position = Vector3(0, 3000, 450)
+	var start := Vector3(0, 3000, 0)
+	var ally := world._spawn_ally(PILOT.Difficulty.PILOT, "f35a", Transform3D(Basis.IDENTITY, start)) as CharacterBody3D
+	var enemy := world._spawn_enemy(PILOT.Difficulty.PILOT, "mig21bis", Transform3D(Basis(Vector3.UP, PI), start + Vector3.FORWARD * 600)) as CharacterBody3D
+	# The ally is directly between the player and the enemy.
+	player.targeting.track(enemy)
+	player.targeting.track(ally)
+	player.gun._fire()
+	_check("Player can fire through the ally but cannot select it", ally.health == 6 and enemy.health == 5 and player.targeting.tracked == enemy)
+	await _step(4)
+	_check("AI jets acquire and fire on each other", ally.targeting.tracked == enemy and enemy.targeting.tracked == ally and ally.health == 5 and enemy.health == 4)
+	for aircraft in [ally, enemy]:
+		aircraft.set_physics_process(false)
+		aircraft.fire_gun = false
+	await _step(45)
+	_check("Opposing pilots hold independent firing locks", ally.targeting.has_firing_lock() and enemy.targeting.has_firing_lock())
+	enemy.launcher._launch()
+	ally.launcher._launch()
+	_check("Missile warnings follow the selected aircraft", ally.missile_inbound() and enemy.missile_inbound() and not player.missile_inbound())
+	await _step(75)
+	_check("Both missiles damage the opposing side", ally.health == 2 and enemy.health == 1 and player.health == player.max_health)
+	var before := Global.score
+	ally.gun._fire()
+	_check("Wingman immediately releases the destroyed MiG and lock", ally.targeting.tracked == null and ally.targeting.lock_strength == 0.0)
+	ally.set_physics_process(true)
+	await _step(15)
+	_check("Ally kill scores once and ignores practice balloons", Global.score == before + 500 and not is_instance_valid(enemy) and ally.targeting.tracked == null)
+	ally.queue_free()
+	player.set_physics_process(true)
+	await _step(2)
+
+
 func _deployment() -> void:
 	get_tree().change_scene_to_file(MENU)
 	await get_tree().scene_changed
@@ -342,6 +412,7 @@ func _deployment() -> void:
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	_check("Restart resets the dogfight and preserves player aircraft", world.round_number == 1 and world.enemies_remaining == 4 and Global.score == 0 and world.jet.aircraft_spec.id == "mig21bis_field")
+	_check("Restart deploys one fresh wingman", get_tree().get_nodes_in_group("allies") == [world.wingman])
 
 	world.get_node("PauseMenu")._to_menu()
 	await get_tree().scene_changed
@@ -353,6 +424,7 @@ func _deployment() -> void:
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	var practice_targets := get_tree().get_nodes_in_group("targets")
+	_check("Free Flight has no wingman", get_tree().get_nodes_in_group("allies").is_empty())
 	_check("Free Flight deployment after dogfight brings back only solo practice", world.mode_name == "Free Flight" and world.hud.objective_status == "GATES 0/9" and practice_targets.size() == 12 and practice_targets.all(func(target): return target is StaticBody3D))
 	var balloon := practice_targets[0]
 	world.jet.targeting.track(balloon)
@@ -363,6 +435,8 @@ func _deployment() -> void:
 
 func _wave_progression() -> void:
 	player.set_physics_process(false)
+	var ally: CharacterBody3D = world.wingman
+	_check("One Pilot wingman joins the player", get_tree().get_nodes_in_group("allies") == [ally] and ally.pilot.difficulty == PILOT.Difficulty.PILOT and Global.jet == player and ally.camera_rig == null)
 	var bandits := get_tree().get_nodes_in_group("targets")
 	_check("Round one fields only four Novice MiGs", world.round_number == 1 and bandits.size() == 4 and Global.rings_total == 0 and bandits.all(func(bandit): return bandit.aircraft_spec.id == "mig21bis" and bandit.pilot.difficulty == PILOT.Difficulty.NOVICE))
 	_check("Dogfight HUD tracks round and remaining aircraft", world.hud.objective_status == "ROUND 1   HOSTILES 4" and player.targeting.tracked == bandits[0])
@@ -374,6 +448,8 @@ func _wave_progression() -> void:
 	for i in bandits.size():
 		closing = closing and player.position.distance_to(bandits[i].position) < starting_ranges[i] - 80.0
 	_check("All four MiGs approach the player", closing)
+	_check("Wingman pursues a MiG", bandits.has(ally.targeting.tracked) and ally.pilot.mode == PILOT.Mode.PURSUE)
+	ally.set_physics_process(false)
 
 	for bandit in bandits:
 		bandit.set_physics_process(false)
@@ -414,6 +490,13 @@ func _wave_progression() -> void:
 	player.basis = Basis.looking_at(Vector3.RIGHT)
 	await _step(220)
 	_check("The next squadron arrives without resupplying an ordinary round", world.round_number == 2 and world.enemies_remaining == 4 and player.health == 7 and player.gun.ammo == 12 and player.launcher.ammo == 9)
+	_check("A surviving wingman carries over without duplicates", get_tree().get_nodes_in_group("allies") == [ally])
+	var pursuer := get_tree().get_first_node_in_group("targets")
+	pursuer.targeting.track(ally)
+	ally.take_damage(ally.max_health, true)
+	_check("Enemy releases the lost wingman before the next flight tick", pursuer.targeting.tracked == null)
+	await _step(15)
+	_check("Wingman loss preserves score and hostiles, pursuer switches to player", not is_instance_valid(ally) and Global.score == 1500 and world.enemies_remaining == 4 and pursuer.targeting.tracked == player)
 	var safe_ingress := true
 	for bandit in get_tree().get_nodes_in_group("targets"):
 		var offset: Vector3 = player.position - bandit.position
@@ -431,6 +514,8 @@ func _wave_progression() -> void:
 	await _step(220)
 	var milestone_bandits := get_tree().get_nodes_in_group("targets")
 	_check("Round 20 deploys a seven-ship squadron", world.round_number == 20 and milestone_bandits.size() == 7)
+	_check("Next wave replaces the lost wingman once", get_tree().get_nodes_in_group("allies") == [world.wingman] and world.wingman.pilot.difficulty == PILOT.Difficulty.PILOT)
+	world.wingman.health = 1
 	_check("Resupply waits until round 20 is cleared", player.health == 7 and player.gun.ammo == 12 and player.launcher.ammo == 9)
 	player.launcher.reloading = true
 	player.launcher._reload_left = 5.0
@@ -438,6 +523,7 @@ func _wave_progression() -> void:
 	for bandit in milestone_bandits:
 		bandit.take_damage(bandit.max_health, true)
 	_check("Clearing round 20 repairs and rearms in flight", player.position == position and player.health == player.max_health and player.gun.ammo == player.gun.MAX_AMMO and player.launcher.ammo == player.launcher.max_ammo and not player.launcher.reloading)
+	_check("Round 20 service includes the surviving wingman", world.wingman.health == world.wingman.max_health)
 	await _step(220)
 	_check("Round 21 continues with eight MiGs", world.round_number == 21 and world.enemies_remaining == 8)
 	player.take_damage(player.max_health, true)

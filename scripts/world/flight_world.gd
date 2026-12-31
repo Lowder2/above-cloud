@@ -135,23 +135,35 @@ func _build_jet() -> void:
 
 
 func _spawn_enemy(difficulty: int, aircraft_id: String, pose: Transform3D) -> CharacterBody3D:
-	var enemy: CharacterBody3D = JET.instantiate()
-	enemy.name = "Bandit"
-	enemy.configure_enemy(difficulty, aircraft_id, terrain)
-	enemy.cloud_volume = clouds
-	enemy.transform = pose
-	enemy.crashed.connect(_on_enemy_crashed.bind(enemy), CONNECT_ONE_SHOT)
-	add_child(enemy)
-	return enemy
+	return _spawn_ai(difficulty, aircraft_id, pose, true)
 
 
-func _on_enemy_crashed(_position: Vector3, _impact: float, enemy: CharacterBody3D) -> void:
-	var shot_down: bool = enemy.health == 0
+func _spawn_ally(difficulty: int, aircraft_id: String, pose: Transform3D) -> CharacterBody3D:
+	return _spawn_ai(difficulty, aircraft_id, pose, false)
+
+
+func _spawn_ai(difficulty: int, aircraft_id: String, pose: Transform3D, hostile: bool) -> CharacterBody3D:
+	var aircraft: CharacterBody3D = JET.instantiate()
+	aircraft.name = "Bandit" if hostile else "Wingman"
+	aircraft.configure_ai(difficulty, aircraft_id, terrain, hostile)
+	aircraft.cloud_volume = clouds
+	aircraft.transform = pose
+	aircraft.crashed.connect(_on_ai_crashed.bind(aircraft), CONNECT_ONE_SHOT)
+	add_child(aircraft)
+	return aircraft
+
+
+func _on_ai_crashed(_position: Vector3, _impact: float, aircraft: CharacterBody3D) -> void:
+	aircraft.queue_free()
+	for opponent in get_tree().get_nodes_in_group(aircraft.target_group):
+		if opponent is CharacterBody3D:
+			opponent.targeting.on_contact_destroyed(aircraft)
+	if not aircraft.is_enemy:
+		return
+	var shot_down: bool = aircraft.health == 0
 	if shot_down:
 		Global.score += 500
-	enemy.queue_free()
-	jet.targeting.on_contact_destroyed(enemy)
-	enemy_lost.emit(enemy, shot_down)
+	enemy_lost.emit(aircraft, shot_down)
 
 
 func _build_ui() -> void:
