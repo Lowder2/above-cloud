@@ -253,6 +253,7 @@ func _mount_model(spec: Dictionary) -> void:
 		model = glb_wrapper
 	else:
 		model = old_model
+	model.set_airspeed(speed)
 	if pilot:
 		model.set_team(1.0 if is_enemy else 0.0)
 
@@ -652,6 +653,7 @@ func _update_effects(delta: float) -> void:
 	if not pilot:
 		_rock_airframe(delta)
 	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
+	model.set_airspeed(speed, delta)
 	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, _brake, slow_ratio, delta)
 	var vapor: float = battle.vapor_level(self) if pilot else 1.0
 	if vapor <= 0.0:
@@ -828,6 +830,7 @@ func respawn() -> void:
 	_knock_speed = Vector3.ZERO
 	if not is_instance_valid(model):
 		_mount_model(aircraft_spec)
+	model.set_airspeed(speed)
 	model.visible = true
 	_engine.play()
 	_turbine.play()

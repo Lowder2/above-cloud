@@ -7,12 +7,22 @@ render_mode cull_disabled;
 
 uniform sampler2D paint : source_color, filter_linear_mipmap;
 uniform vec4 tint : source_color = vec4(1.0);
+uniform vec3 wing_hinge; // Of the right swing wing.
+uniform vec3 wing_sweep; // Airspeeds where it starts and ends, and the full angle. See aircraft_catalog.gd.
 
 varying flat float state;
 
 void vertex() {
 	float age = battle_time - INSTANCE_CUSTOM.w;
 	state = COLOR.w;
+	if (wing_sweep.z > 0.0 && UV2.x != 0.0) {
+		float side = sign(UV2.x);
+		float angle = -side * wing_sweep.z * smoothstep(wing_sweep.x, wing_sweep.y, length(INSTANCE_CUSTOM.xyz));
+		mat2 turn = mat2(vec2(cos(angle), -sin(angle)), vec2(sin(angle), cos(angle)));
+		vec2 hinge = vec2(side * wing_hinge.x, wing_hinge.z);
+		VERTEX.xz = turn * (VERTEX.xz - hinge) + hinge;
+		NORMAL.xz = turn * NORMAL.xz;
+	}
 	mat3 spin = battle_spin(COLOR.xyz * age);
 	VERTEX = spin * VERTEX + transpose(mat3(MODEL_MATRIX)) * battle_travel(INSTANCE_CUSTOM.xyz, age, COLOR.w);
 	NORMAL = spin * NORMAL;

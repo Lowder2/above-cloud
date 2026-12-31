@@ -7,11 +7,12 @@ const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
 const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
-const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "hit"]
+const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "hit"]
 
 var world: Node3D
 var jet: Node3D
 var camera: Camera3D
+var _guests: Array[Node3D] = [] # Extra aircraft, removed before the next view.
 var _out := "user://effect_shots"
 var _only := PackedStringArray(VIEWS)
 
@@ -56,6 +57,12 @@ func _run() -> void:
 		camera.fov = 70.0
 		for other in world.battle.jets.duplicate():
 			other.free()
+		for guest in _guests:
+			if is_instance_valid(guest):
+				guest.free()
+		_guests.clear()
+		world.battle.set_physics_process(true)
+		jet.model.show()
 		jet.model.clear_trails()
 		jet.model.set_afterburner(0.0)
 		await call("_view_" + view)
@@ -185,10 +192,68 @@ func _view_high_g_side() -> void:
 
 
 func _mig() -> Node3D:
+	return _mount("mig21bis")
+
+
+func _mount(id: String, at := Vector3.ZERO) -> Node3D:
 	var model: Node3D = MODEL.new()
-	model.configure(CATALOG.get_by_id("mig21bis"))
+	model.configure(CATALOG.get_by_id(id))
+	model.position = at
 	jet.add_child(model)
+	_guests.append(model)
 	return model
+
+
+## Condensation and tip trails must follow the wings of an F-14A at full sweep.
+func _view_high_g_swept() -> void:
+	var model := _mount("f14a")
+	model.set_airspeed(500.0)
+	jet.model.hide()
+	await _fly(0.8, func() -> void:
+		_pull(model)
+		_aside(Vector3(-12, 13, 16), Vector3(0, 0.5, 2.0)))
+
+
+## Every airframe rolling left and pulling up with the airbrake out, above the same one at rest.
+func _view_surfaces() -> void:
+	jet.model.hide()
+	var ids := ["f14a", "f15c", "mig29a", "typhoon", "f35a", "mig21bis"]
+	for i in ids.size():
+		for busy in [false, true]:
+			var model := _mount(ids[i], Vector3((i - 2.5) * 20.0, 0.0, 0.0 if busy else 24.0))
+			model.set_airspeed(150.0)
+			model.set_control_surfaces(1.0 if busy else 0.0, 1.0 if busy else 0.0, 0.0, 1.0 if busy else 0.0, 0.0, 10.0)
+	camera.fov = 50.0
+	await _fly(0.3, _aside.bind(Vector3(0, 62, 74), Vector3(0, 0, 13)))
+
+
+## An F-14A at three airspeeds from above. Wings, tail and spoilers must stay clear of each other.
+func _view_sweep() -> void:
+	jet.model.hide()
+	for i in 3:
+		var model := _mount("f14a", Vector3((i - 1) * 19.0, 0.0, 0.0))
+		model.set_airspeed([150.0, 295.0, 500.0][i])
+		model.set_control_surfaces(1.0, 1.0, 0.0, 0.0, 1.0, 10.0)
+	camera.fov = 45.0
+	await _fly(0.3, _aside.bind(Vector3(0, 40, 40)))
+
+
+## Complete aircraft in front, and behind them the way large battles draw the same airspeeds.
+func _view_sweep_batch() -> void:
+	jet.model.hide()
+	camera.fov = 50.0
+	await _fly(0.3, _aside.bind(Vector3(0, 60, 26)))
+	world.battle.set_physics_process(false)
+	var batch: RefCounted = world.battle._flock(CATALOG.get_by_id("f14a"))
+	for i in 3:
+		var speed: float = [150.0, 295.0, 500.0][i]
+		var spot := Vector3((i - 1) * 21.0, 0.0, 12.0)
+		_mount("f14a", spot).set_airspeed(speed)
+		# Drawn at its own step time, so it has not moved yet.
+		var motion := -jet.global_basis.z * speed
+		batch.write(batch.take(), jet.global_transform.translated_local(spot - Vector3(0, 0, 24)), Color(), Color(motion.x, motion.y, motion.z, world.battle.now))
+	batch.upload(world.battle.now)
+	await RenderingServer.frame_post_draw
 
 
 func _view_high_g_mig() -> void:
@@ -264,8 +329,9 @@ func _view_teams_vapor() -> void:
 
 
 func _view_wreck() -> void:
-	# The wreck takes the jet's model, so run this view last.
-	jet.model.hide()
+	# The wreck takes the model it is given. The jet gets its own back afterwards.
+	var own: Node3D = jet.model
+	own.hide()
 	jet.model = _mig()
 	jet.velocity = Vector3(150, 10, -160)
 	jet.speed = 0.0
@@ -273,4 +339,5 @@ func _view_wreck() -> void:
 	camera.global_position = jet.global_position + Vector3(60, 20, 90)
 	camera.look_at(jet.global_position + Vector3(190, -10, -160))
 	WRECK.new().launch(jet)
+	jet.model = own
 	await _fly(1.9)

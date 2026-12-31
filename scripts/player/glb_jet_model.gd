@@ -1,8 +1,9 @@
 extends Node3D
-## Wrapper for imported .glb/.gltf aircraft models (F-35A, MiG-21bis, etc.).
+## Wrapper for imported .glb/.gltf aircraft models (F-35A, F-14A, etc.).
 ## Provides:
 ##   set_afterburner(level)
 ##   set_control_surfaces(pitch_in, roll_in, yaw_in, brake_in, slow_ratio, delta)
+##   set_airspeed(speed, delta) for swing wings
 ##   update_trails(body_level, tip_level, exhaust_level, delta)
 ##   clear_trails()
 ##   set_team(team)
@@ -21,40 +22,29 @@ const AI_TRAIL_INTERVAL := 0.05
 const AI_TRAIL_OPACITY := 0.62
 const AI_TRAIL_THINNEST := 0.0009 # Half width per meter of range, about a pixel.
 const VAPOR_FLOW := 34.0 # Meters per second. True airspeed would only strobe.
+# Moving parts, found by node name. Each turns around its own local axes from the pose it was modelled in.
+const PARTS := ["wing_l", "wing_r", "flaperon_l", "flaperon_r", "aileron_l", "aileron_r", "flap_l", "flap_r",
+	"spoiler_l", "spoiler_r", "elevoninner_l", "elevoninner_r", "elevonouter_l", "elevonouter_r", "canard_l", "canard_r",
+	"stabilator_l", "stabilator_r", "rudder_l", "rudder_r", "rudder", "airbrake"]
+const PART_ALIASES := {"elevator_l": "stabilator_l", "elevator_r": "stabilator_r"}
+# Swing wings move at about twice the real rate, to keep up with how fast these jets accelerate.
+const SWEEP_RATE := 0.26 # Radians per second.
+const SWEEP_ACCEL := 0.9
+# How far the wings may be swept back, in degrees, before other surfaces must stay clear of them.
+const FLAP_LOCK := Vector2(4.0, 20.0) # Flaps fade out, or they would cut into the body.
+const SPOILER_LOCK := Vector2(34.0, 42.0) # The F-14 rolls with its tail alone past 62 degrees of sweep.
+const TAIL_LIMIT := Vector2(38.0, 48.0) # From here the tail lies under the wing...
+const TAIL_TRAVEL := Vector2(26.0, 9.0) # ...and may only move this far.
 
 var aircraft_spec: Dictionary = {}
 
 var _model_root: Node3D
 var _loaded_ok := false
 
-# Rest bases and references for animated control surfaces discovered in the GLB.
-var _flaperon_l: Node3D
-var _flaperon_r: Node3D
-var _flaperon_l_rest := Basis.IDENTITY
-var _flaperon_r_rest := Basis.IDENTITY
-
-var _aileron_l: Node3D
-var _aileron_r: Node3D
-var _aileron_l_rest := Basis.IDENTITY
-var _aileron_r_rest := Basis.IDENTITY
-
-var _flap_l: Node3D
-var _flap_r: Node3D
-var _flap_l_rest := Basis.IDENTITY
-var _flap_r_rest := Basis.IDENTITY
-
-var _stab_l: Node3D
-var _stab_r: Node3D
-var _stab_l_rest := Basis.IDENTITY
-var _stab_r_rest := Basis.IDENTITY
-
-var _rudder_l: Node3D
-var _rudder_r: Node3D
-var _rudder_l_rest := Basis.IDENTITY
-var _rudder_r_rest := Basis.IDENTITY
-
-var _rudder_center: Node3D
-var _rudder_center_rest := Basis.IDENTITY
+var _parts: Dictionary[String, Node3D] = {}
+var _rests: Dictionary[String, Transform3D] = {}
+var _sweep := 0.0 # Radians back from the pose in the model.
+var _sweep_speed := 0.0
 
 var _surf_pitch := 0.0
 var _surf_roll := 0.0
@@ -78,6 +68,7 @@ static var _spark_mesh: ArrayMesh
 # Vapor & exhaust trails
 class TrailSample:
 	var pose: Transform3D
+	var tip: Vector3 # Swing wings move the wingtip.
 	var strength: Vector2 # Wingtips, exhaust.
 	var age := 0.0
 
@@ -87,6 +78,8 @@ var _trail_interval := 0.0
 var _trail_thinnest := 0.0
 var _trail_mesh := ImmediateMesh.new()
 var _trail_styles: Array[Dictionary] = []
+var _tip_spread: Vector3
+var _tip_anchor: Vector3
 var _wing_vapor: MeshInstance3D
 var _wing_vapor_level := 0.0
 var _wing_vapor_flow := float(get_instance_id() % 1000) * 0.1
@@ -200,40 +193,11 @@ func _inspect_nodes(root: Node) -> void:
 			stack.append(child)
 
 		if node is Node3D:
-			var lname := node.name.to_lower()
-			if _flaperon_l == null and lname == "flaperon_l":
-				_flaperon_l = node
-				_flaperon_l_rest = node.basis
-			elif _flaperon_r == null and lname == "flaperon_r":
-				_flaperon_r = node
-				_flaperon_r_rest = node.basis
-			elif _aileron_l == null and lname == "aileron_l":
-				_aileron_l = node
-				_aileron_l_rest = node.basis
-			elif _aileron_r == null and lname == "aileron_r":
-				_aileron_r = node
-				_aileron_r_rest = node.basis
-			elif _flap_l == null and lname == "flap_l":
-				_flap_l = node
-				_flap_l_rest = node.basis
-			elif _flap_r == null and lname == "flap_r":
-				_flap_r = node
-				_flap_r_rest = node.basis
-			elif _stab_l == null and (lname == "stabilator_l" or lname == "elevator_l"):
-				_stab_l = node
-				_stab_l_rest = node.basis
-			elif _stab_r == null and (lname == "stabilator_r" or lname == "elevator_r"):
-				_stab_r = node
-				_stab_r_rest = node.basis
-			elif _rudder_l == null and lname == "rudder_l":
-				_rudder_l = node
-				_rudder_l_rest = node.basis
-			elif _rudder_r == null and lname == "rudder_r":
-				_rudder_r = node
-				_rudder_r_rest = node.basis
-			elif _rudder_center == null and lname == "rudder":
-				_rudder_center = node
-				_rudder_center_rest = node.basis
+			var part: String = node.name.to_lower()
+			part = PART_ALIASES.get(part, part)
+			if PARTS.has(part) and not _parts.has(part):
+				_parts[part] = node
+				_rests[part] = node.transform
 
 		if node is MeshInstance3D:
 			var mi := node as MeshInstance3D
@@ -388,39 +352,79 @@ func set_control_surfaces(pitch_in: float, roll_in: float, yaw_in: float, brake_
 	var target_flap := clampf(slow_ratio * 0.85 + _surf_brake * 0.55 + maxf(_surf_pitch, 0.0) * 0.25, 0.0, 1.0)
 	_surf_flap = lerpf(_surf_flap, target_flap, 1.0 - exp(-5.0 * delta))
 
-	# Combined flaperons (e.g. F-35A): roll + downward flap droop around local X.
-	if _flaperon_r:
-		_flaperon_r.basis = _flaperon_r_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_roll * 22.0 + _surf_flap * 22.0))
-	if _flaperon_l:
-		_flaperon_l.basis = _flaperon_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_roll * 22.0 + _surf_flap * 22.0))
+	# Positive angles around local X lower the trailing edge. Positive roll input rolls left.
+	var swept := rad_to_deg(_sweep)
+	var flap := _surf_flap * (1.0 - smoothstep(FLAP_LOCK.x, FLAP_LOCK.y, swept))
 
-	# Separate ailerons (e.g. MiG-21bis): differential roll around local X.
-	if _aileron_r:
-		_aileron_r.basis = _aileron_r_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_roll * 22.0))
-	if _aileron_l:
-		_aileron_l.basis = _aileron_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_roll * 22.0))
+	# Combined flaperons (e.g. F-35A): roll plus flap droop.
+	_turn("flaperon_r", _surf_roll * 22.0 + flap * 22.0)
+	_turn("flaperon_l", -_surf_roll * 22.0 + flap * 22.0)
+	# Separate ailerons and trailing-edge flaps (e.g. MiG-21bis).
+	_turn("aileron_r", _surf_roll * 22.0)
+	_turn("aileron_l", -_surf_roll * 22.0)
+	_turn("flap_r", flap * 28.0)
+	_turn("flap_l", flap * 28.0)
 
-	# Separate trailing-edge flaps (e.g. MiG-21bis): droop downward (+X).
-	if _flap_r:
-		_flap_r.basis = _flap_r_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_flap * 28.0))
-	if _flap_l:
-		_flap_l.basis = _flap_l_rest * Basis(Vector3.RIGHT, deg_to_rad(_surf_flap * 28.0))
+	# Spoilers (F-14A) rise on the wing that should drop.
+	var spoil := 42.0 * (1.0 - smoothstep(SPOILER_LOCK.x, SPOILER_LOCK.y, swept))
+	_turn("spoiler_r", minf(_surf_roll, 0.0) * spoil)
+	_turn("spoiler_l", -maxf(_surf_roll, 0.0) * spoil)
 
-	# All-moving horizontal stabilators: pitch up -> trailing edge UP (-X), plus differential taileron roll.
-	if _stab_r:
-		_stab_r.basis = _stab_r_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_pitch * 22.0 + _surf_roll * 8.0))
-	if _stab_l:
-		_stab_l.basis = _stab_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_pitch * 22.0 - _surf_roll * 8.0))
+	# Elevons (Typhoon) share pitch and roll. The foreplanes raise their leading edge to pitch up.
+	for side: String in ["r", "l"]:
+		var roll := _surf_roll if side == "r" else -_surf_roll
+		_turn("elevoninner_" + side, -_surf_pitch * 14.0 + roll * 10.0)
+		_turn("elevonouter_" + side, -_surf_pitch * 10.0 + roll * 16.0)
+		_turn("canard_" + side, _surf_pitch * 18.0)
+		# All-moving stabilators: pitch up raises the trailing edge, and roll turns them apart.
+		var limit := clampf(remap(swept, TAIL_LIMIT.x, TAIL_LIMIT.y, TAIL_TRAVEL.x, TAIL_TRAVEL.y), TAIL_TRAVEL.y, 30.0)
+		_turn("stabilator_" + side, clampf(-_surf_pitch * 22.0 + roll * 8.0, -limit, limit))
 
 	# Rudder(s): local X is the exact swept (and canted) hinge axis pointing up-and-aft.
-	# Yaw left (_surf_yaw > 0) swings trailing edges LEFT (-angle); twin rudders toe inward on airbrake.
-	var toe := _surf_brake * 12.0
-	if _rudder_l:
-		_rudder_l.basis = _rudder_l_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_yaw * 24.0 + toe))
-	if _rudder_r:
-		_rudder_r.basis = _rudder_r_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_yaw * 24.0 - toe))
-	if _rudder_center:
-		_rudder_center.basis = _rudder_center_rest * Basis(Vector3.RIGHT, deg_to_rad(-_surf_yaw * 24.0))
+	# Yaw left (_surf_yaw > 0) swings trailing edges LEFT (-angle). Without an airbrake, twin rudders toe inward instead.
+	var toe := 0.0 if _parts.has("airbrake") else _surf_brake * 12.0
+	_turn("rudder_l", -_surf_yaw * 24.0 + toe)
+	_turn("rudder_r", -_surf_yaw * 24.0 - toe)
+	_turn("rudder", -_surf_yaw * 24.0)
+	_turn("airbrake", _surf_brake * float(aircraft_spec.get("airbrake_angle", 0.0)), aircraft_spec.get("airbrake_hinge", Vector3.ZERO))
+
+
+func _turn(part: String, degrees: float, hinge := Vector3.ZERO) -> void:
+	if _parts.has(part):
+		var turn := Basis(Vector3.RIGHT, deg_to_rad(degrees))
+		_parts[part].transform = _rests[part] * Transform3D(turn, hinge - turn * hinge)
+
+
+## Sweep the wings to suit the airspeed. Without a delta they take the position at once.
+func set_airspeed(speed: float, delta := INF) -> void:
+	if not aircraft_spec.has("wing_sweep") or not _parts.has("wing_r"):
+		return
+	var goal := CATALOG.wing_sweep(aircraft_spec, speed)
+	if is_inf(delta):
+		_sweep = goal
+		_sweep_speed = 0.0
+	else:
+		# Ease in and out of the motion like a hydraulic drive.
+		var wanted := clampf((goal - _sweep) * 3.0, -SWEEP_RATE, SWEEP_RATE)
+		_sweep_speed = move_toward(_sweep_speed, wanted, SWEEP_ACCEL * delta)
+		_sweep += _sweep_speed * delta
+	_parts.wing_r.basis = _rests.wing_r.basis * Basis(Vector3.UP, -_sweep)
+	_parts.wing_l.basis = _rests.wing_l.basis * Basis(Vector3.UP, _sweep)
+	_tip_anchor = _tip_at(_sweep)
+	(_wing_vapor.material_override as ShaderMaterial).set_shader_parameter("tip", _tip_anchor)
+
+
+## How far swing wings are back, in radians.
+func sweep() -> float:
+	return _sweep
+
+
+## The right wingtip in the aircraft's space, at this sweep.
+func _tip_at(sweep: float) -> Vector3:
+	if not _parts.has("wing_r"):
+		return _tip_spread
+	var hinge := _local_transform_to_self(_parts.wing_r).origin
+	return hinge + (_tip_spread - hinge).rotated(Vector3.UP, -sweep)
 
 
 func _build_trails(exhaust_positions: Array[Vector3]) -> void:
@@ -431,6 +435,8 @@ func _build_trails(exhaust_positions: Array[Vector3]) -> void:
 	var tip_anchor: Vector3 = aircraft_spec.get("tip_vapor_anchor", Vector3.ZERO)
 	if tip_anchor == Vector3.ZERO:
 		tip_anchor = Vector3(absf(box.end.x) * 0.99, 0.08, box.position.z + box.size.z * 0.68)
+	_tip_spread = tip_anchor
+	_tip_anchor = tip_anchor
 	var exhaust_anchor: Vector3 = aircraft_spec.get("exhaust_vapor_anchor", Vector3.ZERO)
 	if exhaust_anchor == Vector3.ZERO:
 		if not exhaust_positions.is_empty():
@@ -439,7 +445,7 @@ func _build_trails(exhaust_positions: Array[Vector3]) -> void:
 			exhaust_anchor = Vector3(0.0, 0.0, box.end.z)
 
 	_trail_styles = [
-		{ "anchor": tip_anchor, "mirrored": true, "lifetime": TRAIL_HISTORY, "width": Vector2(0.10, 0.95), "color": Color(0.84, 0.88, 0.93, 0.42) },
+		{ "mirrored": true, "lifetime": TRAIL_HISTORY, "width": Vector2(0.10, 0.95), "color": Color(0.84, 0.88, 0.93, 0.42) },
 		{ "anchor": exhaust_anchor, "mirrored": absf(exhaust_anchor.x) > 0.08, "lifetime": 0.14, "width": Vector2(0.28, 0.72), "color": Color(0.83, 0.87, 0.94, 0.16) },
 	]
 
@@ -454,8 +460,10 @@ func _build_trails(exhaust_positions: Array[Vector3]) -> void:
 
 
 func _build_wing_vapor(root: Vector3, tip: Vector3) -> void:
+	# Leave room for the tips of swing wings in both end positions.
+	var rear := maxf(tip.z, _tip_at(CATALOG.wing_sweep(aircraft_spec, INF)).z)
 	var from := Vector3(-tip.x - 0.4, minf(root.y, tip.y) - 0.5, root.z - 2.6)
-	var to := Vector3(tip.x + 0.4, root.y + 2.6, tip.z + 7.0)
+	var to := Vector3(tip.x + 0.4, root.y + 2.6, rear + 7.0)
 	var box := BoxMesh.new()
 	box.size = to - from
 	# Bake the offset into the mesh so the shader works in the jet's own space.
@@ -505,6 +513,7 @@ func update_trails(body_level: float, tip_level: float, exhaust_level: float, de
 	var newest := _trail_samples[0]
 	newest.age = 0.0
 	newest.pose = global_transform
+	newest.tip = _tip_anchor
 	newest.strength = Vector2(tip_level, exhaust_level)
 
 	_trail_mesh.clear_surfaces()
@@ -537,8 +546,6 @@ func _has_visible_trail(channel: int, lifetime: float) -> bool:
 func _draw_trail(channel: int, side: float, eye: Vector3, to_local_space: Transform3D) -> void:
 	var style: Dictionary = _trail_styles[channel]
 	var lifetime: float = style.lifetime
-	var anchor: Vector3 = style.anchor
-	anchor.x *= side
 	var width_range: Vector2 = style.width
 	var tint: Color = style.color
 
@@ -549,6 +556,8 @@ func _draw_trail(channel: int, side: float, eye: Vector3, to_local_space: Transf
 			break
 		var progress := sample.age / lifetime
 		var pose := to_local_space * sample.pose
+		var anchor: Vector3 = sample.tip if channel == 0 else style.anchor
+		anchor.x *= side
 		var center := pose * anchor
 		var across := pose.basis.z.cross(eye - center)
 		if across.length_squared() < 0.0001:

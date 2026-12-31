@@ -12,6 +12,8 @@ static func build(spec: Dictionary) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var wings := PackedVector2Array() # U is 1 on the right swing wing and -1 on the left one.
+	var hinge := Vector3.ZERO
 	var indices := PackedInt32Array()
 	var paint: StandardMaterial3D
 	var most_triangles := 0
@@ -20,6 +22,9 @@ static func build(spec: Dictionary) -> ArrayMesh:
 		if part.mesh == null or SKIPPED.any(func(skip): return label.contains(skip)):
 			continue
 		var pose := part.transform
+		var wing := _wing_side(part)
+		if wing > 0.0 and label == "wing_r":
+			hinge = part.position
 		var parent := part.get_parent()
 		while parent != root and parent is Node3D:
 			pose = parent.transform * pose
@@ -42,6 +47,7 @@ static func build(spec: Dictionary) -> ArrayMesh:
 					vertices.append(pose * source[Mesh.ARRAY_VERTEX][index])
 					normals.append((pose.basis * source[Mesh.ARRAY_NORMAL][index]).normalized())
 					var mapped: bool = source[Mesh.ARRAY_TEX_UV] != null and not glass
+					wings.append(Vector2(wing, 0.0))
 					uvs.append(source[Mesh.ARRAY_TEX_UV][index] if mapped else Vector2(-10.0, 0.0))
 				indices.append(remap[index])
 	root.free()
@@ -53,12 +59,17 @@ static func build(spec: Dictionary) -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
+	if spec.has("wing_sweep"):
+		arrays[Mesh.ARRAY_TEX_UV2] = wings
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var body := ShaderMaterial.new()
 	body.shader = preload("res://shaders/far_jet.gdshader")
 	if paint != null:
 		body.set_shader_parameter("paint", paint.albedo_texture)
 		body.set_shader_parameter("tint", paint.albedo_color)
+	if spec.has("wing_sweep"):
+		body.set_shader_parameter("wing_hinge", hinge)
+		body.set_shader_parameter("wing_sweep", Vector3(spec.wing_sweep.from, spec.wing_sweep.to, deg_to_rad(spec.wing_sweep.angle)))
 	mesh.surface_set_material(0, body)
 
 	# The team marker shares the instance data, so it costs no extra updates.
@@ -88,6 +99,18 @@ static func spark_arrays() -> Array:
 	arrays[Mesh.ARRAY_VERTEX] = corners
 	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7])
 	return arrays
+
+
+## Flaps and spoilers are children of the wing and sweep with it.
+static func _wing_side(part: Node) -> float:
+	while part != null:
+		match part.name.to_lower():
+			"wing_r":
+				return 1.0
+			"wing_l":
+				return -1.0
+		part = part.get_parent()
+	return 0.0
 
 
 static func _lod_indices(mesh: Mesh, surface: int, source: Array) -> PackedInt32Array:
