@@ -1,6 +1,6 @@
 extends CharacterBody3D
 ## Arcade flight model: bank-to-turn, energy bleed, afterburner, stall sink,
-## automatic recovery and generous respawns. Both pilots fly this same model.
+## automatic recovery and generous respawns. All pilots fly this same model.
 
 signal crashed(position: Vector3, impact_speed: float)
 signal respawned
@@ -9,9 +9,9 @@ signal state_changed
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
-const ENEMY_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
+const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const PLAYER_HEALTH := 18
-const ENEMY_HEALTH := 6
+const AI_HEALTH := 6
 const SPEED_MIN := 48.0
 const SPEED_IDLE := 166.67  # 600 km/h Ace Combat idle cruise speed.
 const STALL_SPEED := 88.0
@@ -72,9 +72,10 @@ var dead := false
 var alive: bool:
 	get: return not dead
 var max_health: int:
-	get: return ENEMY_HEALTH if pilot else PLAYER_HEALTH
+	get: return AI_HEALTH if pilot else PLAYER_HEALTH
 var health := PLAYER_HEALTH
-var pilot: ENEMY_PILOT
+var pilot: AI_PILOT
+var is_enemy := false
 var target_group: StringName = &"targets"
 var weapon_mask := 1 | 8
 var fire_gun := false
@@ -107,23 +108,29 @@ var _wind: AudioStreamPlayer3D
 var _alarm: AudioStreamPlayer
 
 
-func configure_enemy(difficulty: int, aircraft_id: String, terrain: Node3D) -> void:
+func configure_ai(difficulty: int, aircraft_id: String, terrain: Node3D, hostile: bool) -> void:
 	# Called before entering the tree, so only the player owns a camera and probe.
-	pilot = ENEMY_PILOT.new(difficulty, aircraft_id, terrain)
+	pilot = AI_PILOT.new(difficulty, aircraft_id, terrain)
+	is_enemy = hostile
 	health = max_health
-	target_group = &"player_jet"
-	weapon_mask = 1 | 2
+	if is_enemy:
+		target_group = &"friendlies"
+		weapon_mask = 1 | 2
 	$CameraRig.free()
 	$ReflectionProbe.free()
 
 
 func _ready() -> void:
-	collision_layer = 8 if pilot else 2
+	collision_layer = 8 if is_enemy else 2
 	collision_mask = 1
 	motion_mode = MOTION_MODE_FLOATING
 	floor_snap_length = 0.0
 	up_direction = Vector3.UP
-	add_to_group("targets" if pilot else "player_jet")
+	add_to_group("targets" if is_enemy else "friendlies")
+	if not is_enemy:
+		add_to_group("allies" if pilot else "player_jet")
+	if pilot:
+		targeting.target_changed.connect(pilot.on_target_changed)
 	apply_aircraft(pilot.aircraft_id if pilot else Settings.selected_aircraft)
 	_build_audio()
 	set_process_unhandled_input(pilot == null)

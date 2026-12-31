@@ -6,6 +6,7 @@ const DIM := Color("b0e7c1")
 const WHITE := Color("edf9f7")
 const AMBER := Color("ffbf4c")
 const RED := Color("ff5149")
+const CYAN := Color("65dfff")
 const INK := Color("031711")
 const PANEL := Color("041b1bcb")
 const MARGIN := Vector2(92, 52)
@@ -363,7 +364,9 @@ func _draw_radar(view: Vector2) -> void:
 	var ownship := PackedVector2Array([c + Vector2(0, -10), c + Vector2(7, 8), c + Vector2(0, 5), c + Vector2(-7, 8)])
 	canvas.draw_colored_polygon(ownship, GREEN)
 	var tracked: Node3D = jet.targeting.tracked
-	for node in get_tree().get_nodes_in_group("targets"):
+	var contacts := get_tree().get_nodes_in_group("targets")
+	contacts.append_array(get_tree().get_nodes_in_group("allies"))
+	for node in contacts:
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
 		var offset: Vector3 = node.global_position - jet.global_position
@@ -373,14 +376,15 @@ func _draw_radar(view: Vector2) -> void:
 		var pos := _radar_position(c, scope, relative)
 		var clipped := not pos.is_equal_approx(c + relative)
 		if node is CharacterBody3D:
+			var color := CYAN if node.is_in_group("allies") else RED
 			var axis := Vector2.UP.rotated(deg_to_rad(node.get_heading_degrees()) - heading)
 			var wing := axis.orthogonal() * 4.0
 			var triangle := PackedVector2Array([pos + axis * 7, pos - axis * 5 + wing, pos - axis * 5 - wing])
 			if clipped:
 				triangle.append(triangle[0])
-				canvas.draw_polyline(triangle, RED, 1.6, true)
+				canvas.draw_polyline(triangle, color, 1.6, true)
 			else:
-				canvas.draw_colored_polygon(triangle, RED)
+				canvas.draw_colored_polygon(triangle, color)
 		else:
 			var square := Rect2(pos - Vector2(4, 4), Vector2(8, 8))
 			canvas.draw_rect(square, RED if node == tracked else AMBER, not clipped)
@@ -401,6 +405,16 @@ func _draw_target(view: Vector2) -> void:
 	const HUD_TARGET_RANGE := 6500.0
 	var targeting := jet.get_node("Targeting")
 	var tracked = targeting.tracked
+
+	for ally in get_tree().get_nodes_in_group("allies"):
+		if ally.dead or camera.is_position_behind(ally.global_position):
+			continue
+		var distance := jet.global_position.distance_to(ally.global_position)
+		var pos := camera.unproject_position(ally.global_position)
+		if distance > HUD_TARGET_RANGE or not Rect2(Vector2.ZERO, view).has_point(pos):
+			continue
+		_stroke(PackedVector2Array([pos + Vector2(-12, -5), pos + Vector2(0, -13), pos + Vector2(12, -5)]), CYAN, 2.0)
+		_text(pos + Vector2(-60, -20), "ALLY  %d m" % int(distance), 13, CYAN, HORIZONTAL_ALIGNMENT_CENTER, 120)
 
 	# Leave the combat sight clear of overlapping practice markers.
 	var fighting := is_instance_valid(tracked) and tracked is CharacterBody3D

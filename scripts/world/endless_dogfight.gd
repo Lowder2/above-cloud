@@ -3,6 +3,7 @@ extends "res://scripts/world/flight_world.gd"
 
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const ENEMY_AIRCRAFT := "mig21bis"
+const ALLIED_AIRCRAFT := "f35a"
 const WAVE_BREAK := 3.5
 const SERVICE_INTERVAL := 20
 const INGRESS_DISTANCE := 3100.0
@@ -10,6 +11,7 @@ const FORMATION_WIDTH := 5
 
 var round_number := 0
 var enemies_remaining := 0
+var wingman: CharacterBody3D
 var _next_wave_in := 0.0
 
 
@@ -61,6 +63,14 @@ func _spawn_wave() -> void:
 		forward = -origin.normalized()
 	var center := (origin + forward * INGRESS_DISTANCE).limit_length(ingress_limit)
 	var wing := forward.orthogonal()
+	if not is_instance_valid(wingman):
+		# Bring a replacement in alongside the player only between waves.
+		var flank := (origin + forward * 450.0 - wing * 260.0).limit_length(jet.WORLD_RADIUS - 500.0)
+		var floor_y: float = terrain.sample_height(flank.x, flank.y) + 360.0
+		var height := clampf(player_position.y + 60.0, floor_y, jet.CEILING - 450.0)
+		var start := Vector3(flank.x, height, flank.y)
+		var heading := Vector3(center.x - flank.x, 0.0, center.y - flank.y)
+		wingman = _spawn_ally(PILOT.Difficulty.PILOT, ALLIED_AIRCRAFT, Transform3D(Basis.looking_at(heading), start))
 	var rows := ceili(roster.size() / float(FORMATION_WIDTH))
 	var row_spacing := minf(360.0, 1150.0 / maxi(rows - 1, 1))
 	var lead: CharacterBody3D
@@ -95,6 +105,8 @@ func _on_bandit_lost(_bandit: CharacterBody3D, shot_down: bool) -> void:
 	var message := "ROUND %d CLEARED" % round_number
 	if round_number % SERVICE_INTERVAL == 0 and not jet.dead:
 		jet.repair_and_rearm()
+		if is_instance_valid(wingman) and not wingman.dead:
+			wingman.repair_and_rearm()
 		message += "\nHULL REPAIRED  //  AMMO REPLENISHED"
 	hud.show_message(message, WAVE_BREAK)
 

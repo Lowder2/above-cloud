@@ -35,15 +35,16 @@ func _physics_process(delta: float) -> void:
 			_clear()
 		return
 
-	# Ace Combat target persistence: keep tracking the locked target even if it
-	# leaves the nose cone during a dogfight, dropping only when destroyed or
-	# out of realistic radar tracking range.
+	# Tracking persists outside the seeker cone. AI can switch away from a
+	# protected respawn or a contact it has lost behind terrain.
 	if tracked != null:
 		if not is_instance_valid(tracked) or tracked.get("alive") == false or tracked.is_queued_for_deletion():
 			if jet.pilot:
 				_clear()
 			else:
 				_replace_destroyed_contact()
+		elif jet.pilot and tracked.invulnerable > 0.0:
+			_clear()
 		elif tracked.global_position.distance_to(jet.global_position) > persist_range:
 			_clear()
 
@@ -83,14 +84,13 @@ func has_firing_lock() -> bool:
 
 
 func _find_target() -> Node3D:
+	if jet.pilot:
+		return _find_ai_target()
 	var best: Node3D = null
 	var best_score := -1.0
 	var forward := -jet.global_basis.z
-	# An AI pilot can select a radar contact just as the player can with Tab.
-	var cone := 180.0 if jet.pilot else cone_degrees
-	var reach := persist_range if jet.pilot else max_range
 	for node in get_tree().get_nodes_in_group(jet.target_group):
-		if not is_instance_valid(node) or not _is_valid_target(node, cone, reach):
+		if not is_instance_valid(node) or not _is_valid_target(node, cone_degrees, max_range):
 			continue
 		var to_target: Vector3 = node.global_position - jet.global_position
 		var score := forward.dot(to_target.normalized()) - to_target.length() / max_range * 0.35
@@ -102,6 +102,30 @@ func _find_target() -> Node3D:
 	return best
 
 
+func _find_ai_target() -> CharacterBody3D:
+	# Roll once on acquisition. Keep the contact through turns and seeker lock loss.
+	var player: CharacterBody3D
+	var choice: CharacterBody3D
+	var total_weight := 0.0
+	for node in get_tree().get_nodes_in_group(jet.target_group):
+		if not node is CharacterBody3D or node.invulnerable > 0.0:
+			continue
+		if not _is_valid_target(node, 180.0, persist_range):
+			continue
+		if not node.pilot:
+			player = node
+			continue
+		# Weighted random sampling in one pass. Half the distance gives twice the odds.
+		var weight := 1.0 / maxf(1.0, jet.global_position.distance_to(node.global_position))
+		total_weight += weight
+		if choice == null or randf() * total_weight < weight:
+			choice = node
+	# Decide between the player and the allied flight independently of its size.
+	if player != null and (choice == null or randf() >= jet.pilot.ally_priority):
+		return player
+	return choice
+
+
 func _is_valid_target(node: Node3D, cone: float, range_m: float) -> bool:
 	if node.get("alive") == false or node.is_queued_for_deletion():
 		return false
@@ -109,7 +133,7 @@ func _is_valid_target(node: Node3D, cone: float, range_m: float) -> bool:
 	var distance := to_target.length()
 	if distance > range_m:
 		return false
-	if (-jet.global_basis.z).angle_to(to_target.normalized()) > deg_to_rad(cone):
+	if cone < 180.0 and (-jet.global_basis.z).angle_to(to_target.normalized()) > deg_to_rad(cone):
 		return false
 	return has_line_of_sight(node)
 
@@ -134,7 +158,12 @@ func select_target_in_view() -> Node3D:
 
 
 func on_contact_destroyed(contact: Node3D) -> void:
-	if contact == tracked:
+	if contact != tracked:
+		return
+	if jet.pilot:
+		_clear()
+		_scan_timer = 0.0
+	else:
 		_replace_destroyed_contact()
 
 
@@ -165,6 +194,8 @@ func _best_radar_contact(excluded: Node3D = null) -> Node3D:
 
 
 func track(contact: Node3D) -> void:
+	if contact != null and not contact.is_in_group(jet.target_group):
+		return
 	tracked = contact
 	lock_strength = 0.0
 	_locked = false
