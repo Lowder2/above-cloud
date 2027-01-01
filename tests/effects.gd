@@ -8,7 +8,7 @@ const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
-const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit"]
+const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit", "hud", "hud_gun", "hud_turn", "damage_smoke", "damage_chase", "own_smoke", "own_smoke_turn"]
 
 var world: Node3D
 var jet: Node3D
@@ -355,6 +355,108 @@ func _view_near_miss() -> void:
 		chaser.global_position -= chaser.global_basis.z * jet.speed / 60.0
 		if chaser.gun._timer <= 0.0:
 			chaser.gun._fire_past(jet))
+
+
+## The HUD in a fight of 60 jets, near and distant ones, with one of them locked.
+func _view_hud() -> void:
+	await _hud_scene(1400.0)
+
+
+## The same within cannon range, while firing.
+func _view_hud_gun() -> void:
+	await _hud_scene(620.0)
+	jet.fire_gun = true
+	for frame in 20:
+		if jet.gun._timer <= 0.0:
+			jet.gun._fire()
+		await get_tree().physics_frame
+
+
+## The nose symbol while the camera lags behind a hard turn.
+func _view_hud_turn() -> void:
+	await _hud_scene(1400.0)
+	for frame in 40:
+		jet.global_basis = jet.global_basis * Basis(Vector3.BACK, 0.02) * Basis(Vector3.RIGHT, 0.009)
+		await get_tree().physics_frame
+
+
+func _hud_scene(distance: float) -> void:
+	_chase()
+	world.hud.show()
+	world.hud.help_time = 0.0
+	var layout := RandomNumberGenerator.new()
+	layout.seed = 7
+	for i in 60:
+		var at := Vector3(layout.randf_range(-0.7, 0.7), layout.randf_range(-0.35, 0.4), -1.0) * layout.randf_range(1200.0, 5200.0)
+		if i == 0:
+			at = Vector3(0.03, 0.06, -1.0) * distance
+		var other: CharacterBody3D = world._spawn_ai(2, ["typhoon", "mig21bis"][i % 2], jet.global_transform * Transform3D(Basis(Vector3.UP, 0.4), at), i % 6 != 5)
+		other.set_physics_process(false)
+		if i == 0:
+			other.take_damage(3.0)
+			jet.targeting.track(other)
+		elif i > 12:
+			other.velocity = Vector3.ZERO
+			world.battle._swap(other)
+	world.battle.set_physics_process(true)
+	for frame in 70:
+		await get_tree().physics_frame
+
+
+## Chasing a badly damaged jet, which must stay visible through its smoke.
+func _view_damage_chase() -> void:
+	_chase()
+	world.hud.show()
+	world.hud.help_time = 0.0
+	var prey: CharacterBody3D = world._spawn_ai(2, "mig21bis", jet.global_transform.translated(Vector3(6, 8, -330)), true)
+	prey.set_physics_process(false)
+	prey.take_damage(3.0)
+	jet.targeting.track(prey)
+	await _fly(3.0, func() -> void:
+		prey.global_position -= prey.global_basis.z * jet.speed / 60.0
+		prey.velocity = -prey.global_basis.z * jet.speed
+		prey._update_smoke())
+
+
+## The player's own smoke, which must leave the view ahead clear.
+func _view_own_smoke() -> void:
+	await _burn(Vector3.ZERO)
+
+
+func _view_own_smoke_turn() -> void:
+	await _burn(Vector3(0.55, 0.0, 0.2))
+
+
+func _burn(rates: Vector3) -> void:
+	_chase()
+	world.hud.show()
+	world.hud.help_time = 0.0
+	jet.health = jet.max_health * 0.4
+	await _fly(2.0, func() -> void:
+		jet.global_basis = (jet.global_basis * Basis(Vector3.RIGHT, rates.x / 60.0) * Basis(Vector3.BACK, rates.z / 60.0)).orthonormalized()
+		jet._update_smoke())
+
+
+## Jets at 100%, 67%, 50% and 17% of their hull, near in front and a distant one of each behind.
+func _view_damage_smoke() -> void:
+	var line: Array[CharacterBody3D] = []
+	for far in 2:
+		for i in 4:
+			var at := Vector3((i - 1.5) * (42.0 if far == 0 else 190.0), 0.0 if far == 0 else 60.0, 0.0 if far == 0 else -900.0)
+			var other: CharacterBody3D = world._spawn_ai(2, ["f15c", "mig21bis"][i % 2], jet.global_transform.translated(at), true)
+			other.set_physics_process(false)
+			other.health = [6.0, 4.0, 3.0, 1.0][i]
+			if far:
+				world.battle._swap(other)
+			line.append(other)
+	world.battle.set_physics_process(false)
+	jet.model.hide()
+	await _fly(2.5, func() -> void:
+		for other in line:
+			other.global_position -= other.global_basis.z * jet.speed / 60.0
+			other._update_smoke()
+		_aside(Vector3(35, 22, 95), Vector3(0, 6, 0)))
+	world.battle.now = 0.0
 
 
 ## A missile hit, a shot-down jet and a distant one in a large battle, each beside an aircraft for scale.

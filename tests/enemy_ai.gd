@@ -226,6 +226,8 @@ func _teams() -> void:
 	await _player_attack()
 	await _player_damage()
 	await _hit_feedback()
+	await _damage_smoke()
+	await _sights()
 	await _salvo_warning()
 	await _team_targeting()
 	await _team_combat()
@@ -760,6 +762,82 @@ func _player_damage() -> void:
 	_check("Combat death respawns with fresh hull", not player.dead and player.health == player.max_health and world.hud.damage_percent() == 0)
 	_check("Spawn protection rejects missile damage", not player.take_damage(3, true) and player.health == 18)
 	await _clear_fight()
+
+
+## Smoke tells the player that a jet has lost half its hull, since the HUD no longer does.
+func _damage_smoke() -> void:
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "f15c")
+	for jet: CharacterBody3D in [player, enemy]:
+		jet.set_physics_process(false)
+	var burning := func() -> int:
+		enemy._update_smoke()
+		player._update_smoke()
+		return get_tree().get_node_count_in_group("damage_smoke")
+	enemy.health = 3.1
+	_check("A jet with more than half its hull does not smoke", burning.call() == 0)
+	enemy.take_damage(0.1)
+	_check("At half its hull it does", burning.call() == 1 and enemy._smoke_source != null)
+	world.battle._swap(enemy)
+	_check("A distant jet near the view keeps smoking", burning.call() == 1)
+	enemy.global_position = player.global_position + Vector3(0, 0, 5000)
+	burning.call()
+	await _step(1)
+	_check("One far away stops", burning.call() == 0)
+	enemy.global_position = player.global_position + Vector3(0, 0, 900)
+	_check("And starts again when it returns", burning.call() == 1)
+	world.battle._swap(enemy)
+	enemy.health = enemy.max_health
+	burning.call()
+	await _step(1)
+	_check("Repairs put it out", burning.call() == 0)
+	player.health = player.max_health * 0.5 + 0.1
+	_check("The player's jet does not smoke above half its hull", burning.call() == 0)
+	player.health = player.max_health * 0.5
+	_check("At half it does", burning.call() == 1 and player._smoke_source != null)
+	player.repair_and_rearm()
+	burning.call()
+	await _step(1)
+	_check("A resupply puts that out", burning.call() == 0)
+	player.health = 1.0
+	burning.call()
+	player.take_damage(1.0)
+	await _step(1)
+	_check("So does losing the aircraft", player.dead and player._smoke_source == null and get_tree().get_node_count_in_group("damage_smoke") == 0)
+	player.respawn()
+	player.invulnerable = 0.0
+	enemy.health = 1.0
+	burning.call()
+	enemy.take_damage(1.0)
+	await _step(1)
+	_check("A jet shot down leaves the smoke to its wreck", get_tree().get_node_count_in_group("damage_smoke") == 0)
+	player.set_physics_process(true)
+	await _clear_fight()
+
+
+## The W follows the nose, and the gun sight jumps with every round.
+func _sights() -> void:
+	player.respawn()
+	player.set_physics_process(false)
+	await _step(60)
+	var hud: CanvasLayer = world.hud
+	var view: Vector2 = hud.canvas.size
+	_check("The W is in the center when the camera looks along the nose", hud._nose_point(view).distance_to(view * 0.5) < 3.0)
+	player.rotate_object_local(Vector3.RIGHT, 0.1)
+	_check("It moves with the nose before the camera follows", hud._nose_point(view).y < view.y * 0.5 - 30.0)
+	player.rotate_y(PI)
+	_check("It is hidden when the camera looks the other way", hud._nose_point(view) == Vector2.INF)
+	hud._gun_kick = Vector2.ZERO
+	player.gun.refill()
+	_check("Rearming leaves the gun sight still", hud._gun_kick == Vector2.ZERO)
+	player.fire_gun = true
+	player.gun._fire()
+	_check("A round makes it jump", hud._gun_kick.length() > 3.0)
+	player.fire_gun = false
+	await get_tree().create_timer(0.5).timeout
+	_check("Then it settles", hud._gun_kick.length() < 0.1)
+	player.respawn()
+	player.set_physics_process(true)
+	await _step(2)
 
 
 func _hit_feedback() -> void:

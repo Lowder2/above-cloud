@@ -10,6 +10,7 @@ const DIM := Color("b0e7c1")
 const WHITE := Color("edf9f7")
 const AMBER := Color("ffbf4c")
 const RED := Color("ff5149")
+const SOFT_RED := Color("ff8a80e6") # The selected target.
 const CYAN := Color("65dfff")
 const INK := Color("031711")
 const PANEL := Color("041b1bcb")
@@ -24,6 +25,10 @@ const MISSILE_GLITCH := 1.0
 const MISSILE_GLITCH_FADE := 0.38
 const GLITCH_RATE := 26.0 # Fault patterns per second.
 const GLITCH_SHAKE := 26.0 # Pixels at full strength on a 1080p screen.
+
+const GUN_RADIUS := 33.0 # Leaves room for the W inside.
+const GUN_KICK := 5.0 # Pixels the gun sight jumps with each round.
+const GUN_KICK_FADE := 0.07
 
 const GUARD_BAR := Vector2(220.0, 9.0)
 const GUARD_FLASH := 0.7 # Seconds after a hit.
@@ -57,6 +62,7 @@ var _inbound := false
 var _result_time := 0.0
 var _missile_hit := false
 var _damage_flash := 0.0
+var _gun_kick := Vector2.ZERO
 var _last_health: float
 var _far_radar := Control.new()
 var _far_allies: PackedVector2Array
@@ -95,6 +101,7 @@ func _ready() -> void:
 	_missile_alarm.stream = AudioBank.stream("missile_warning")
 	add_child(_missile_alarm)
 	jet.launcher.missile_result.connect(_show_missile_result)
+	jet.gun.ammo_changed.connect(_kick_gun_sight)
 	_last_health = jet.health
 
 
@@ -103,6 +110,12 @@ func _show_missile_result(hit: bool) -> void:
 		return
 	_missile_hit = hit
 	_result_time = 1.25
+
+
+## Each round throws the sight a little to a random side.
+func _kick_gun_sight(_ammo: int) -> void:
+	if jet.fire_gun: # Not when rearming.
+		_gun_kick = Vector2.from_angle(_glitch_rng.randf() * TAU) * GUN_KICK
 
 
 func _physics_process(_delta: float) -> void:
@@ -180,6 +193,7 @@ func _process(delta: float) -> void:
 	help_time = maxf(help_time - delta, 0.0)
 	_result_time = maxf(_result_time - delta, 0.0)
 	_damage_flash = maxf(_damage_flash - delta, 0.0)
+	_gun_kick *= exp(-delta / GUN_KICK_FADE)
 	_flicker += delta
 	_update_glitch(delta)
 	_far_radar.visible = not jet.dead and jet.battle.is_large()
@@ -199,12 +213,11 @@ func _draw_hud() -> void:
 	if jet.dead:
 		_draw_crash(view)
 		return
-	_draw_center(view)
-	_draw_gun_reticle(view)
-	_draw_ladder(view)
+	_draw_attitude(view)
 	_draw_heading(view)
 	_draw_flight_data(view)
 	_draw_target(view)
+	_draw_gun_reticle(view)
 	_draw_waypoint(view)
 	_draw_radar(view)
 	_draw_stores(view)
@@ -233,18 +246,26 @@ func _wrap_deg(value: float) -> float:
 	return fposmod(value, 360.0)
 
 
-func _draw_center(view: Vector2) -> void:
-	var c := view * 0.5
-	var color := GREEN
-	var targeting := jet.get_node("Targeting")
-	if targeting.tracked != null and is_instance_valid(targeting.tracked):
-		color = RED if targeting.lock_strength >= 1.0 else AMBER
+## Where the nose points, which is off center while the camera lags or looks around.
+## INF when that is out of view.
+func _nose_point(view: Vector2) -> Vector2:
+	var ahead := camera.global_position - jet.global_basis.z * 1000.0
+	if camera.is_position_behind(ahead):
+		return Vector2.INF
+	var nose := camera.unproject_position(ahead)
+	return nose if Rect2(Vector2.ZERO, view).has_point(nose) else Vector2.INF
 
-	_arc(c, 15.0, 0.0, TAU, 32, color, 1.4)
-	canvas.draw_circle(c, 2.0, color)
-	for side in [-1.0, 1.0]:
-		_line(c + Vector2(side * 24.0, 0.0), c + Vector2(side * 44.0, 0.0), color, 1.6)
-		_line(c + Vector2(side * 9.0, 24.0), c + Vector2(side * 17.0, 24.0), color, 1.6)
+
+## A W on the nose, with the pitch ladder and horizon around it.
+func _draw_attitude(view: Vector2) -> void:
+	var nose := _nose_point(view)
+	if nose == Vector2.INF:
+		return
+	_draw_ladder(view, nose)
+	# The cannon fires along the nose. Without a target in range, the W is its sight.
+	var at := nose if _get_gun_target(jet.gun.RETICLE_RANGE, -jet.global_basis.z) else nose + _gun_kick
+	var w := PackedVector2Array([Vector2(-27, 0), Vector2(-14, 0), Vector2(-7, 11), Vector2(0, 0), Vector2(7, 11), Vector2(14, 0), Vector2(27, 0)])
+	_stroke(Transform2D(0.0, at) * w, GREEN, 2.2)
 
 
 ## The selected target if it is roughly ahead, otherwise the contact closest to the nose.
@@ -274,55 +295,42 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	var gun := jet.get_node("Gun")
 	var gun_range: float = float(gun.RETICLE_RANGE)
 	var aim: Dictionary = gun.get_aim_ray()
-	var origin: Vector3 = aim.origin
-	var dir: Vector3 = aim.direction
-
-	var gun_target := _get_gun_target(gun_range, dir)
-	var target_dist := gun_range
-	if gun_target != null:
-		target_dist = gun_target.global_position.distance_to(jet.global_position)
-
-	# With a target in range, show where rounds fired now will pass relative to it.
-	# Otherwise show the nose line, even when the camera is looking off-axis.
-	var aim_world: Vector3 = gun.predict_impact(gun_target) if gun_target != null else origin + dir * gun_range
+	var gun_target := _get_gun_target(gun_range, aim.direction)
+	if gun_target == null:
+		return
+	# Show where rounds fired now will pass relative to the target.
+	var aim_world: Vector3 = gun.predict_impact(gun_target)
 	if camera.is_position_behind(aim_world):
 		return
 	var pipper := camera.unproject_position(aim_world)
 	if pipper.x < -30.0 or pipper.y < -30.0 or pipper.x > view.x + 30.0 or pipper.y > view.y + 30.0:
 		return
 
-	if gun_target == null:
-		var base_color := GREEN
-		var targeting := jet.get_node("Targeting")
-		if targeting.tracked != null and is_instance_valid(targeting.tracked):
-			base_color = RED if targeting.lock_strength >= 1.0 else AMBER
-		_line(pipper + Vector2(0, 26), pipper + Vector2(0, 44), base_color, 1.1)
-		_arc(pipper + Vector2(0, 45), 7.0, 0.0, TAU, 18, base_color, 1.1)
-		return
+	pipper += _gun_kick
 
 	# Amber means a round fired now will hit if the target holds its turn.
 	var aligned: bool = aim_world.distance_to(TARGET.hull_point(gun_target, aim_world, aim_world)) <= gun_target.hit_radius
 	var color := AMBER if aligned else GREEN
-	var r := 16.0 if aligned else 13.0
+	var target_dist := gun_target.global_position.distance_to(jet.global_position)
+	var r := GUN_RADIUS * (1.15 if aligned else 1.0) + _gun_kick.length() * 0.6
 	var range_frac := clampf(1.0 - (target_dist / gun_range), 0.05, 1.0)
 
 	# Concentric gun aiming ring + range arc + crosshair ticks + center dot.
-	_arc(pipper, r, 0.0, TAU, 28, Color(color.r, color.g, color.b, 0.35), 1.2)
-	_arc(pipper, r, -PI * 0.5, -PI * 0.5 + TAU * range_frac, 28, color, 2.0)
-	canvas.draw_circle(pipper, 2.2, color)
+	_arc(pipper, r, 0.0, TAU, 48, Color(color.r, color.g, color.b, 0.35), 1.4)
+	_arc(pipper, r, -PI * 0.5, -PI * 0.5 + TAU * range_frac, 48, color, 2.4)
+	canvas.draw_circle(pipper, 2.6, color)
 	for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-		_line(pipper + axis * (r - 4.0), pipper + axis * (r + 5.0), color, 1.4)
+		_line(pipper + axis * (r - 4.0), pipper + axis * (r + 9.0), color, 1.7)
 
-	_text(pipper + Vector2(-36.0, -r - 7.0), "GUN", 11, color, HORIZONTAL_ALIGNMENT_CENTER, 72.0)
+	_text(pipper + Vector2(-36.0, r + 22.0), "GUN", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 72.0)
 
 
-func _draw_ladder(view: Vector2) -> void:
+func _draw_ladder(view: Vector2, c: Vector2) -> void:
 	var forward: Vector3 = -jet.global_basis.z
 	var pitch := asin(clampf(forward.y, -1.0, 1.0))
 	var pitch_deg := rad_to_deg(pitch)
 	var bank := atan2(jet.global_basis.x.y, jet.global_basis.y.y)
 	var px_per_deg := (view.y * 0.5) / tan(deg_to_rad(clampf(camera.fov, 20.0, 110.0) * 0.5)) / 57.2958
-	var c := view * 0.5
 	var color := Color(GREEN, 0.78)
 
 	for deg in range(-60, 61, 5):
@@ -558,13 +566,12 @@ func _draw_target(view: Vector2) -> void:
 		if pos.x < -20.0 or pos.y < -20.0 or pos.x > view.x + 20.0 or pos.y > view.y + 20.0:
 			continue
 		var alpha := clampf(1.0 - smoothstep(HUD_TARGET_RANGE * 0.82, HUD_TARGET_RANGE, dist), 0.35, 1.0)
-		var marker_color := Color(RED, alpha) if bandit else Color(GREEN, 0.88 * alpha)
+		var marker_color := Color(GREEN, 0.88 * alpha)
 		var range_fraction := dist / HUD_TARGET_RANGE
 		var box_half := lerpf(18.0, 10.0, range_fraction) if bandit else lerpf(22.0, 13.0, range_fraction)
 		var box := Rect2(pos - Vector2.ONE * box_half, Vector2.ONE * box_half * 2.0)
-		var stroke := 2.6 if bandit else 1.6
-		canvas.draw_rect(box, Color(INK, marker_color.a), false, stroke + 2.0)
-		canvas.draw_rect(box, marker_color, false, stroke)
+		canvas.draw_rect(box, Color(INK, marker_color.a * 0.45), false, 2.8)
+		canvas.draw_rect(box, marker_color, false, 1.4)
 		if bandit and not node.is_aircraft:
 			_text(pos + Vector2(-60.0, box_half + 13.0), node.short_name, 11, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
 		elif not bandit:
@@ -578,24 +585,22 @@ func _draw_target(view: Vector2) -> void:
 	if pos.x < 0.0 or pos.y < 0.0 or pos.x > view.x or pos.y > view.y:
 		return
 	var locked: bool = targeting.lock_strength >= 1.0
-	var color := RED if locked else (AMBER if targeting.lock_strength > 0.0 else GREEN)
+	var color := SOFT_RED
 	var size := 28.0 if locked else 32.0
 	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		var p: Vector2 = pos + corner * size
-		_line(p, p - Vector2(corner.x * 12.0, 0.0), color, 1.9)
-		_line(p, p - Vector2(0.0, corner.y * 12.0), color, 1.9)
+		_line(p, p - Vector2(corner.x * 12.0, 0.0), color, 1.5)
+		_line(p, p - Vector2(0.0, corner.y * 12.0), color, 1.5)
 	var distance: float = tracked.global_position.distance_to(jet.global_position)
+	# Beside the target, where it leaves the gun sight and the nose symbol clear.
+	var label := pos + Vector2(size + 18.0, -3.0)
 	if fighting:
-		# Keep the range and hull legible when crossing the horizon line.
-		canvas.draw_rect(Rect2(pos + Vector2(-71, size + 10), Vector2(142, 37)), PANEL)
-	_text(pos + Vector2(-70.0, size + 24.0), "%d m" % int(distance), 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
-	if fighting:
-		var status := "%s   %d%%" % [tracked.short_name, roundi(100.0 * tracked.health / tracked.max_health)]
-		_text(pos + Vector2(-71, size + 41), status, 13, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 142)
+		_text(label, tracked.short_name, 14, WHITE)
+	_text(label + Vector2(0, 16), "%d m" % int(distance), 14, color)
 	if locked:
-		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, RED, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
+		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
 	if targeting.lock_strength > 0.0:
-		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * targeting.lock_strength, 40, color, 2.2)
+		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * targeting.lock_strength, 40, color, 1.6)
 
 
 ## Where to go next. Off-screen points sit at the edge of the view, on the side to turn to.

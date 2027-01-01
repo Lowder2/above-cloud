@@ -24,7 +24,7 @@ When every hostile in a squadron is down, the next squadron arrives after 3.5 se
 
 Completing rounds 20, 40, 60, and each subsequent multiple of 20 while alive restores hull, cannon ammo, and missile ammo for you and surviving allies in flight. AI jets never run out of either. A player crash still uses the sandbox respawn and preserves the current round.
 
-One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, range, and remaining hull. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Missiles chase the engine exhaust, not the middle of the aircraft, and must pass close to it to explode: about four meters for enemy missiles against you, six for allied ones and eight for yours. A hard turn drags many of them past your tail. Flying straight does not. The alarm stops when the last missile loses track or detonates.
+One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name and range. It does not show the hull, but any jet with half of it or less trails black smoke. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Missiles chase the engine exhaust, not the middle of the aircraft, and must pass close to it to explode: about four meters for enemy missiles against you, six for allied ones and eight for yours. A hard turn drags many of them past your tail. Flying straight does not. The alarm stops when the last missile loses track or detonates.
 
 Press **RSB** (click the right stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each AI missile already tracking your jet has an independent **90% chance** to chase a flare instead. Your own missiles fall for a flare only **10%** of the time, whatever the target. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
 
@@ -392,7 +392,9 @@ The lower-right **GUN** and **MSL** counters show remaining ammunition. **MSL** 
 
 **FLR** shows **READY** in green or the remaining cooldown in amber. Flares are ready immediately after respawn.
 
-Within 2 km of a target ahead, the **GUN** reticle shows where rounds fired now will pass relative to it, allowing for its speed and current turn. Put the reticle on the target rather than the nose. It turns amber when a round would hit. With no target in range, a small marker shows the nose line.
+Within 2 km of a target ahead, the **GUN** reticle shows where rounds fired now will pass relative to it, allowing for its speed and current turn. Put the reticle on the target rather than the nose. It turns amber when a round would hit, and jumps a little with every round you fire.
+
+The small **W** shows where the nose points, with the pitch ladder and horizon around it. It drifts off center while the camera catches up in a turn, and leaves the view when you look around. With no target in gun range, aim with the W. Enemies have thin green boxes, and the selected target has soft red brackets with a ring that closes as the seeker locks.
 
 **DMG** starts at 0% and reaches 100% at destruction. Red fills your aircraft's silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. Your cannon hits cost one point, those of an enemy 0.6, and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
 
@@ -481,7 +483,7 @@ On an RTX 4060 laptop at 1440p Ultra, whole frames in these views take 3 to 5.6 
 
 ## Smoke, tracers and vapor
 
-- **[Smoke trails](../scripts/fx/missile_trail.gd)** serve missiles, flares and wrecks, chosen by `kind`. Each puff is placed once, then the [smoke shader](../shaders/smoke_trail.gdshader) grows, lights and fades it as a small volume.
+- **[Smoke trails](../scripts/fx/missile_trail.gd)** serve missiles, flares, wrecks and damaged jets, chosen by `kind`. Jets start to smoke at `SMOKE_HEALTH` in the flight controller. The player's own smoke is thinner and fades before it reaches the chase camera. Distant ones do so within `SMOKE_RANGE` of the view, while no more than `MAX_SMOKE` jets are smoking. Each puff is placed once, then the [smoke shader](../shaders/smoke_trail.gdshader) grows, lights and fades it as a small volume.
 - **[Tracers](../shaders/tracer.gdshader)** have a core bright enough to trigger the environment glow, plus a halo of their own, because Low quality turns glow off. They keep a minimum width on screen so distant rounds stay visible.
 - **[Wing vapor](../shaders/wing_vapor.gdshader)** is a volume over the wings that appears in hard turns. Wingtip trails start at lower G. The `VAPOR` constants in the [flight controller](../scripts/player/jet_controller.gd) set the speeds and G loads. Damp air near cloud makes both appear sooner.
 
@@ -504,7 +506,7 @@ Effects must not call the global random functions while a fight is running. Game
 godot --path . res://tests/effects.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
 ```
 
-On an RTX 4060 laptop at 1440p Ultra, full wing vapor adds about 0.3 ms. Flying through 16 smoke trails at once adds about 4.5 ms.
+On an RTX 4060 laptop at 1440p Ultra, full wing vapor adds about 0.3 ms. Flying through 16 smoke trails at once adds about 4.5 ms. At 1080p High, 32 damaged jets smoking ahead add about 0.3 ms.
 
 ## Sound
 

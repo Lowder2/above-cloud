@@ -1,5 +1,5 @@
 extends MultiMeshInstance3D
-## Volumetric smoke behind a missile, flare or wreck. The scene owns the smoke
+## Volumetric smoke behind a missile, flare, wreck or damaged jet. The scene owns the smoke
 ## so it can finish dispersing after its source disappears.
 ##
 ## Each puff covers a stretch of the path and is written once. smoke_trail.gdshader
@@ -10,7 +10,7 @@ const SMOKE_SHADER := preload("res://shaders/smoke_trail.gdshader")
 ## Longest stretch of path one puff covers.
 const SPACING := 8.0
 
-enum Kind { MISSILE, FLARE, WRECK }
+enum Kind { MISSILE, FLARE, WRECK, DAMAGE, OWN_DAMAGE }
 
 var source: Node3D
 var nozzle_z := 0.0
@@ -62,6 +62,21 @@ func _ready() -> void:
 			_smoke.set_shader_parameter("albedo", Vector3(0.085, 0.078, 0.072))
 			_smoke.set_shader_parameter("heat_time", 0.05)
 			_smoke.set_shader_parameter("near_fade", Vector2(2.0, 14.0))
+		Kind.DAMAGE, Kind.OWN_DAMAGE:
+			lifetime = 2.6
+			fastest = 650.0
+			_spacing = 5.5
+			_drift = 1.2
+			_smoke.set_shader_parameter("radius", Vector2(0.7, 4.6))
+			_smoke.set_shader_parameter("rise", 6.0)
+			_smoke.set_shader_parameter("thickness", 1.5)
+			_smoke.set_shader_parameter("albedo", Vector3(0.05, 0.047, 0.045))
+			_smoke.set_shader_parameter("heat_time", 0.0)
+			_smoke.set_shader_parameter("near_fade", Vector2(4.0, 30.0))
+			if kind == Kind.OWN_DAMAGE:
+				# A thin stream that passes under the chase camera and is gone before it gets there.
+				_smoke.set_shader_parameter("radius", Vector2(0.3, 4.6))
+				_smoke.set_shader_parameter("near_fade", Vector2(2.5, 13.0))
 	_smoke.set_shader_parameter("lifetime", lifetime)
 	material_override = _smoke
 

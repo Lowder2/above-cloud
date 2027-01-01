@@ -14,10 +14,14 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Date and time:** a stage or mission can name an hour, a date and a place. The sun, the moon with its phase, the stars and all light follow. Current maps keep their fixed daylight.
 - Forests, about 16,000 trees and rocky outcrops on the islands, and surf and shallows along their coasts.
 - Enemies chasing you fire bursts that streak close past you without hitting.
+- **Black smoke** trails from every jet that has lost half its hull or more. Your own stays low in the view, clear of the sights.
 
 ### Changed
 
 - **New menus:** Campaign, Endless Dogfight and Free Flight have a page each, and all menus, the pause screen and the mission report share one style.
+- **Cleaner sights:** a small W shows where your nose points, in place of the circle in the center. Enemies have thin green boxes and your selected target soft red brackets.
+- The gun sight is larger and jumps with every round.
+- The HUD no longer shows the remaining hull of your target. Watch for smoke instead.
 - **New ocean:** darker blue, with waves in four sizes, whitecaps, and a surface that reaches the horizon.
 - **New land:** scanned ground textures replace the plain colors.
 - **Pitching down** now turns 40% slower than pulling up, and High-G turns only work while pulling up. This applies to every jet.
