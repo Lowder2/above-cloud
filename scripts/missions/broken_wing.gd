@@ -13,7 +13,7 @@ const WING := Vector3(55, 6, -65) # Slightly ahead, where the player can see the
 const RESERVE := Vector3(80, 60, 900) # A replacement arrives from behind.
 
 const HERON_SPEED := 145.0
-const HERON_HULL := 18.0
+const HERON_HULL := 9.0 # AI jets do half damage to each other.
 const SABLE_HULL := 24.0
 const SABLE_RETREAT := 1500.0
 const SABLE_ANGER := 14.0 # Seconds the ace hunts the player after being hurt.
@@ -146,6 +146,7 @@ func _escort() -> void:
 	on_health_below(sable, 0.55, func():
 		say("sable_angry")
 		unit("sable").pilot.attack(jet)
+		unit("sable").pilot.breaks_off = true
 		on_timer(SABLE_ANGER, _sable_returns))
 	on_destroyed([sable], func():
 		say("sable_down")
@@ -193,6 +194,7 @@ func _place_cast() -> void:
 	var sable := add_unit("sable", Skill.ACE, "typhoon", Transform3D(Basis.looking_at(HERON_START - SABLE_START), SABLE_START), true)
 	sable.max_health = SABLE_HULL
 	sable.pilot.attack(heron)
+	sable.pilot.breaks_off = false # The phase below sends the ace away after each hit.
 
 
 ## The ace flies off toward the middle of the map before the next pass at Heron.
@@ -209,6 +211,7 @@ func _sable_breaks_off() -> void:
 func _sable_returns() -> void:
 	if unit("sable") and unit("heron"):
 		unit("sable").pilot.attack(unit("heron"))
+		unit("sable").pilot.breaks_off = false
 
 
 func _on_aircraft_lost(aircraft: CharacterBody3D, shot_down: bool) -> void:

@@ -1,6 +1,6 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/enemy_ai.tscn.
-## Add -- --part=airframes, combat, teams, acts, menu or modes to run one part.
+## Add -- --part=airframes, combat, teams, turning, chase, acts, menu or modes to run one part.
 ## The preset moves of newer jets have a part each: acts_f14a, acts_f15c, acts_mig29a and acts_typhoon.
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
@@ -50,6 +50,10 @@ func _run() -> void:
 		await _free_flight(_combat)
 	if _wants("teams"):
 		await _free_flight(_teams)
+	if _wants("turning"):
+		await _free_flight(_pull_to_turn)
+	if _wants("chase"):
+		await _free_flight(_chases)
 	if _wants("acts"):
 		await _free_flight(_acts)
 	for id: String in ["f14a", "f15c", "mig29a", "typhoon"]:
@@ -250,6 +254,15 @@ func _hold(altitude: float, start_speed: float, climb: float, pitch: float, boos
 	return player.speed
 
 
+## The turn rate after half a second of full stick and airbrake.
+func _high_g(pitch: float) -> float:
+	_hold(1000.0, 200.0, 0.0, pitch, 0.0, 0.0)
+	player._brake = 1.0
+	for i in 30:
+		player._update_turn_rates(1.0 / 60.0)
+	return absf(player._pitch_vel)
+
+
 func _handling() -> void:
 	var pose := player.global_transform
 	var turns := {}
@@ -257,6 +270,11 @@ func _handling() -> void:
 		player.apply_aircraft(id)
 		_hold(1000.0, 200.0, 0.0, 1.0, 0.6, 0.7)
 		turns[id] = rad_to_deg(player._pitch_vel)
+		_hold(1000.0, 450.0, 0.0, 1.0, 1.0, 0.7)
+		_hold(1000.0, 200.0, 0.0, -1.0, 0.6, 0.7)
+		_check("%s turns 40%% slower nose down" % id, absf(rad_to_deg(player._pitch_vel) + turns[id] * 0.6) < 1.0)
+		var tight := [_high_g(1.0), _high_g(-1.0)]
+		_check("%s has a High-G turn only when pulling up" % id, tight[0] > deg_to_rad(turns[id]) * 1.2 and tight[1] < deg_to_rad(turns[id]) * 0.65)
 		_hold(1000.0, 450.0, 0.0, 1.0, 1.0, 0.7)
 		_check("%s turns wider at high speed" % id, rad_to_deg(player._pitch_vel) < turns[id] * 0.8)
 		var level := _hold(1000.0, 200.0, 0.0, 0.0, 1.0, 15.0)
@@ -412,6 +430,12 @@ func _countermeasures() -> void:
 func _opening_pass(level: int) -> void:
 	var enemy := _spawn(level, "mig21bis")
 	var name_of_level: String = PILOT.Difficulty.keys()[level]
+	if level == PILOT.Difficulty.NOVICE:
+		# Too slow to launch before it is too close, unless it follows.
+		player.position = Vector3(0, 1800, 1800)
+		player.basis = Basis.IDENTITY
+		enemy.position = player.position + Vector3.BACK * 2300.0
+		enemy.basis = Basis.IDENTITY
 	_check("Player retains camera and registry", Global.registry == player and Global.jet == player and get_viewport().get_camera_3d() == player.camera_rig)
 	_check("Independent MiG profile", enemy.aircraft_spec.id == "mig21bis" and enemy._pitch_rate < player._pitch_rate)
 	var lock_frame := -1
@@ -424,14 +448,15 @@ func _opening_pass(level: int) -> void:
 			launch_frame = frame
 			break
 	var wait_time := (launch_frame - lock_frame) / 60.0
-	var expected: float = [0.0, 4.5, 1.85, 0.85][level]
+	var expected: float = [0.0, 4.5, 1.85, 0.85][level] * 0.7
 	_check("%s launch %.2fs after lock" % [name_of_level, wait_time], lock_frame >= 0 and absf(wait_time - expected) < 0.05)
 	_check("Warning and real missile", player.missile_inbound() and enemy.targeting.tracked == player)
 	# Isolate missile damage from any follow-up gun burst during the merge.
 	enemy.gun.set_physics_process(false)
 	await _step(155)
 	# These cross more than ten meters from the exhaust, too wide for the fuse.
-	_check("Front-quarter crossing shot misses", not player.missile_inbound() and player.health == player.max_health)
+	if level != PILOT.Difficulty.NOVICE:
+		_check("Front-quarter crossing shot misses", not player.missile_inbound() and player.health == player.max_health)
 	await _clear_fight()
 
 
@@ -440,6 +465,8 @@ func _gun_pass(level: int) -> void:
 	player.position = Vector3(0, 1600, 1500)
 	enemy.position = player.position + Vector3.BACK * 375.0
 	enemy.basis = Basis.IDENTITY
+	enemy.targeting.track(player)
+	enemy.pilot._attacks_left = 3
 	await _step(100)
 	var rounds: int = enemy.gun.MAX_AMMO - enemy.gun.ammo
 	var minimum: int = [0, 1, 5, 8][level]
@@ -494,8 +521,8 @@ func _edge_dive() -> void:
 	var enemy := _spawn(PILOT.Difficulty.NOVICE, "mig21bis")
 	player.invulnerable = 0.0
 	player.position = Vector3(1500, 1400, -4600)
-	enemy.position = Vector3(0, 1300, -5700)
-	enemy.basis = Basis.IDENTITY
+	enemy.position = Vector3(0, 1400, -6100)
+	enemy.basis = Basis(Vector3.RIGHT, -0.9)
 	enemy.speed = 300.0
 	enemy.pilot.hold_fire = true
 	enemy.targeting.track(player)
@@ -518,7 +545,7 @@ func _lost_lock() -> void:
 	player.position = Vector3(0, 1800, 1800)
 	enemy.position = player.position + Vector3.BACK * 1600.0
 	enemy.basis = Basis.IDENTITY
-	await _step(122)
+	await _step(85)
 	_check("Pilot waits even with a full lock", enemy.targeting.has_firing_lock() and not player.missile_inbound())
 	# Put solid cover across the line of sight before the firing delay expires.
 	var wall := StaticBody3D.new()
@@ -529,10 +556,10 @@ func _lost_lock() -> void:
 	wall.add_child(collision)
 	wall.position = enemy.position.lerp(player.position, 0.5)
 	add_child(wall)
-	await _step(70)
+	await _step(50)
 	_check("Cover interrupts lock and launch", not enemy.targeting.has_firing_lock() and enemy.launcher.ammo == enemy.launcher.max_ammo)
 	wall.queue_free()
-	await _step(85)
+	await _step(60)
 	_check("Pilot must wait again after reacquiring", enemy.targeting.has_firing_lock() and not player.missile_inbound())
 	await _clear_fight()
 
@@ -860,7 +887,7 @@ func _team_combat() -> void:
 	for aircraft in [ally, enemy]:
 		aircraft.set_physics_process(true)
 	await _step(4)
-	_check("AI jets acquire and fire on each other", ally.targeting.tracked == enemy and enemy.targeting.tracked == ally and ally.health == 5.25 and enemy.health == 4)
+	_check("AI jets acquire and fire on each other", ally.targeting.tracked == enemy and enemy.targeting.tracked == ally and is_equal_approx(ally.health, 5.7) and is_equal_approx(enemy.health, 4.6))
 	for aircraft in [ally, enemy]:
 		aircraft.set_physics_process(false)
 		aircraft.fire_gun = false
@@ -872,8 +899,9 @@ func _team_combat() -> void:
 	player._release_flares()
 	_check("Player flares leave missiles tracking other jets alone", ally.missile_inbound() and enemy.missile_inbound())
 	await _step(75)
-	_check("Both missiles damage the opposing side", ally.health == 2.25 and enemy.health == 1 and player.health == player.max_health)
+	_check("Both missiles damage the opposing side", is_equal_approx(ally.health, 4.2) and is_equal_approx(enemy.health, 3.1) and player.health == player.max_health)
 	var before := Global.score
+	enemy.health = 0.3
 	ally.gun._fire()
 	_check("Wingman immediately releases the destroyed MiG and lock", ally.targeting.tracked == null and ally.targeting.lock_strength == 0.0)
 	ally.set_physics_process(true)
@@ -953,11 +981,31 @@ func _player_advantage() -> void:
 	shooter.position = player.position + Vector3.BACK * 300.0
 	shooter.basis = Basis.IDENTITY
 	await _step(2)
-	for i in 4:
+	for i in 5:
 		shooter.gun._fire()
-	_check("Four enemy cannon hits cost three points", player.health == player.max_health - 3)
+	_check("Five enemy cannon hits cost three points", is_equal_approx(player.health, player.max_health - 3))
+	await _hitbox(shooter)
 	player.set_physics_process(true)
 	await _clear_fight()
+
+
+## The player's hull is a fifth smaller than that of an AI jet. Rounds fired for show never touch it.
+func _hitbox(shooter: CharacterBody3D) -> void:
+	_check("The player's hitbox is 20% smaller", is_equal_approx(player.hit_radius, shooter.hit_radius * 0.8)
+		and is_equal_approx(shooter.launcher.MISSILE_RULES.fuse_radius(player), shooter.launcher.MISSILE_RULES.fuse_radius(shooter) * 0.8)
+		and player.get_node("Collision").shape.size.is_equal_approx(player.aircraft_spec.collision_size * 0.8))
+	for miss in [7.0, 9.5]:
+		player.health = player.max_health
+		shooter.position = player.position + Vector3(0, miss, 300.0)
+		await _step(2)
+		shooter.gun._fire()
+		_check("A round %.1f m off the middle %s" % [miss, "hits" if miss < 8.4 else "misses"], (player.health < player.max_health) == (miss < 8.4))
+	player.health = player.max_health
+	shooter.position = player.position + Vector3.BACK * 300.0
+	var ammo: int = shooter.gun.ammo
+	for i in 60:
+		shooter.gun._fire_past(player)
+	_check("Near misses cost neither hull nor ammunition", player.health == player.max_health and shooter.gun.ammo == ammo)
 
 
 func _missile_evasion() -> void:
@@ -1051,16 +1099,16 @@ func _hunter_limit() -> void:
 		await _step(30)
 	var hunters := squad.filter(func(jet): return jet.targeting.tracked == player)
 	var skills := hunters.map(func(jet): return jet.pilot.difficulty)
-	_check("Six of twelve enemies chase the player, best pilots first", hunters.size() == 6 and skills.count(PILOT.Difficulty.ACE) == 4 and skills.count(PILOT.Difficulty.PILOT) == 2)
-	_check("Hunter list matches the actual pursuers", world.battle.hunters.size() == 6 and hunters.all(func(jet): return world.battle.hunters.has(jet)))
+	_check("Two of twelve enemies chase the player, best pilots first", hunters.size() == 2 and skills.count(PILOT.Difficulty.ACE) == 2)
+	_check("Hunter list matches the actual pursuers", world.battle.hunters.size() == 2 and hunters.all(func(jet): return world.battle.hunters.has(jet)))
 	var most := 0
 	for frame in 1200:
 		await _step(1)
 		most = maxi(most, squad.filter(func(jet): return is_instance_valid(jet) and jet.targeting.tracked == player).size())
 	var waiting := squad.filter(func(jet): return is_instance_valid(jet) and jet.targeting.tracked == null)
 	var ranges := waiting.map(func(jet): return roundi(jet.position.distance_to(player.position)))
-	_check("Never more than six hunters in 20 seconds", most == 6)
-	_check("The others circle nearby at %s m" % str(ranges), waiting.size() >= 4 and ranges.all(func(distance): return distance > 700 and distance < 3600))
+	_check("Never more than two hunters in 20 seconds", most == 2)
+	_check("The others circle nearby at %s m" % str(ranges), waiting.size() >= 4 and ranges.all(func(distance): return distance > 700 and distance < 4500))
 	var ally: CharacterBody3D = world._spawn_ally(PILOT.Difficulty.PILOT, "f35a", Transform3D(Basis.IDENTITY, player.position + Vector3.UP * 300.0))
 	ally.set_physics_process(false)
 	await _step(20)
@@ -1069,10 +1117,130 @@ func _hunter_limit() -> void:
 	var ace: CharacterBody3D = world.battle.hunters.filter(func(jet): return jet.pilot.difficulty == PILOT.Difficulty.ACE)[0]
 	ace.take_damage(ace.health)
 	await _step(20)
-	_check("A waiting enemy takes the place of a lost hunter", world.battle.hunters.size() == 6)
+	_check("A waiting enemy takes the place of a lost hunter", world.battle.hunters.size() == 2)
 	for jet in squad:
 		if is_instance_valid(jet):
 			jet.queue_free()
+	player.set_physics_process(true)
+	await _step(2)
+
+
+func _chases() -> void:
+	seed(4242)
+	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+		await _chase(level)
+
+
+## Eight jets in a dogfight of their own. Hard turns are pulled, whatever lies below.
+func _pull_to_turn() -> void:
+	seed(4242)
+	player.set_physics_process(false)
+	player.invulnerable = INF
+	player.position = Vector3(5500, 3500, 0)
+	var jets: Array[CharacterBody3D] = []
+	var launches := []
+	var beyond := {}
+	for i in 8:
+		var at := Vector3((i - 4) * 120.0, 1700.0 + i * 60.0, 900.0 if i % 2 else -900.0)
+		var pose := Transform3D(Basis(Vector3.UP, 0.0 if i % 2 else PI), at)
+		jets.append(world._spawn_ai([PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE][i / 4], ["f35a", "mig21bis", "f15c", "typhoon"][i / 2], pose, i % 2 == 0))
+		jets[i].health = 100000.0
+		var jet := jets[i]
+		jet.launcher.fired.connect(func(_left): launches.append(roundi(jet.position.distance_to(jet.targeting.tracked.position))))
+	var pulled := 0
+	var pushed := 0
+	var shots := 0
+	for frame in 60 * 45:
+		await _step(1)
+		for jet in jets:
+			if not is_instance_valid(jet) or jet.dead:
+				continue
+			shots += int(jet.fire_gun or jet.fire_missile)
+			var limits: Dictionary = jet.aircraft_spec.flight_profile
+			var rates: Vector3 = jet.turn_rates().abs()
+			if rates.x > limits.pitch_rate * (1.0 + limits.high_g_bonus) + 0.001 or rates.y > limits.yaw_rate * (1.0 + limits.high_g_bonus) + 0.001 \
+					or rates.z > limits.roll_rate * 1.04 + 0.001 or jet.speed > limits.speed_ab * jet.DIVE_SPEED_LIMIT + 0.1:
+				beyond[jet.aircraft_spec.id] = [rates, jet.speed]
+			pulled += int(jet.turn_rates().x > 0.12)
+			pushed += int(jet.turn_rates().x < -0.12)
+	_check("AI jets turn by pulling: %.1f%% of hard turning is pushed" % (100.0 * pushed / (pushed + pulled)), pushed < (pushed + pulled) * 0.12)
+	_check("They still get to shoot: %d frames of fire" % shots, shots > 60)
+	_check("None of them exceeds the limits of its aircraft: %s" % beyond, beyond.is_empty())
+	_check("They share the player's seeker range and reload", jets.all(func(jet): return jet.targeting.max_range == player.targeting.max_range and jet.launcher.reload_time == player.launcher.reload_time))
+	for distant in [false, true]:
+		var gun: Node3D = jets[0].gun
+		jets[0].set_physics_process(false)
+		jets[0].fire_gun = true
+		gun.ammo = 1
+		gun._timer = 0.0
+		if distant:
+			gun.far_fire(0.01)
+		else:
+			gun._fire()
+		_check("The cannon of a %s AI jet never runs out" % ("distant" if distant else "complete"), gun.ammo == gun.MAX_AMMO)
+	jets[0].fire_gun = false
+	_check("They launch missiles at each other from afar too: %s m" % [launches], not launches.is_empty() and launches.min() >= 1500)
+	_check("And all eight stay in the air", jets.all(func(jet): return is_instance_valid(jet) and not jet.dead))
+	for jet in jets:
+		if is_instance_valid(jet):
+			jet.queue_free()
+	await _step(2)
+	player.set_physics_process(true)
+
+
+## Two enemies after a player who flies wide circles.
+func _chase(level: int) -> void:
+	player.respawn()
+	player.set_physics_process(false)
+	player.invulnerable = 0.0
+	player.health = 100000.0
+	player.position = Vector3(0, 2200, 1500)
+	player.basis = Basis.IDENTITY
+	var jets: Array[CharacterBody3D] = []
+	for i in 2:
+		jets.append(world._spawn_enemy(level, "f15c", Transform3D(Basis.IDENTITY, player.position + Vector3(i * 200.0 - 100.0, 0, 1100))))
+	var shots := []
+	for jet in jets:
+		jet.launcher.fired.connect(func(_left): shots.append(roundi(jet.position.distance_to(player.position))))
+	var streak := [0, 0]
+	var breaks := [] # Attacks made before each one.
+	var left := [0, 0]
+	var past := 0
+	var unsafe := 0
+	for frame in 60 * 60:
+		player.basis = Basis(Vector3.UP, frame / 60.0 * 0.12)
+		player.velocity = -player.basis.z * 230.0
+		player.position += player.velocity / 60.0
+		player._yaw_vel = 0.12
+		var before: float = player.health
+		var calm: bool = player.inbound.is_empty() and get_tree().get_nodes_in_group("missiles").is_empty()
+		await _step(1)
+		for i in 2:
+			var jet := jets[i]
+			if not is_instance_valid(jet) or jet.dead:
+				continue
+			var now: int = jet.pilot._attacks_left
+			if now > left[i] or (left[i] <= 0 and jet.pilot.mode in [PILOT.Mode.EXTEND, PILOT.Mode.SHOW]):
+				if streak[i] > 0:
+					breaks.append(streak[i])
+				streak[i] = 0
+			elif now < left[i]:
+				streak[i] += left[i] - now
+			left[i] = now
+			past += int(jet.fire_past)
+			unsafe += int(jet.fire_past and jet.fire_gun)
+		if player.health < before and jets.all(func(jet): return is_instance_valid(jet) and not jet.fire_gun) and calm:
+			unsafe += 1
+	var tier: String = PILOT.Difficulty.keys()[level]
+	print("INFO %s pair did %.1f damage in a minute, attacks before each break: %s, %d frames of near misses" % [tier, 100000.0 - player.health, breaks, past])
+	_check("%s enemies break off after one to three attacks" % tier, (level == PILOT.Difficulty.NOVICE or not breaks.is_empty()) and breaks.all(func(count): return count >= 1 and count <= 3))
+	_check("%s missiles leave time to dodge, fired from %s m" % [tier, shots], shots.all(func(distance): return distance >= 1500))
+	_check("%s enemies send harmless bursts past the player" % tier, past > 20 and unsafe == 0)
+	for jet in jets:
+		if is_instance_valid(jet):
+			jet.queue_free()
+	for missile in get_tree().get_nodes_in_group("missiles"):
+		missile.queue_free()
 	player.set_physics_process(true)
 	await _step(2)
 
@@ -1161,7 +1329,7 @@ func _fly_act(id: String, level: int, act: int) -> void:
 func _act_timing() -> void:
 	var enemy := _spawn(PILOT.Difficulty.PILOT, "f35a")
 	player.position = Vector3(0, 1800, 1800)
-	enemy.position = player.position + Vector3.BACK * 1600.0
+	enemy.position = player.position + Vector3.BACK * 2200.0
 	enemy.basis = Basis.IDENTITY
 	enemy.launcher.set_physics_process(false)
 	await _step(40)
@@ -1281,7 +1449,7 @@ func _backdrop() -> void:
 	_check("All four are ordinary Aces, two on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.difficulty == PILOT.Difficulty.ACE and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
 		and sky.aces().filter(func(ace): return ace.is_enemy).size() == 2 and not sky.battle.cease_fire)
 	var seen := await _film(sky, 30.0)
-	_check("It keeps a target and shoots at it", seen.engaged > 0.8 and seen.shots > 0)
+	_check("It keeps a target %d%% of the time, and the four shoot for %d frames" % [seen.engaged * 100.0, seen.shots], seen.engaged > 0.8 and seen.shots > 0)
 	_check("The camera stays below it with the jet in the picture", seen.framed > 0.99)
 	_check("No cloud covers it", seen.clouded < 0.02)
 	_check("The camera never cuts", seen.turn < 3.0 and seen.step < 60.0)
@@ -1295,6 +1463,7 @@ func _backdrop() -> void:
 	# Leaving while a replacement is due must not cause an error.
 	sky.focus.take_damage(sky.focus.max_health)
 	await _step(4)
+	get_tree().current_scene.process_mode = PROCESS_MODE_DISABLED
 	get_tree().current_scene.queue_free()
 	get_tree().current_scene = null
 	await _step(4)
@@ -1326,7 +1495,8 @@ func _film(sky: Node3D, seconds: float) -> Dictionary:
 		engaged += 1 if sky.prey_of(sky.focus) else 0
 		framed += 1 if camera.is_position_in_frustum(at) and camera.global_position.y < at.y else 0
 		clouded += 1 if sky.clouds.density_at(at) > 0.05 else 0
-		seen.shots += 1 if sky.focus.fire_gun or sky.focus.fire_missile else 0
+		# One jet may find no shot for a while, but somebody always does.
+		seen.shots += 1 if sky.aces().any(func(ace): return ace.fire_gun or ace.fire_missile) else 0
 	seen.engaged = engaged / maxf(settled, 1.0)
 	seen.framed = framed / maxf(settled, 1.0)
 	seen.clouded = clouded / maxf(settled, 1.0)

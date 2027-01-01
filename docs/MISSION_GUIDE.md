@@ -120,7 +120,7 @@ The first line fits `start_player()` and the second `add_surface()`. Both keys w
 
 ## Set the difficulty
 
-- **Hull:** set `max_health` on any unit after adding it. AI jets start with 6 and the player has 18. A missile takes 3 and an enemy cannon round 0.75.
+- **Hull:** set `max_health` on any unit after adding it. AI jets start with 6 and the player has 18. A missile takes 3 and an enemy cannon round 0.6. Between two AI jets both do half of that.
 - **An ace kills a jet that flies straight within seconds.** Broken Wing lets the ace break off after each pass, which gives the player time to step in.
 - **`protect()` shows the unit's name and hull on the HUD**, so the player can see how it is doing.
 - **Do nothing for once.** If an escort succeeds without the player, it is too easy. Lose it a few seconds before the end, and any help makes the difference.

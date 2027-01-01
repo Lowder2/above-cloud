@@ -18,19 +18,19 @@ Surviving allies carry over between rounds. Each lost ally returns in the same a
 
 When both you and allies are visible and in radar range, each enemy rolls once when choosing a target. Novices pick an ally 80% of the time, Pilots 50%, and Aces 20%, regardless of allied team size. If only one target is available, the enemy takes it. When choosing among AI aircraft, pilots give a jet at half the distance twice the chance of being picked. Pilots keep their target through turns and can choose again after a kill, loss of radar contact or sustained loss of sight.
 
-**At most six enemies chase you at once**, in battles of any size. When all six places are taken, a more skilled enemy replaces the least skilled one. The rest fight your allies, or circle 1.5–2.5 km from you until a place opens or an ally comes into range.
+**At most two enemies chase you at once**, in battles of any size. When both places are taken, a more skilled enemy replaces the least skilled one. The rest fight your allies, or circle 1.5–2.5 km from you until a place opens or an ally comes into range.
 
 When every hostile in a squadron is down, the next squadron arrives after 3.5 seconds. Each enemy shot down by you or an ally awards 500 points. Hostiles lost to terrain clear their slot without awarding points. The HUD shows the current round and remaining hostiles.
 
-Completing rounds 20, 40, 60, and each subsequent multiple of 20 while alive restores hull, cannon ammo, and missile ammo for you and surviving allies in flight. A player crash still uses the sandbox respawn and preserves the current round.
+Completing rounds 20, 40, 60, and each subsequent multiple of 20 while alive restores hull, cannon ammo, and missile ammo for you and surviving allies in flight. AI jets never run out of either. A player crash still uses the sandbox respawn and preserves the current round.
 
-One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, range, and remaining hull. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Missiles chase the engine exhaust, not the middle of the aircraft, and must pass close to it to explode: about five meters for enemy missiles, six for allied ones and eight for yours. A hard turn drags many of them past your tail. Flying straight does not. The alarm stops when the last missile loses track or detonates.
+One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, range, and remaining hull. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Missiles chase the engine exhaust, not the middle of the aircraft, and must pass close to it to explode: about four meters for enemy missiles against you, six for allied ones and eight for yours. A hard turn drags many of them past your tail. Flying straight does not. The alarm stops when the last missile loses track or detonates.
 
 Press **RSB** (click the right stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each AI missile already tracking your jet has an independent **90% chance** to chase a flare instead. Your own missiles fall for a flare only **10%** of the time, whatever the target. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
 
 Every jet can release flares once every **four seconds**, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown. Novices never dodge or release flares.
 
-All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. AI missiles, allied and enemy, turn 20% slower than yours. Your missiles also have a 30% larger hitbox and enemy missiles a 20% smaller one. That covers the fuse, the missile body and the blast radius. Allied missiles keep the normal size. The cannon fires along the nose, including while holding the target camera. Your rounds fly at 1800 m/s, so a crossing target needs lead. When your missile detonates, **MISSILE HIT** confirms actual damage with a sharp blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
+All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. AI missiles, allied and enemy, turn 20% slower than yours. Your missiles also have a 30% larger hitbox and enemy missiles a 20% smaller one. That covers the fuse, the missile body and the blast radius. Allied missiles keep the normal size. Your own aircraft is a 20% smaller target than an AI jet, for cannon rounds, missile fuses and collisions. AI jets lock you and launch in 30% less time than against each other, set by `PLAYER_LOCK_TIME` in [targeting](../scripts/weapons/targeting.gd). No AI jet or ground launcher fires a missile from closer than 1500 m, at anyone. This leaves time to dodge and makes for long flights to watch. `AI_MIN_RANGE` in [missile](../scripts/weapons/missile.gd) sets it. Your own missiles and all cannon have no minimum range. The cannon fires along the nose, including while holding the target camera. Your rounds fly at 1800 m/s, so a crossing target needs lead. When your missile detonates, **MISSILE HIT** confirms actual damage with a sharp blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
 
 Each missile leaves a [thick gray smoke trail](../scripts/fx/missile_trail.gd) that follows its turns, widens and disperses over six seconds. The animated exhaust shortens after the initial boost. Ignition plays at the launcher, while a separate 3D motor sound follows the missile and shifts pitch as it approaches or moves away. Missiles that reach the ground or the sea burst at the surface.
 
@@ -42,15 +42,23 @@ The kill counts and radar releases the aircraft at the moment of defeat. The wre
 
 ### Pilot behavior
 
-| AI skill | Pursuit and breakaway | Dodges a missile | Extra time holding full lock | Cannon bursts |
+| AI skill | Pursuit and breakaway | Dodges a missile | Extra time holding full lock, 30% less against you | Cannon bursts |
 | --- | --- | --- | --- | --- |
 | Novice | Follows old sightings, retreats for 5.5 s and reacts late to the ground while chasing | Never | 4.5 s | Rare, within 420 m |
 | Pilot | Leads turns, opens space for 2.8 s when outmaneuvered and anticipates terrain | 50% | 1.85 s | Regular, within 790 m |
 | Ace | Cuts across the flight path, breaks for 1.4 s and anticipates terrain | 80% | 0.85 s | Frequent, within 875 m |
 
-Allied and enemy aircraft share the [pilot profiles](../scripts/ai/enemy_pilot.gd). They supply stick, throttle, brake and trigger inputs to the same jet scene as the player. Each jet uses its aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker, ammunition, cooldowns and reload. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity.
+Allied and enemy aircraft share the [pilot profiles](../scripts/ai/enemy_pilot.gd). They supply stick, throttle, brake and trigger inputs to the same jet scene as the player. Each jet uses its aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker range, cooldowns and reload. Only their ammunition is unlimited. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity.
 
 Pilot and Ace roll once for each missile they notice. On a success they stop chasing and turn across its path until it loses track or detonates. Dodging beats most shots from the side or head-on. A missile from behind is only shaken by a hard turn that starts early enough.
+
+**Turning.** Pilots roll until their target is above them and then pull, because [pushing the nose down](#aircraft-handling) is slower. They only push toward something less than 17 degrees off the nose, or while rolling upright to get away from the ground. `PUSH_ANGLE` sets the limit.
+
+**Breaking off.** An enemy has to leave the chase after one to three attacks, chosen at random each time. A cannon burst or a missile counts as one. It then turns away for 4 to 9 seconds, less for better pilots, or flies a climb, dive or sprint from the list below. Allies keep chasing. Attack runs on surface units end by themselves. A mission can set `breaks_off` to false on a pilot and decide this itself, as Broken Wing does while the ace hunts Heron.
+
+**Near misses.** Enemies chasing you also fire short bursts that streak past you on purpose. These rounds never hit, cost no ammunition and do not count as attacks. The `PAST` constants set how often and from how far.
+
+**Fights between AI jets** last longer because their cannon and missiles do half damage to each other. Damage to you and to ground and naval units is not reduced. See `DUEL_DAMAGE` in [target.gd](../scripts/weapons/target.gd).
 
 #### Preset moves
 
@@ -151,7 +159,7 @@ on_signal(pilot.order_finished, next_phase)
 - **Holding fire:** set `hold_fire` to stop a pilot from shooting. It works with every order and stays set until you clear it.
 - **Preset moves** are only flown when free or attacking a jet.
 - **Route points** count as reached at any height, because jets climb over hills on the way. Points too close to the ground are raised to 260 m above it. Points less than 450 m from the edge of the map or 300 m from the ceiling are moved inside, with an error in the log.
-- **Attacking the player** counts toward the limit of six hunters. An ordered jet replaces one that chose the player itself. If all six are under orders, it circles until a place is free.
+- **Attacking the player** counts toward the limit of two hunters. An ordered jet replaces one that chose the player itself. If both are under orders, it circles until a place is free.
 
 Orders work the same for complete and distant jets.
 
@@ -218,10 +226,10 @@ raider.pilot.attack(depot)
 | `tank` | 6 | 200 | No |
 | `apc` | 3 | 150 | No |
 | `aa` | 3 | 250 | Gun, up to 1.7 km |
-| `sam` | 3 | 300 | Missiles, from 0.5 to 3.2 km, every 9 s |
+| `sam` | 3 | 300 | Missiles, from 1.5 to 3.2 km, every 9 s |
 | `patrol_boat` | 9 | 400 | Gun, up to 1.5 km |
 
-A missile does 3 points and a cannon round 1, or 0.75 from an enemy.
+A missile does 3 points. A cannon round does 1 from the player, 0.8 from an allied jet, and 0.6 from an enemy jet or any surface unit.
 
 - **Named units** work with `unit("id")`, `protect()`, `on_destroyed()`, `on_health_below()`, `on_reached()` and cutscenes, like jets. The world emits `surface_lost` when one is destroyed. The wreck stays, and ships sink.
 - **Either side** can own any unit. Allied sites shoot at enemy jets, and allied units show in cyan on the HUD.
@@ -352,6 +360,8 @@ Two things differ from Ace Combat 7 on purpose. Its MiG-21bis pitches 8% and rol
 
 The sheet has no match for control weight, throttle response, energy bleed in turns and stall behavior. Those values are tuned by feel, between the F-35A and the MiG-21bis for most of the newer jets.
 
+**Pitching down** turns at 60% of these rates, and High-G turns only work while pulling up. This holds for every jet, so the quick way to turn in any direction is to roll and pull. `PITCH_DOWN_RATE` in the flight controller sets it.
+
 Gravity and air resistance matter moderately. The constants sit at the top of the [flight controller](../scripts/player/jet_controller.gd):
 
 - **Dives** build speed, up to 12% above the afterburner top speed. Drag bleeds the excess off after you level out.
@@ -384,7 +394,7 @@ The lower-right **GUN** and **MSL** counters show remaining ammunition. **MSL** 
 
 Within 2 km of a target ahead, the **GUN** reticle shows where rounds fired now will pass relative to it, allowing for its speed and current turn. Put the reticle on the target rather than the nose. It turns amber when a round would hit. With no target in range, a small marker shows the nose line.
 
-**DMG** starts at 0% and reaches 100% at destruction. Red fills your aircraft's silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. A cannon hit costs one point, or 0.75 from an enemy, and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
+**DMG** starts at 0% and reaches 100% at destruction. Red fills your aircraft's silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. Your cannon hits cost one point, those of an enemy 0.6, and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
 
 ### Taking hits
 
@@ -502,6 +512,7 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 - **One-shots in the world** go through `AudioBank.play_at()`. `reach` is the distance in metres at which the sound starts to fade. Up to 24 play at once, and a nearer sound replaces the farthest. A limiter on the Master bus prevents clipping.
 - **Impacts** differ for ground, sea, airbursts and missile hits. Set `surface` on the [explosion](../scripts/fx/explosion.gd) before adding it to the scene. A destroyed jet explodes audibly at once, burns as it falls, then explodes again.
+- **Size** of the blasts is set by the constants at the top of the explosion script, for near and distant jets alike. A blast right beside the camera stays smaller, so it does not white out the view.
 - **[Flybys](../scripts/fx/flyby.gd)** shift the engine pitch of AI jets and missiles, and play a rush of air when one passes close to the camera at high relative speed.
 - **Cannon** fire is a loop held while the trigger is down, followed by an echo. Enemy rounds crack as they pass the camera, thud into the ground and clang on the hull. Hits on you use their own sounds, four alternating `armor_strike` recordings for cannon rounds and `airframe_crunch` for missiles, and play at full volume. The hit marker tone only confirms your own hits.
 
@@ -530,7 +541,7 @@ godot --headless --path . --fixed-fps 60 res://tests/surface.tscn
 godot --headless --path . --fixed-fps 60 res://tests/broken_wing.tscn
 ```
 
-All but the daylight checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, and `phases`, `retries`, `flown` or `guide` for the eighth.
+All but the daylight checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, and `phases`, `retries`, `flown` or `guide` for the eighth.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

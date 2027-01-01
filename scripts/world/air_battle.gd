@@ -11,6 +11,7 @@ const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const FAR_MESH := preload("res://scripts/world/far_jet_mesh.gd")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
+const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 
 const DETAILED := 24
 const DETAIL_SLACK := 8 # Stops jets at the boundary from switching back and forth.
@@ -22,7 +23,7 @@ const MISSILE_STEP_TICKS := 3
 const MAX_FULL_MISSILES := 10
 const VAPOR_RANGE := 1200.0 # In large battles. Trails fade out over the last quarter.
 const BURNER := 0.4 # Matches battle_motion.gdshaderinc.
-const PLAYER_HUNTERS := 6
+const PLAYER_HUNTERS := 2
 const ORDERED_RANK := 100 # Above every skill level.
 const WRECK_TIME := 2.6
 const MAX_BLASTS := 256
@@ -146,6 +147,7 @@ class FarMissile:
 	var life := 9.0
 	var flight_time := 0.0
 	var hit_scale := 1.0
+	var from_ai_jet := false
 	var slot: int
 
 
@@ -394,7 +396,7 @@ func _exit_tree() -> void:
 
 func shoot_down(jet: CharacterBody3D) -> void:
 	if jet.health > 0:
-		_blast(jet.global_position, 1.7, "ground_impact" if jet.global_position.y >= 2.2 else "water_impact")
+		_blast(jet.global_position, EXPLOSION.CRASH, "ground_impact" if jet.global_position.y >= 2.2 else "water_impact")
 		retire(jet)
 		return
 	# Leave the airframe tumbling on its last course until it explodes.
@@ -405,9 +407,9 @@ func shoot_down(jet: CharacterBody3D) -> void:
 	batch.write(slot, jet.global_transform,
 		Color(-0.12, 0.0, [-1.0, 1.0].pick_random() * randf_range(0.75, 1.8), 2.0 + fall),
 		Color(motion.x, motion.y, motion.z, now))
-	_blast(jet.global_position, 0.6, "airframe_kill")
+	_blast(jet.global_position, EXPLOSION.MISSILE_KILL, "airframe_kill")
 	var end := _falling(jet.global_position, motion, fall)
-	draw_blast(end, 2.1, fall)
+	draw_blast(end, EXPLOSION.PLANE, fall)
 	_wrecks.append({"batch": batch, "slot": slot, "until": now + fall + 0.1, "end": end})
 	retire(jet)
 
@@ -450,13 +452,14 @@ func wants_light_missile(shooter: Node3D, target: Node3D) -> bool:
 	return not shooter.detailed or get_tree().get_node_count_in_group("missiles") >= MAX_FULL_MISSILES
 
 
-func launch(from: Transform3D, speed: float, target: Node3D, hit_scale := 1.0) -> void:
+func launch(from: Transform3D, speed: float, target: Node3D, hit_scale := 1.0, from_ai_jet := false) -> void:
 	var missile := FarMissile.new()
 	missile.position = from.origin
 	missile.direction = -from.basis.z
 	missile.speed = speed
 	missile.target = target
 	missile.hit_scale = hit_scale
+	missile.from_ai_jet = from_ai_jet
 	missile.slot = _missile_batch.take()
 	_missiles.append(missile)
 	_draw_missile(missile)
@@ -498,7 +501,7 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 		return false
 	if missile.position.y < 0.0 or (missile.position.y < summit \
 			and missile.position.y < terrain.clearance_height(missile.position.x, missile.position.z)):
-		_blast(missile.position, 0.85, "ground_impact" if missile.position.y >= 0.0 else "water_impact")
+		_blast(missile.position, EXPLOSION.MISSILE_MISS, "ground_impact" if missile.position.y >= 0.0 else "water_impact")
 		return false
 	missile.speed = minf(missile.speed + MISSILE.ACCEL * (1.25 if missile.flight_time < MISSILE.BOOST_TIME else 0.7) * delta, MISSILE.MAX_SPEED)
 	if not is_instance_valid(missile.target) or not missile.target.alive:
@@ -510,8 +513,8 @@ func _step_missile(missile: FarMissile, delta: float) -> bool:
 	var closest := MISSILE.closest_pass(target, previous, missile.position, delta)
 	var on_surface := target.is_in_group("surface")
 	if not on_surface and closest.distance_to(point) < MISSILE.fuse_radius(target) * missile.hit_scale:
-		var hit: bool = target.is_aircraft and target.take_damage(MISSILE.DAMAGE, true)
-		_blast(closest, 1.6 if hit else 0.85, "missile_impact" if hit else "explosion")
+		var hit: bool = target.is_aircraft and target.take_damage(TARGET.damage_to(target, MISSILE.DAMAGE, missile.from_ai_jet), true)
+		_blast(closest, EXPLOSION.MISSILE_HIT if hit else EXPLOSION.MISSILE_MISS, "missile_impact" if hit else "explosion")
 		return false
 	var turn_rate := MISSILE.SURFACE_TURN_RATE if on_surface else MISSILE.AI_TURN_RATE
 	var desired := (point - missile.position).normalized()
@@ -530,7 +533,7 @@ func _strikes_surface_unit(missile: FarMissile, from: Vector3) -> bool:
 	if target.dead or closest.distance_to(hull) > target.hit_radius:
 		return false
 	target.take_damage(MISSILE.DAMAGE, true)
-	_blast(closest, 1.6, "missile_impact")
+	_blast(closest, EXPLOSION.MISSILE_HIT, "missile_impact")
 	return true
 
 

@@ -11,6 +11,8 @@ signal lock_lost()
 @export var cone_degrees := 20.0
 @export var lock_time := 0.65
 
+## Share of the usual time an AI jet needs to lock the player and launch.
+const PLAYER_LOCK_TIME := 0.7
 # Large battles pick from a random sample of this many contacts.
 const MAX_CANDIDATES := 48
 
@@ -72,7 +74,7 @@ func _physics_process(delta: float) -> void:
 	# Missile lock builds only while the tracked target is inside the seeker cone.
 	var in_seeker := _is_valid_target(tracked, cone_degrees * 1.4, max_range)
 	if in_seeker:
-		lock_strength = minf(lock_strength + delta / lock_time, 1.0)
+		lock_strength = minf(lock_strength + delta / (lock_time * lock_pace()), 1.0)
 		_beep_timer -= delta
 		if not jet.pilot and _beep_timer <= 0.0:
 			_beep_timer = 0.1 if lock_strength < 1.0 else 0.34
@@ -85,6 +87,10 @@ func _physics_process(delta: float) -> void:
 		lock_strength = maxf(lock_strength - delta * 1.2, 0.0)
 		if _locked and lock_strength < 1.0:
 			_locked = false
+
+
+func lock_pace() -> float:
+	return PLAYER_LOCK_TIME if jet.pilot and tracked == jet.battle.player else 1.0
 
 
 func has_firing_lock() -> bool:

@@ -1,6 +1,7 @@
 extends Node3D
-## Cannon with tracers, limited only by its ammunition. The player's rounds take time
-## to arrive and the HUD predicts where they land. AI rounds hit at once.
+## Cannon with tracers, limited only by its ammunition, which never runs out for AI jets.
+## The player's rounds take time to arrive and the HUD predicts where they land. AI rounds
+## hit at once.
 
 signal ammo_changed(count: int)
 
@@ -15,7 +16,10 @@ const ROUND_SPEED := 1800.0
 const TARGET_HIT_RADIUS := 10.5 # For jets and balloons.
 const NEAR_MISS_RADIUS := 45.0
 const DAMAGE := 1.0
-const ENEMY_DAMAGE := 0.75
+const ENEMY_DAMAGE := 0.6
+const ALLY_DAMAGE := 0.8
+## Rounds fired past the player for show miss by this much, in metres.
+const PAST_MARGIN := Vector2(13.0, 24.0)
 
 @export var jet: Node3D
 
@@ -33,6 +37,8 @@ var _flash_material: ShaderMaterial
 var _muzzle_points: Array[Marker3D] = []
 var _muzzle_flashes: Array[MeshInstance3D] = []
 var _rounds: Array[Round] = []
+var _past_side := Vector2.RIGHT # Where the current burst passes the player.
+var _past_rng := RandomNumberGenerator.new() # Keeps the show out of the gameplay rolls.
 
 
 ## A player round in flight.
@@ -117,8 +123,12 @@ func _physics_process(delta: float) -> void:
 
 	if jet.dead:
 		return
-	if jet.fire_gun and _timer <= 0.0:
+	if _timer > 0.0:
+		return
+	if jet.fire_gun:
 		_fire()
+	elif jet.fire_past and is_instance_valid(jet.targeting.tracked):
+		_fire_past(jet.targeting.tracked)
 
 
 func cease_fire() -> void:
@@ -139,17 +149,26 @@ func far_fire(delta: float) -> void:
 	var target: Variant = jet.targeting.tracked
 	while _timer <= 0.0 and ammo > 0:
 		_timer += FIRE_INTERVAL
-		ammo -= 1
+		_spend_round()
 		if not is_instance_valid(target) or target.dead:
 			return
 		var forward: Vector3 = -jet.global_basis.z
 		var offset: Vector3 = TARGET.hull_point(target, jet.global_position, jet.global_position + forward * MAX_RANGE) - jet.global_position
 		if offset.dot(forward) > 0.0 and offset.cross(forward).length() < target.hit_radius:
-			target.take_damage(_damage())
+			target.take_damage(_damage(target))
 
 
-func _damage() -> float:
-	return ENEMY_DAMAGE if jet.is_enemy else DAMAGE
+## An AI jet draws a fresh stock after its last round, as every jet does with missiles.
+func _spend_round() -> void:
+	ammo -= 1
+	if ammo == 0 and jet.pilot:
+		ammo = MAX_AMMO
+
+
+func _damage(target: Node3D) -> float:
+	if not jet.pilot:
+		return DAMAGE
+	return TARGET.damage_to(target, ENEMY_DAMAGE if jet.is_enemy else ALLY_DAMAGE, true)
 
 
 func get_aim_ray() -> Dictionary:
@@ -208,7 +227,7 @@ func _step_rounds(delta: float) -> void:
 			_rounds.remove_at(i)
 			if is_instance_valid(shot.tracer):
 				shot.tracer.queue_free()
-			struck.take_damage(_damage())
+			struck.take_damage(_damage(struck))
 			AudioBank.play_ui("hit", 0.08, -9.0)
 			_spawn_spark(strike, Vector3.UP)
 		elif shot.travelled >= shot.reach:
@@ -226,7 +245,7 @@ func _fire() -> void:
 	if ammo <= 0:
 		return
 	_timer = FIRE_INTERVAL
-	ammo -= 1
+	_spend_round()
 	ammo_changed.emit(ammo)
 
 	var space := get_world_3d().direct_space_state
@@ -268,7 +287,7 @@ func _fire() -> void:
 					end_pos = closest
 
 	if hit_target != null and is_instance_valid(hit_target):
-		hit_target.take_damage(_damage())
+		hit_target.take_damage(_damage(hit_target))
 		_spawn_spark(end_pos, Vector3.UP)
 	elif jet.pilot and not hit.is_empty():
 		_strike_ground(hit)
@@ -289,6 +308,33 @@ func _fire() -> void:
 		shot.ground = hit
 		shot.tracer = _spawn_tracer(start, travel, distance, distance / ROUND_SPEED)
 		_rounds.append(shot)
+	_show_shot(muzzle)
+
+
+## A round that streaks close past the player and never hurts. It costs no ammunition.
+func _fire_past(prey: Node3D) -> void:
+	_timer = FIRE_INTERVAL
+	var from: Vector3 = get_aim_ray().origin
+	var spot: Vector3 = prey.current_position()
+	spot += prey.path_ahead(from.distance_to(spot) / ROUND_SPEED)
+	if _burst_left <= 0.0:
+		_past_side = Vector2.from_angle(_past_rng.randf() * TAU) * _past_rng.randf_range(PAST_MARGIN.x, PAST_MARGIN.y)
+	var side := _past_side + Vector2(_past_rng.randf_range(-3.0, 3.0), _past_rng.randf_range(-3.0, 3.0))
+	var view := Basis.looking_at(spot - from, jet.global_basis.y if absf((spot - from).normalized().dot(jet.global_basis.y)) < 0.98 else jet.global_basis.x)
+	var direction := from.direction_to(spot + view * Vector3(side.x, side.y, 0.0))
+	var end := from + direction * MAX_RANGE
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, end, 1))
+	if not hit.is_empty():
+		end = hit.position
+		_strike_ground(hit)
+	_crack_past_camera(from, end)
+	var muzzle := _next_muzzle()
+	var start := muzzle.global_position
+	_spawn_tracer(start, start.direction_to(end), start.distance_to(end), start.distance_to(end) / ROUND_SPEED)
+	_show_shot(muzzle)
+
+
+func _show_shot(muzzle: Node3D) -> void:
 	_flash.position = muzzle.position
 	_flash_time = 0.055
 	_burst_left = FIRE_INTERVAL * 1.8

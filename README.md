@@ -63,7 +63,7 @@ Each has its own speed, turn rate, stall and control weight.
 | Respawn at once after a crash (not in missions) | R | Back |
 | Pause and settings | Esc | Start |
 
-Braking while you pull hard makes a tighter High-G turn, at the cost of speed.
+Braking while you pull up hard makes a tighter High-G turn, at the cost of speed. Pitching down turns much slower and has no High-G turn, so roll first and pull.
 
 ## Run it
 

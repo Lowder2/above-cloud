@@ -5,6 +5,14 @@ const BLAST_SHADER := preload("res://shaders/blast.gdshader")
 # Each one lights the scene and runs several particle systems.
 const MAX_ACTIVE_IN_LARGE_BATTLE := 10
 
+## Values for blast_scale. The fireball reaches about 30 m per unit.
+const PLANE := 4.6 # A falling wreck.
+const CRASH := 4.0 # A jet that flew into something.
+const MISSILE_HIT := 4.2
+const MISSILE_MISS := 1.9
+const MISSILE_KILL := 1.5 # Smaller, so that the falling wreck stays visible.
+const BESIDE_CAMERA := 2.0 # The most when it goes off right next to the view.
+
 enum Surface { AIR, GROUND, WATER }
 
 static var _active := 0
@@ -34,7 +42,9 @@ func _ready() -> void:
 		return
 	var viewer := get_viewport().get_camera_3d()
 	if viewer:
-		_glare = lerpf(0.3, 1.0, smoothstep(25.0, 110.0, viewer.global_position.distance_to(global_position)))
+		var clear := smoothstep(25.0, 110.0, viewer.global_position.distance_to(global_position))
+		_glare = lerpf(0.3, 1.0, clear)
+		blast_scale = lerpf(minf(blast_scale, BESIDE_CAMERA), blast_scale, clear)
 	_build_particles(true, 0.70, 49.0, 2.8, 9.0)
 	_build_particles(false, 2.8, 16.0, 6.0, 12.0)
 	_build_debris()
@@ -43,7 +53,7 @@ func _ready() -> void:
 
 	_key_light = OmniLight3D.new()
 	_key_light.light_color = Color(1.0, 0.62, 0.24)
-	_key_light.light_energy = (42.0 if missile_hit else 14.0) * blast_scale * _glare
+	_key_light.light_energy = (42.0 if missile_hit else 14.0) * minf(blast_scale, 2.5) * _glare
 	_key_light.omni_range = 90.0 * blast_scale
 	_key_light.shadow_enabled = true
 	add_child(_key_light)
@@ -136,12 +146,13 @@ func _build_fragments() -> void:
 	streaks.lifetime = 0.7
 	streaks.explosiveness = 1.0
 	streaks.one_shot = true
-	streaks.visibility_aabb = AABB(Vector3.ONE * -145.0, Vector3.ONE * 290.0)
+	var reach := maxf(blast_scale * 0.5, 1.0) # They always fly out of the fireball.
+	streaks.visibility_aabb = AABB(Vector3.ONE * -145.0 * reach, Vector3.ONE * 290.0 * reach)
 	streaks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var process := ParticleProcessMaterial.new()
 	process.spread = 180.0
-	process.initial_velocity_min = 55.0
-	process.initial_velocity_max = 125.0
+	process.initial_velocity_min = 55.0 * reach
+	process.initial_velocity_max = 125.0 * reach
 	process.gravity = Vector3.DOWN * 19.0
 	process.particle_flag_align_y = true
 	process.scale_min = 0.45
@@ -151,7 +162,7 @@ func _build_fragments() -> void:
 	process.color_ramp = ramp
 	streaks.process_material = process
 	var shard := BoxMesh.new()
-	shard.size = Vector3(0.7, 9.0, 0.7)
+	shard.size = Vector3(0.7, 9.0, 0.7) * reach
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/glow.gdshader")
 	material.render_priority = 103

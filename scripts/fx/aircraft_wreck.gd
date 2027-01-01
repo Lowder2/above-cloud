@@ -77,7 +77,7 @@ func _explode(surface: EXPLOSION.Surface) -> void:
 	var boom := EXPLOSION.new()
 	boom.surface = surface
 	boom.position = position
-	boom.blast_scale = 2.1
+	boom.blast_scale = EXPLOSION.PLANE
 	boom.wreck_blast = true
 	get_parent().add_child(boom)
 	queue_free()

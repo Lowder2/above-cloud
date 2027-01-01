@@ -95,7 +95,7 @@ func _launch() -> void:
 	# Always launch faster than the firing aircraft so the missile streaks cleanly ahead.
 	var launch_speed := maxf(jet.speed + 95.0, 320.0)
 	if jet.pilot and jet.battle.wants_light_missile(jet, jet.targeting.tracked):
-		jet.battle.launch(spawn, launch_speed, jet.targeting.tracked, MISSILE_RULES.ENEMY_HIT_SCALE if jet.is_enemy else 1.0)
+		jet.battle.launch(spawn, launch_speed, jet.targeting.tracked, MISSILE_RULES.ENEMY_HIT_SCALE if jet.is_enemy else 1.0, true)
 		_spend_round()
 		return
 
@@ -107,6 +107,7 @@ func _launch() -> void:
 		missile.hit_scale = missile.PLAYER_HIT_SCALE
 	elif jet.is_enemy:
 		missile.hit_scale = missile.ENEMY_HIT_SCALE
+	missile.from_ai_jet = jet.pilot != null
 	missile.target_group = jet.target_group
 	missile.collision_mask = jet.weapon_mask
 	missile.add_to_group("missiles")

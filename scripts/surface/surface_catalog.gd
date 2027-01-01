@@ -52,7 +52,7 @@ const KINDS := {
 const DEFENSES := {
 	"flak": {"range": 1700.0, "delay": 1.2, "burst": 14, "interval": 0.08, "pause": 2.2, "spread": 0.016},
 	"deck_gun": {"range": 1500.0, "delay": 1.6, "burst": 8, "interval": 0.16, "pause": 2.2, "spread": 0.013},
-	"missiles": {"range": 3200.0, "min_range": 500.0, "delay": 2.5, "pause": 9.0},
+	"missiles": {"range": 3200.0, "delay": 2.5, "pause": 9.0},
 }
 
 

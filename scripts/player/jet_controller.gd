@@ -18,12 +18,16 @@ const STAGE := preload("res://scripts/world/stage.gd")
 const FLARE_COOLDOWN := 4.0
 const PLAYER_HEALTH := 18
 const AI_HEALTH := 6
+## Size of the player's hull for cannon rounds, missile fuses and collisions. AI jets use 1.
+const PLAYER_HITBOX := 0.8
 const SPEED_MIN := 48.0
 const SPEED_IDLE := 166.67  # 600 km/h Ace Combat idle cruise speed.
 const STALL_SPEED := 88.0
 const STALL_RECOVER_SPEED := 102.0
 const SPEED_MAX := 372.0
 const SPEED_AB := 505.0
+## Pushing the nose down turns slower than pulling it up, and only pulling allows High-G.
+const PITCH_DOWN_RATE := 0.6
 const HOMING_RATE := 0.35 # How hard the edge of the map turns jets back, in radians per second.
 const BODY_VAPOR_SPEED_START := 150.0
 const BODY_VAPOR_SPEED_FULL := 240.0
@@ -56,8 +60,10 @@ const KNOCK_DAMPING := 13.0
 # What target.gd asks for, along with health, velocity and the functions below.
 const is_aircraft := true
 const needs_lock := true
-const hit_radius := GUN.TARGET_HIT_RADIUS
 const half_length := 0.0
+var hitbox := PLAYER_HITBOX
+var hit_radius: float:
+	get: return GUN.TARGET_HIT_RADIUS * hitbox
 
 var stage: STAGE # Set by the world before the jet enters the tree.
 var model: Node3D
@@ -128,6 +134,7 @@ var is_enemy := false
 var target_group: StringName = &"targets"
 var weapon_mask := 1 | 8
 var fire_gun := false
+var fire_past := false # Harmless rounds past the player, see the pilot.
 var fire_missile := false
 var drop_flares := false
 var flare_cooldown := 0.0
@@ -176,6 +183,7 @@ func configure_ai(difficulty: int, aircraft_id: String, terrain: Node3D, hostile
 	# Called before entering the tree, so only the player owns a camera and probe.
 	pilot = AI_PILOT.new(difficulty, aircraft_id, terrain)
 	is_enemy = hostile
+	hitbox = 1.0
 	max_health = AI_HEALTH
 	if is_enemy:
 		target_group = &"friendlies"
@@ -220,7 +228,7 @@ func apply_aircraft(aircraft_id: String) -> void:
 	var col_node := get_node_or_null("Collision") as CollisionShape3D
 	if col_node != null and col_node.shape is BoxShape3D:
 		var box := col_node.shape.duplicate() as BoxShape3D
-		box.size = spec.get("collision_size", box.size)
+		box.size = spec.get("collision_size", box.size) * hitbox
 		col_node.shape = box
 		col_node.position = spec.get("collision_offset", Vector3.ZERO)
 
@@ -515,6 +523,7 @@ func _read_controls(delta: float) -> void:
 		_thrust = clampf(flown_by.power, 0.0, 1.0)
 		_brake = clampf(-flown_by.power, 0.0, 1.0)
 		fire_gun = flown_by.fire_gun
+		fire_past = flown_by.fire_past and pilot != null
 		fire_missile = flown_by.fire_missile
 		drop_flares = flown_by.drop_flares
 	else:
@@ -562,10 +571,11 @@ func _update_turn_rates(delta: float) -> void:
 
 	# Ace Combat-style arcade handling parameterized per aircraft:
 	# - Best, sharpest pitch/turn rate is at lower combat/corner speed.
-	# - Holding airbrake while turning triggers a High-G Turn: sharper turn, heavy speed bleed.
+	# - Holding airbrake while pulling up triggers a High-G Turn: sharper turn, heavy speed bleed.
+	# - Pushing the nose down is slower and has no High-G Turn, so roll first and pull.
 	# - High speed widens the turn and stiffens pitch slightly.
 	# - Near/in stall, controls turn heavy and mushy.
-	var high_g_factor := _brake * clampf(absf(_pitch_cmd) * 1.25, 0.0, 1.0)
+	var high_g_factor := _brake * clampf(_pitch_cmd * 1.25, 0.0, 1.0)
 	if stalling:
 		high_g_factor = 0.0
 	var turn_curve := lerpf(1.0, _turn_curve_min, smoothstep(_corner_speed, _speed_ab, speed))
@@ -580,6 +590,8 @@ func _update_turn_rates(delta: float) -> void:
 		roll_curve *= lerpf(0.65, 1.0, low_t)
 
 	var pitch_target := _pitch_cmd * _pitch_rate * turn_curve
+	if _pitch_cmd < 0.0:
+		pitch_target *= PITCH_DOWN_RATE
 	var roll_target := _roll_cmd * _roll_rate * roll_curve
 	var yaw_target := _yaw_cmd * _yaw_rate * turn_curve
 
@@ -669,10 +681,10 @@ func _handle_energy(delta: float) -> void:
 	speed = move_toward(speed, target_speed, rate * delta)
 
 	# Gravity slows a climb and speeds up a dive. Hard turns add G induced drag.
-	# High-G turns (holding airbrake while pitching hard) bleed substantial extra airspeed.
+	# High-G turns (holding airbrake while pulling hard) bleed substantial extra airspeed.
 	var high_g_drag := 0.0
 	if not stalling and braking > 0.05:
-		high_g_drag = braking * absf(_pitch_cmd) * (24.0 + speed * 0.14) * _high_g_drag_mult
+		high_g_drag = braking * maxf(_pitch_cmd, 0.0) * (24.0 + speed * 0.14) * _high_g_drag_mult
 	speed -= forward.y * GRAVITY_PULL * delta
 	speed -= maxf(g_load - 1.0, 0.0) * _g_drag * delta
 	speed -= high_g_drag * delta
@@ -816,6 +828,7 @@ func _crash() -> void:
 	dead = true
 	fire_missile = false
 	fire_gun = false
+	fire_past = false
 	drop_flares = false
 	set_deferred("collision_layer", 0)
 	var impact_speed := speed
@@ -839,7 +852,7 @@ func _crash() -> void:
 	else:
 		model.visible = false
 		var boom := EXPLOSION.new()
-		boom.blast_scale = 1.7
+		boom.blast_scale = EXPLOSION.CRASH
 		boom.surface = EXPLOSION.Surface.GROUND if global_position.y >= 2.2 else EXPLOSION.Surface.WATER
 		# The blast picks its sound position on entering the tree.
 		boom.position = global_position
