@@ -178,6 +178,7 @@ func retire(jet: CharacterBody3D) -> void:
 	jets.erase(jet)
 	near.erase(jet)
 	hunters.erase(jet)
+	_swaps.erase(jet)
 	_leave_far(jet)
 
 

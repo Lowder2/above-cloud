@@ -52,6 +52,7 @@ func _run() -> void:
 		await _small_battle()
 		await _thousand_jets()
 		await _swapping()
+		await _lost_in_line()
 		await _far_combat()
 	if _wants("waves"):
 		await _wave_change()
@@ -122,6 +123,15 @@ func _swapping() -> void:
 	battle._sort_by_distance()
 	await _step(40)
 	_check("The player's target is always complete", not is_instance_valid(jet) or jet.detailed)
+
+
+## A jet lost while it waits for its full model leaves the queue with it.
+func _lost_in_line() -> void:
+	var lost: CharacterBody3D = battle.far[0]
+	battle._swaps.append(lost)
+	lost.free()
+	_check("A lost jet gives up its place in line", battle._swaps.all(func(jet): return is_instance_valid(jet)))
+	await _step(3)
 
 
 func _far_combat() -> void:

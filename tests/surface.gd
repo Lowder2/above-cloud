@@ -1,6 +1,6 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/surface.tscn.
-## Add -- --part=units, player, strike, defense, battle or mission to run one part.
+## Add -- --part=units, player, water, strike, defense, battle or mission to run one part.
 
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
@@ -36,7 +36,7 @@ func _wants(part: String) -> bool:
 
 func _run() -> void:
 	seed(5505)
-	for part: Array in [["units", _units], ["player", _player], ["strike", _strike], ["defense", _defense], ["battle", _battle]]:
+	for part: Array in [["units", _units], ["player", _player], ["water", _water], ["strike", _strike], ["defense", _defense], ["battle", _battle]]:
 		if _wants(part[0]):
 			await _load()
 			await part[1].call()
@@ -247,6 +247,21 @@ func _player() -> void:
 		await get_tree().physics_frame
 	_check("Buildings are solid", crashed[0])
 	await _clear_away([hall, careless])
+
+
+## A missile that goes under before it is armed bursts on the sea, not on the seabed.
+func _water() -> void:
+	for height in [25.0, 40.0, 300.0]:
+		player.global_transform = Transform3D(Basis(Vector3.RIGHT, -1.2), SEA + Vector3(6200, height, -2000))
+		player.fire_missile = true
+		await _step(1)
+		player.fire_missile = false
+		var missile := get_tree().get_first_node_in_group("missiles")
+		var burst := [INF]
+		missile.resolved.connect(func(_hit): burst[0] = missile.global_position.y)
+		await _step_until(func(): return burst[0] != INF, 4.0)
+		_check("Fired at the sea from %d m, a missile bursts at %.1f m" % [height, burst[0]], absf(burst[0]) < 0.5)
+		await _step(120)
 
 
 ## Orders are the only thing that sends a pilot after a surface unit.
@@ -464,7 +479,8 @@ func _mission() -> void:
 	await _step(2)
 	_check("Then comes the raid", world.phase == "defend" and world.unit("home").health == world.DEPOT_HULL)
 
-	# Leave the raiders alone.
+	# Leave the raiders alone. The depot's own gun sometimes stops all four.
+	world.unit("home_aa").take_damage(99.0)
 	player.set_physics_process(false)
 	player.position = Vector3(-5000, 2500, 3000)
 	world.unit("wingman").pilot.follow_route([Vector3(-5000, 2500, 3000)], 300.0, 0.0, true)
