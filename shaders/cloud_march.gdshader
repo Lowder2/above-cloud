@@ -6,7 +6,7 @@ render_mode unshaded, blend_disabled;
 
 #include "res://shaders/clouds.gdshaderinc"
 
-const float FADE_START = 22000.0;
+const float FADE_START = 0.61; // Share of the range at which low cloud begins to fade out.
 
 const float SEARCH = 2.3; // Clear air is crossed in steps this much longer.
 
@@ -24,6 +24,7 @@ uniform float history_weight;
 uniform float stride_scale = 1.0;
 uniform int max_steps = 96;
 uniform int light_steps = 5;
+uniform int high_steps = 12;
 
 float henyey(float cosine, float g) {
 	float g2 = g * g;
@@ -45,7 +46,7 @@ float sun_depth(vec3 point, float dither, float blur) {
 	return depth * CLOUD_EXTINCTION;
 }
 
-vec4 march(vec3 ray, float dither) {
+vec4 march_low(vec3 ray, float dither) {
 	vec2 slab = cloud_slab(eye, ray);
 	if (slab.y <= slab.x) {
 		return vec4(0.0, 0.0, 0.0, 1.0);
@@ -103,8 +104,54 @@ vec4 march(vec3 ray, float dither) {
 	// Close the last 1% so thick cloud is fully opaque.
 	float opacity = clamp((1.0 - transmittance) / 0.99, 0.0, 1.0);
 	float distance_km = light.z / max(1.0 - transmittance, 0.0001);
-	float fade = 1.0 - smoothstep(FADE_START * 0.001, CLOUD_RANGE * 0.001, distance_km);
+	float range_km = cloud_range(eye.y) * 0.001;
+	float fade = 1.0 - smoothstep(FADE_START * range_km, range_km, distance_km);
 	return vec4(light * fade, 1.0 - opacity * fade);
+}
+
+// Streaks are wide and thin, so a few steps that grow with the distance will do. They light evenly
+// enough to guess the cloud towards the sun from the height.
+vec4 march_high(vec3 ray, vec2 slab, float dither) {
+	float cosine = dot(ray, cloud_sun);
+	float phase_1 = min(mix(henyey(cosine, -0.22), henyey(cosine, 0.72), 0.55), 3.0); // Or the sun would white out half the view.
+	float phase_2 = mix(henyey(cosine, -0.10), henyey(cosine, 0.35), 0.55);
+	const float NEAR = 500.0;
+	float growth = pow((slab.y + NEAR) / (slab.x + NEAR), 1.0 / float(high_steps));
+	float from = slab.x;
+	vec3 light = vec3(0.0);
+	float transmittance = 1.0;
+	for (int i = 0; i < high_steps; i++) {
+		float stride = (from + NEAR) * (growth - 1.0);
+		float t = from + stride * dither;
+		from += stride;
+		vec3 point = eye + ray * t;
+		float density = high_cloud_density(point);
+		if (density <= 0.0) {
+			continue;
+		}
+		float depth = density * CLOUD_EXTINCTION * (HIGH_TOP - point.y) * 0.5 / max(cloud_sun.y, 0.2);
+		float sun = phase_1 * exp(-depth) + phase_2 * 0.52 * exp(-depth * 0.28) + 0.30 * exp(-depth * 0.06);
+		float absorbed = transmittance * (1.0 - exp(-density * CLOUD_EXTINCTION * stride));
+		absorbed *= 1.0 - smoothstep(HIGH_RANGE * 0.5, HIGH_RANGE, t);
+		light += vec3(sun, 0.85, t * 0.001) * absorbed;
+		transmittance -= absorbed;
+	}
+	return vec4(light, transmittance);
+}
+
+vec4 over(vec4 front, vec4 back) {
+	return vec4(front.rgb + back.rgb * front.a, front.a * back.a);
+}
+
+vec4 march(vec3 ray, float dither) {
+	vec4 low = march_low(ray, dither);
+	vec2 slab = high_cloud_slab(eye, ray);
+	bool above = eye.y > CLOUD_TOP; // Then high cloud comes first, if a ray meets both.
+	if (slab.y <= slab.x || cloud_high * cloud_amount <= 0.0 || (!above && low.a < 0.01)) {
+		return low;
+	}
+	vec4 high = march_high(ray, slab, dither);
+	return above ? over(high, low) : over(low, high);
 }
 
 vec2 reproject(vec3 ray, float distance_m) {

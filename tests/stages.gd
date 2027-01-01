@@ -114,7 +114,7 @@ func _worst_gap() -> float:
 func _archipelago() -> void:
 	var same := HEIGHTS.all(func(point): return absf(world.terrain.sample_height(point[0], point[1]) - point[2]) < 0.001)
 	_check("The archipelago keeps its heights", same)
-	_check("The archipelago keeps its bounds and spawn", world.stage.half_width == 6800.0 and world.stage.ceiling == 4300.0
+	_check("The archipelago keeps its bounds and spawn", world.stage.half_width == 6800.0 and world.stage.ceiling == 12000.0
 		and world.stage.return_point == Vector3(0, 950, 0) and player.spawn_transform == Transform3D(Basis.IDENTITY, Vector3(0, 640, 5820)))
 	_check("Without solid objects, clearance is the ground", HEIGHTS.all(func(point):
 		var ground: float = world.terrain.sample_height(point[0], point[1])
@@ -173,6 +173,21 @@ func _ceiling() -> void:
 		player.global_transform = Transform3D(Basis(Vector3.BACK, deg_to_rad(roll)), Vector3.UP * start)
 		await _step(300)
 		_check("Above the ceiling at %d deg of bank the nose drops: %.0f m" % [roll, player.position.y - start], player.position.y < start - 20.0)
+	# Straight up with the afterburner lit, and the stick anywhere.
+	var highest := 0.0
+	Input.action_press("throttle_up")
+	for stick in [0.0, 0.25, 0.5, 0.75, 1.0]:
+		player.respawn()
+		player.invulnerable = INF
+		player.global_transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.UP * (world.stage.ceiling - 1500.0))
+		player.speed = 500.0
+		Input.action_press("pitch_up", stick)
+		for i in 1200:
+			await _step(1)
+			highest = maxf(highest, player.position.y - world.stage.ceiling)
+	Input.action_release("pitch_up")
+	Input.action_release("throttle_up")
+	_check("Nobody gets far above the ceiling: %d m" % highest, highest > 50.0 and highest < 1100.0)
 	player.respawn()
 
 

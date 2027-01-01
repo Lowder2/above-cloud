@@ -22,6 +22,9 @@ const VIEWS := [
 	["down", Vector3(600, 3650, 900), -74.0, 0.0, 0.0, 0.0],
 	["shadows", Vector3(-1500, 900, 5200), -14.0, 0.0, 0.0, 0.0],
 	["moving", Vector3(300, 1900, 3000), 2.0, 24.0, 0.0, 300.0],
+	["high_below", Vector3(0, 7900, 4000), 24.0, 218.0, 0.0, 0.0],
+	["high_inside", Vector3(0, 9100, 4000), 2.0, 60.0, -8.0, 0.0],
+	["high_above", Vector3(0, 10300, 4000), -14.0, 20.0, 0.0, 300.0],
 	["cockpit", Vector3(300, 1900, 3000), 2.0, 24.0, 0.0, 0.0],
 ]
 
@@ -63,7 +66,8 @@ func _run() -> void:
 	jet.model.set_afterburner(1.0)
 	for cover: String in world.BATTLEGROUND.CLOUDS:
 		world.set_clouds(cover)
-		await _check_density(world.clouds, cover)
+		await _check_density(world.clouds, cover, Vector3(-7000.0, 1300.0, -2500.0), Vector2(14000.0, 1850.0), 0.1)
+		await _check_density(world.clouds, cover + ", high", Vector3(-30000.0, 8500.0, -11000.0), Vector2(60000.0, 1400.0), 0.01)
 	world.set_clouds("scattered")
 	for view: Array in VIEWS:
 		if not _only.is_empty() and view[0] not in _only:
@@ -86,10 +90,9 @@ func _run() -> void:
 	get_tree().quit()
 
 
-func _check_density(clouds: Node3D, cover: String) -> void:
+## visible is the density that counts as cloud.
+func _check_density(clouds: Node3D, cover: String, origin: Vector3, extent: Vector2, visible: float) -> void:
 	const SIZE := 64
-	const ORIGIN := Vector3(-7000.0, 1300.0, -2500.0)
-	const EXTENT := Vector2(14000.0, 1850.0)
 	clouds.set_physics_process(false) # Hold the drift still while reading back.
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i.ONE * SIZE
@@ -98,8 +101,8 @@ func _check_density(clouds: Node3D, cover: String) -> void:
 	rect.size = Vector2.ONE * SIZE
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://tests/cloud_probe.gdshader")
-	material.set_shader_parameter("origin", ORIGIN)
-	material.set_shader_parameter("extent", EXTENT)
+	material.set_shader_parameter("origin", origin)
+	material.set_shader_parameter("extent", extent)
 	rect.material = material
 	viewport.add_child(rect)
 	add_child(viewport)
@@ -112,12 +115,12 @@ func _check_density(clouds: Node3D, cover: String) -> void:
 		for x in SIZE:
 			var u := (x + 0.5) / SIZE
 			var v := (y + 0.5) / SIZE
-			var felt: float = clouds.density_at(ORIGIN + Vector3(u * EXTENT.x, v * EXTENT.y, u * EXTENT.x * 0.37))
+			var felt: float = clouds.density_at(origin + Vector3(u * extent.x, v * extent.y, u * extent.x * 0.37))
 			worst = maxf(worst, absf(felt - image.get_pixel(x, y).r))
-			filled += int(felt > 0.1)
+			filled += int(felt > visible)
 	viewport.queue_free()
 	clouds.set_physics_process(true)
-	var passed := worst < 0.06 and (filled == 0 if cover == "clear" else filled > 60)
+	var passed := worst < visible * 0.6 and (filled == 0 if cover.begins_with("clear") else filled > 60)
 	print("CLOUDS %s %s: density matches shader, worst difference %.3f, %d of %d points in cloud" % ["PASS" if passed else "FAIL", cover, worst, filled, SIZE * SIZE])
 
 

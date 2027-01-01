@@ -15,7 +15,8 @@ const SECTORS := 9
 ## Jets that cross them are turned back.
 ## See "Stages" in docs/PROJECT_GUIDE.md for what limits the size.
 @export_range(3000.0, 50000.0, 50.0) var half_width := 6800.0
-@export var ceiling := 4300.0
+## Jets that climb past it are pushed down again, and none gets more than about 650 m higher.
+@export var ceiling := 12000.0
 @export var spawn := Vector3(0.0, 640.0, 5820.0)
 ## Compass direction the player starts in. 0 is north, along -Z.
 @export_range(0.0, 360.0) var spawn_heading := 0.0

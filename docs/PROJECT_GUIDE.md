@@ -321,7 +321,7 @@ To make a new one, duplicate the archipelago, change it, and create a scene whos
 | `clearance_height()` | The ground or the object on top of it | Impacts of distant jets, missiles and wrecks, and squad spawns |
 | `safe_height()` | The same, with objects 50 m wider | Pullouts and low passes |
 
-**Fog** is set for a High view distance and the other levels of that option scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea mirrors the stage's own sky colors. `cloud_cover` on the root of a scene sets the clouds and, with them, adjusts the haze, the waves and the light.
+**Fog** is set for a High view distance and the other levels of that option scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea mirrors the stage's own sky colors. Above 1500 m the haze thins out as the camera climbs, or the ground would vanish from high up. See `thinning()` in the [daylight](../scripts/world/daylight.gd) script, and set its `haze` instead of the fog density of the environment. `cloud_cover` on the root of a scene sets the clouds and, with them, adjusts the haze, the waves and the light.
 
 **Size.** The flight area is a square, and `half_width` is the distance from the center to each side. The largest supported value is 50 km. Above 15 km a stage counts as `wide`, which changes how fights work there:
 
@@ -371,7 +371,7 @@ The first downloads its scans from Poly Haven when they are missing.
 godot --path . res://tests/scenery.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
 ```
 
-`--only=sea_low,land_mid` limits the views, `--hours=6.5,12,22` repeats them at other times, and `--hide=ocean` leaves a part out to see its cost. `--map=highlands` tours another map, `--clouds=storm` changes the weather, and `--presets` repeats the views in every preset.
+`--only=sea_low,land_mid` limits the views, `--hours=6.5,12,22` repeats them at other times, and `--hide=ocean` leaves a part out to see its cost. `--map=highlands` tours another map, `--clouds=storm` changes the weather, and `--presets` repeats the views in every preset. Every tour ends with `HIGH_VIEWS`, from the climb up to the ceiling.
 
 On an RTX 4060 laptop at 1440p Ultra, the GPU takes 2.6 to 3.7 ms for these views of the archipelago, 1.5 to 2.1 ms for the ocean, 3.0 to 4.8 ms for the farmland and 2.7 to 4.3 ms for the highlands. A dogfight of 192 AI jets runs at about 95 to 115 frames per second on every map, limited by the CPU.
 
@@ -455,7 +455,8 @@ Gravity and air resistance matter moderately. The constants sit at the top of th
 
 - **Dives** build speed, up to 12% above the afterburner top speed. Drag bleeds the excess off after you level out.
 - **Climbs** cost speed. On afterburner even a near-vertical climb holds more than 90% of top speed. At idle throttle, steep climbs approach the stall.
-- **Thin air** weakens acceleration from 1500 m upward, by 45% at the ceiling.
+- **Height** barely matters. Every jet turns and rolls the same all the way up. Only acceleration weakens, from 6000 m upward and by 15% at the ceiling.
+- **The ceiling** is the stage's `ceiling`, 12000 m unless it says otherwise. That is about where players report that Ace Combat 7 forces a stall, a little below its hard limit near 13000 m. Above it the HUD warns, top speed drops by 18%, and the nose is pushed down harder with every metre. Even a vertical climb ends about 650 m higher.
 - **Top speed** is approached gradually, because thrust fades over the last 400 km/h.
 
 ### Swing wings
@@ -581,13 +582,15 @@ To see a first start again, rename `user://settings.cfg`.
 
 ## Clouds
 
-One layer of drifting cumulus sits between 1350 m and 3100 m. Its shape comes from three tiling noise textures in `assets/clouds/`, built by a [bake script](../assets/clouds/source/bake.py) that needs Python, NumPy and Pillow. Run `python assets/clouds/source/bake.py weather` to rebake one of them, then let Godot reimport it.
+There are two layers. Drifting cumulus sits between 1350 m and 3100 m. High above it, between 8600 m and 9800 m, lie thin streaks of ice cloud along the wind, which blows four times as fast up there. They are at most 4.5% as dense as cumulus, so jets fly through them nearly undisturbed, and they cast no shadows.
 
-`set_cover()` sets how much of the sky they fill. The shader global `cloud_cover` and the script hold the same three numbers, which [battlegrounds](#battlegrounds) take from `CLOUDS`. Even a low deck leaves about a quarter of the sky open.
+Their shapes come from three tiling noise textures in `assets/clouds/`, built by a [bake script](../assets/clouds/source/bake.py) that needs Python, NumPy and Pillow. Run `python assets/clouds/source/bake.py weather` to rebake one of them, then let Godot reimport it.
+
+`set_cover()` sets how much of the sky they fill: three numbers for the cumulus and one for the high layer. The shader globals `cloud_cover` and `cloud_high` and the script hold the same numbers, which [battlegrounds](#battlegrounds) take from `cover` and `high` in `CLOUDS`. Even a low deck leaves about a quarter of the sky open.
 
 Each frame is drawn in four steps:
 
-1. The [march](../shaders/cloud_march.gdshader) renders the clouds into a buffer at 34% to 60% of the screen resolution and blends it with the reprojected previous frames. Its noise is only meant to be seen after about 15 frames of blending.
+1. The [march](../shaders/cloud_march.gdshader) renders the clouds into a buffer at 34% to 60% of the screen resolution and blends it with the reprojected previous frames. Its noise is only meant to be seen after about 15 frames of blending. High cloud takes a few steps of its own in the same pass. Cumulus is drawn up to 36 km away, and up to 60 km seen from high up.
 2. The [shadow map](../shaders/cloud_shadow.gdshader) records how much sun gets through the layer over 22 km around the camera. It updates every sixth frame.
 3. The [god rays](../shaders/cloud_rays.gdshader) follow each view ray through the air at a quarter of the resolution and record how much of it the sun reaches, using the shadow map below the layer and a short march inside it. The Low preset skips them.
 4. The [composite](../shaders/cloud_composite.gdshader) lays clouds, shadows and god rays over the opaque scene. Aircraft inside the layer get their own short march, so they sink into cloud at the right depth.
@@ -598,7 +601,7 @@ Things to know when changing them:
 - **Shape changes go in two places:** `cloud_density()` in the include and `density_at()` in the script. The cloud check below fails if they differ.
 - **God ray strength** is `RAY_ENERGY` in the script for lit air and `ray_shade` in the composite for shaded air. `CLOUD_HAZE` in the include sets how quickly shafts build up with distance.
 - **Reflection probes** must exclude `RENDER_LAYER`, because the composite only suits the main camera.
-- **Cost** is set by `QUALITY` in the script: buffer scale, step length, step limit, light samples and god ray steps.
+- **Cost** is set by `QUALITY` in the script: buffer scale, step length, step limit, light samples, god ray steps and steps through high cloud.
 
 [Cloud check](../tests/clouds.gd) captures fixed views, reports frame times and compares the two densities at every level of cover. It needs a graphical renderer. Run it alone when measuring:
 

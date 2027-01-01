@@ -1,5 +1,5 @@
 extends MeshInstance3D
-## One drifting cloud layer: marched at reduced resolution, accumulated over frames,
+## Two drifting cloud layers, billows below and thin streaks far above them: marched at reduced resolution, accumulated over frames,
 ## and sampled on the CPU by the jets that fly through it.
 ##
 ## Each frame a small SubViewport marches the clouds and blends in the last frame's result.
@@ -13,6 +13,16 @@ const WEATHER_TILE := 34000.0
 const SHAPE_TILE := 5600.0
 const DETAIL_TILE := 780.0
 const WIND := Vector3(5.0, 0.0, 2.8)
+## The high layer. See clouds.gdshaderinc.
+const HIGH_BOTTOM := 8600.0
+const HIGH_TOP := 9800.0
+const HIGH_DENSITY := 0.045
+const HIGH_WEATHER_TILE := 71000.0
+const HIGH_STREAK := Vector2(27000.0, 4300.0)
+const HIGH_FIBER := Vector2(6400.0, 830.0)
+const HIGH_THREAD := Vector2(2300.0, 290.0)
+const HIGH_WIND := Vector2(0.8725, 0.4886)
+const HIGH_DRIFT := 4.0
 const RENDER_LAYER := 2
 const SHAPE_SIZE := 128
 const DETAIL_SIZE := 64
@@ -25,15 +35,17 @@ const HISTORY_WEIGHT := 0.93
 const RAY_SCALE := 0.25
 const RAY_ENERGY := 1.1
 
-## Buffer scale, step length, most steps, light samples and god ray steps for Low to Ultra.
+## Buffer scale, step length, most steps, light samples, god ray steps and steps through high
+## cloud for Low to Ultra.
 const QUALITY := [
-	[0.34, 1.7, 56, 3, 8],
-	[0.5, 1.35, 72, 4, 10],
-	[0.5, 1.0, 96, 5, 14],
-	[0.6, 0.85, 120, 6, 18],
+	[0.34, 1.7, 56, 3, 8, 4],
+	[0.5, 1.35, 72, 4, 10, 6],
+	[0.5, 1.0, 96, 5, 14, 7],
+	[0.6, 0.85, 120, 6, 18, 12],
 ]
 
 const SCATTERED := Vector3(0.40, 0.86, 1.0)
+const SCATTERED_HIGH := 0.45
 
 static var _shape: PackedByteArray
 static var _detail: PackedByteArray
@@ -42,6 +54,8 @@ static var _current: Node3D # The layer that owns the shader globals.
 
 ## Where the weather map starts and finishes a cloud, and how tall they get. See set_cover().
 var cover := SCATTERED
+## Share of the sky under high cloud, from 0 to 1.
+var high := SCATTERED_HIGH
 var _textures := {}
 var _drift := Vector3.ZERO
 var _material: ShaderMaterial
@@ -65,7 +79,7 @@ func _ready() -> void:
 	_load_noise()
 	for global: String in _textures:
 		RenderingServer.global_shader_parameter_set(global, _textures[global])
-	set_cover(cover)
+	set_cover(cover, high)
 	_current = self
 
 	for i in 2:
@@ -234,11 +248,14 @@ static func _halton(index: int, base: int) -> float:
 
 ## How much of the sky is cloud. The weather map holds every value from 0 to 1 equally often.
 ## Clouds begin where it exceeds x and are fullest above y, and z scales how tall they get.
-func set_cover(new_cover: Vector3) -> void:
+## new_high is the share under high cloud. Without low cloud there is none of it either.
+func set_cover(new_cover: Vector3, new_high: float) -> void:
 	cover = new_cover
+	high = new_high
 	# Nothing reaches a cloudless sky, so it need not be drawn either.
 	visible = cover.x < 1.0
 	RenderingServer.global_shader_parameter_set("cloud_cover", cover)
+	RenderingServer.global_shader_parameter_set("cloud_high", high)
 	RenderingServer.global_shader_parameter_set("cloud_amount", 1.0 if visible else 0.0)
 	forget_history()
 
@@ -267,6 +284,7 @@ func set_quality(level: int, with_rays := true) -> void:
 		march.set_shader_parameter("stride_scale", preset[1])
 		march.set_shader_parameter("max_steps", preset[2])
 		march.set_shader_parameter("light_steps", preset[3])
+		march.set_shader_parameter("high_steps", preset[5])
 	_ray_steps = preset[4] if with_rays else 0
 	for rays in _rays:
 		rays.set_shader_parameter("steps", maxi(_ray_steps, 1))
@@ -276,6 +294,8 @@ func set_quality(level: int, with_rays := true) -> void:
 
 ## Matches cloud_density() in clouds.gdshaderinc.
 func density_at(point: Vector3) -> float:
+	if point.y > TOP:
+		return _high_density_at(point)
 	var height := (point.y - BOTTOM) / (TOP - BOTTOM)
 	if height <= 0.0 or height >= 1.0 or cover.x >= 1.0:
 		return 0.0
@@ -292,6 +312,25 @@ func density_at(point: Vector3) -> float:
 	var detail := _sample_volume(_detail, DETAIL_SIZE, p / DETAIL_TILE)
 	var bite := lerpf(detail, 1.0 - detail, smoothstep(0.05, 0.35, height))
 	return smoothstep(0.0, 0.34, _remap(base, bite * 0.52))
+
+
+## Matches high_cloud_density().
+func _high_density_at(point: Vector3) -> float:
+	var height := (point.y - HIGH_BOTTOM) / (HIGH_TOP - HIGH_BOTTOM)
+	if height <= 0.0 or height >= 1.0 or high <= 0.0 or cover.x >= 1.0:
+		return 0.0
+	var p := Vector2(point.x - _drift.x * HIGH_DRIFT, point.z - _drift.z * HIGH_DRIFT)
+	var weather := _sample_weather(p.x / HIGH_WEATHER_TILE, p.y / HIGH_WEATHER_TILE)
+	var coverage := smoothstep(0.82 - high, 1.32 - high, weather.x)
+	if coverage <= 0.0:
+		return 0.0
+	var along := p.dot(HIGH_WIND) + height * 1900.0
+	var across := p.dot(Vector2(-HIGH_WIND.y, HIGH_WIND.x)) + weather.y * 2600.0
+	var streak := _sample_volume(_shape, SHAPE_SIZE, Vector3(along / HIGH_STREAK.x, height * 0.11, across / HIGH_STREAK.y))
+	var fiber := _sample_volume(_detail, DETAIL_SIZE, Vector3(along / HIGH_FIBER.x, height * 0.35, across / HIGH_FIBER.y))
+	var thread := _sample_volume(_detail, DETAIL_SIZE, Vector3(along / HIGH_THREAD.x, height * 0.9, across / HIGH_THREAD.y))
+	var body := clampf(coverage + streak * 0.55 + fiber * 0.50 + thread * 0.28 - 1.18, 0.0, 1.0)
+	return body * body * smoothstep(0.0, 0.4, height) * (1.0 - smoothstep(0.5, 1.0, height)) * HIGH_DENSITY
 
 
 static func _remap(value: float, low: float) -> float:

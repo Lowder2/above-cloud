@@ -304,7 +304,16 @@ func _handling() -> void:
 		var climb := _hold(1000.0, 200.0, 80.0, 0.0, 1.0, 15.0)
 		var dive := _hold(1000.0, 200.0, -80.0, 0.0, 1.0, 15.0)
 		_check("%s climbs slower and dives faster than level: %d, %d, %d" % [id, climb, dive, level], climb < level * 0.96 and climb > level * 0.85 and dive > level * 1.08 and dive < level * 1.13)
-		_check("%s accelerates slower in thin air" % id, _hold(4000.0, 200.0, 0.0, 0.0, 1.0, 2.5) < _hold(1000.0, 200.0, 0.0, 0.0, 1.0, 2.5) - 50.0)
+		var top: float = player.stage.ceiling - 100.0
+		var gains := [_hold(1000.0, 200.0, 0.0, 0.0, 1.0, 2.5) - 200.0, _hold(top * 0.5, 200.0, 0.0, 0.0, 1.0, 2.5) - 200.0, _hold(top, 200.0, 0.0, 0.0, 1.0, 2.5) - 200.0]
+		_check("%s accelerates a little slower near the ceiling only: %d, %d, %d" % ([id] + gains), gains[1] == gains[0] and gains[2] < gains[0] * 0.95 and gains[2] > gains[0] * 0.8)
+		var climbs := [_hold(1000.0, 250.0, 80.0, 0.0, 1.0, 15.0), _hold(top, 250.0, 80.0, 0.0, 1.0, 15.0)]
+		_check("%s still climbs there at %d of %d m/s" % [id, climbs[1], climbs[0]], climbs[1] > climbs[0] * 0.9)
+		var turned: Array[float] = []
+		for height: float in [1000.0, top]:
+			_hold(height, 250.0, 0.0, 1.0, 0.6, 0.7)
+			turned.append(player._pitch_vel)
+		_check("%s turns as well up high" % id, absf(turned[1] - turned[0]) < 0.01)
 	_check("Turn rates stay near Ace Combat 7: %d and %d deg/s" % [turns.f35a, turns.mig21bis], absf(turns.f35a - 32.0) < 2.0 and absf(turns.mig21bis - 28.0) < 2.0)
 	_check("Newer jets turn between the MiG-21 and the F-35A: %s" % turns, ["mig29a", "f15c", "f14a", "typhoon"].all(func(id): return turns[id] > turns.mig21bis and turns[id] < turns.f35a))
 	player.apply_aircraft("f35a")

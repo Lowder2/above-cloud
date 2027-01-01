@@ -200,14 +200,14 @@ func _build_world() -> void:
 
 func _set_weather() -> void:
 	var weather: Dictionary = BATTLEGROUND.CLOUDS[cloud_cover]
-	clouds.set_cover(weather.cover)
+	clouds.set_cover(weather.cover, weather.high)
 	daylight.gloom = weather.gloom
 	ocean.set_water(minf(stage.sea_state * weather.sea, 1.5), stage.water_color, stage.bed_color)
 	_set_fog()
 
 
 func _set_fog() -> void:
-	environment.fog_density = stage.fog_density * FOG_QUALITY[Settings.graphics.distance] * BATTLEGROUND.CLOUDS[cloud_cover].haze
+	daylight.haze = stage.fog_density * FOG_QUALITY[Settings.graphics.distance] * BATTLEGROUND.CLOUDS[cloud_cover].haze
 
 
 ## Change the weather in flight, to an entry of CLOUDS in battleground.gd.
