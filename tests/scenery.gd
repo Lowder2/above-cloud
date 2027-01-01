@@ -2,7 +2,10 @@ extends Node
 ## Captures the sea, the land and the sky from fixed viewpoints and reports GPU time for each.
 ##   godot --path . res://tests/scenery.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
 ## Optional: --only=name1,name2 limits the views, --hours=6.5,12,22 repeats them at those times.
-## --hide=ocean,terrain,trees,clouds,shadows,probes leaves parts out, to see what each one costs.
+## --map=ocean, farmland or highlands tours that map, and --clouds=storm changes the weather.
+## --presets repeats the views in each of the conditions that the menu offers.
+## --set=property:value tries another value for a uniform of the ground.
+## --hide=ocean,terrain,trees,clouds,shadows,probes,course leaves parts out, to see what each one costs.
 ## Settings are changed for this run only and never saved.
 
 const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
@@ -28,6 +31,51 @@ const VIEWS := [
 	["fly_sea", Vector3(6200, 160, 3500), -3.0, 40.0, 300.0],
 ]
 
+## The same for the wide maps. "edge" looks out from the end of the flight area.
+const MAP_VIEWS := {
+	"archipelago": [
+		["low", Vector3(3300, 300, 6000), -6.0, 30.0],
+		["big_island", Vector3(30000, 500, 16000), -6.0, 120.0],
+		["wide", Vector3(0, 2500, 8000), -10.0, 20.0],
+		["high", Vector3(0, 4200, 0), -16.0, 300.0],
+		["edge", Vector3(0, 1100, -44800), -3.0, 0.0],
+	],
+	"ocean": [
+		["low", Vector3(0, 60, 0), -3.0, 30.0],
+		["mid", Vector3(0, 700, 0), -8.0, 218.0],
+		["high", Vector3(0, 3300, 0), -18.0, 30.0],
+		["edge", Vector3(44800, 1100, 0), -3.0, 270.0],
+	],
+	"farmland": [
+		["low", Vector3(900, 45, 3200), -5.0, 20.0],
+		["village", Vector3(-1100, 130, 2600), -12.0, 300.0],
+		["mid", Vector3(0, 400, 4200), -14.0, 15.0],
+		["river", Vector3(2600, 260, 900), -12.0, 80.0],
+		["hills", Vector3(-1500, 500, -1500), -10.0, 45.0],
+		["high", Vector3(0, 2000, 5820), -20.0, 0.0],
+		["horizon", Vector3(0, 1250, 5820), -5.0, 0.0],
+		["down", Vector3(0, 950, 2500), -75.0, 0.0],
+		["range", Vector3(-20000, 420, -24000), -6.0, 60.0],
+		["edge", Vector3(0, 1100, -44800), -3.0, 0.0],
+		["edge_high", Vector3(-31500, 4200, 31500), -9.0, 135.0],
+	],
+	"highlands": [
+		["spawn", Vector3(0, 900, 5820), -6.0, 0.0],
+		["lake", Vector3(-300, 130, 3000), 2.0, 5.0],
+		["slope", Vector3(-2300, 160, 1500), 2.0, 60.0],
+		["forest", Vector3(900, 50, 2200), -4.0, 330.0],
+		["peaks", Vector3(-1000, 1700, 3000), -10.0, 310.0],
+		["high", Vector3(0, 3300, 6200), -20.0, 0.0],
+		["down", Vector3(3200, 2200, -1000), -65.0, 0.0],
+		["far_valley", Vector3(-19000, 350, 9000), -2.0, 200.0],
+		["edge", Vector3(44800, 2300, 0), -5.0, 270.0],
+		["edge_high", Vector3(-31500, 4200, 31500), -9.0, 135.0],
+	],
+}
+
+var _map := ""
+var _presets := false
+var _tweaks := {}
 var _out := "user://scenery_shots"
 var _only := PackedStringArray()
 var _hours := PackedFloat64Array()
@@ -47,6 +95,12 @@ func _ready() -> void:
 			_only = argument.trim_prefix("--only=").split(",")
 		elif argument.begins_with("--hide="):
 			_hide = argument.trim_prefix("--hide=").split(",")
+		elif argument.begins_with("--map="):
+			_map = argument.trim_prefix("--map=")
+		elif argument == "--presets":
+			_presets = true
+		elif argument.begins_with("--set="):
+			_tweaks[argument.trim_prefix("--set=").get_slice(":", 0)] = str_to_var(argument.get_slice(":", 1))
 		elif argument.begins_with("--hours="):
 			_hours = argument.trim_prefix("--hours=").split_floats(",")
 		elif argument.begins_with("--size="):
@@ -54,7 +108,7 @@ func _ready() -> void:
 			_size = Vector2i(int(parts[0]), int(parts[1]))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
 	Settings.fullscreen = false
-	Settings.free_flight_hour = -1.0
+	Settings.battlegrounds.free_flight = {}
 	Settings.apply_settings()
 	get_window().borderless = true
 	get_window().size = _size
@@ -81,15 +135,24 @@ func _run() -> void:
 	for part in _hide:
 		match part:
 			"shadows": _world.sun.shadow_enabled = false
-			"trees":
-				for child in _world.terrain.get_children():
-					child.visible = not child is MultiMeshInstance3D
+			"trees": _world.terrain.scenery.hide()
 			"probes":
 				_world.probe.hide()
 				_world.jet.get_node("ReflectionProbe").hide()
+			"course":
+				for child in _world.get_children():
+					if child is StaticBody3D or (child is Node3D and child in _world.rings):
+						child.hide()
 			"ocean", "terrain", "clouds": _world.get(part).hide()
 			_: push_warning("Nothing called %s to hide." % part)
-	if _hours.is_empty():
+	for uniform: String in _tweaks:
+		_world.terrain.ground.material.set_shader_parameter(uniform, _tweaks[uniform])
+	if _presets:
+		for preset: Dictionary in _world.BATTLEGROUND.PRESETS:
+			_world.daylight.set_date(_world.BATTLEGROUND.YEAR, preset.month, preset.day, preset.hour)
+			_world.set_clouds(preset.clouds)
+			await _tour("_" + preset.name.to_snake_case())
+	elif _hours.is_empty():
 		await _tour("")
 	for hour in _hours:
 		_world.set_time(hour)
@@ -100,7 +163,7 @@ func _run() -> void:
 
 
 func _tour(suffix: String) -> void:
-	for view: Array in VIEWS:
+	for view: Array in MAP_VIEWS.get(_map, VIEWS):
 		if not _only.is_empty() and view[0] not in _only:
 			continue
 		var at: Vector3 = view[1]

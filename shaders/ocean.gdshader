@@ -9,10 +9,9 @@ render_mode specular_schlick_ggx, ambient_light_disabled;
 
 #include "res://shaders/sky_color.gdshaderinc"
 #include "res://shaders/clouds.gdshaderinc"
+#include "res://shaders/height_map.gdshaderinc"
 
 uniform sampler2DArray waves : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D shore_map : filter_linear, repeat_disable; // Height of the ground.
-uniform vec2 shore_size = vec2(0.0); // Side of the ground in metres and samples along it. 0 for open sea.
 uniform vec3 water_color : source_color = vec3(0.020, 0.105, 0.195); // Light that comes back out of deep water.
 uniform vec3 crest_color : source_color = vec3(0.030, 0.230, 0.290); // Through thin crests.
 uniform vec3 sand_color : source_color = vec3(0.66, 0.60, 0.46);
@@ -56,17 +55,6 @@ float wave_height(vec2 at, float tile, float angle, float time) {
 	return (height * 2.0 - 1.0) * PEAK * tile / 100.0;
 }
 
-float ground_height(vec2 at) {
-	if (shore_size.x <= 0.0) {
-		return -65.0;
-	}
-	vec2 uv = at / shore_size.x + 0.5;
-	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
-		return -65.0;
-	}
-	return textureLod(shore_map, (uv * (shore_size.y - 1.0) + 0.5) / shore_size.y, 0.0).r;
-}
-
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	// The rings widen with distance and cannot carry waves for long.
@@ -74,7 +62,7 @@ void vertex() {
 	lift = 0.0;
 	if (carry > 0.0) {
 		lift = wave_height(world_pos.xz, TILE.z, 0.5, TIME) * LIFT.x + wave_height(world_pos.xz, TILE.w, -0.35, TIME) * LIFT.y;
-		lift *= carry * sea_state * smoothstep(0.0, 9.0, -ground_height(world_pos.xz));
+		lift *= carry * sea_state * smoothstep(0.0, 9.0, -land_height(world_pos.xz));
 		VERTEX.y += lift;
 	}
 	NORMAL = vec3(0.0, 1.0, 0.0);
@@ -110,7 +98,7 @@ void fragment() {
 		slope += ripple.rg * STEEP.x;
 	}
 	slope *= wind;
-	float ground = ground_height(at);
+	float ground = land_height(at);
 	float depth = max(lift - ground, 0.0);
 	slope *= mix(0.35, 1.0, smoothstep(0.0, 7.0, depth));
 
@@ -134,7 +122,7 @@ void fragment() {
 	vec3 mirrored = sky_color(bounce);
 	// Clouds, straight from the map that places them.
 	vec2 overhead = at + bounce.xz / max(bounce.y, 0.05) * CLOUD_BOTTOM - cloud_drift.xz;
-	float cloudy = smoothstep(0.40, 0.80, textureLod(cloud_weather, overhead / CLOUD_WEATHER_TILE, 0.0).r) * cloud_amount;
+	float cloudy = smoothstep(cloud_cover.x, cloud_cover.y - 0.06, textureLod(cloud_weather, overhead / CLOUD_WEATHER_TILE, 0.0).r) * cloud_amount;
 	mirrored = mix(mirrored, cloud_color, cloudy * 0.45 * smoothstep(0.02, 0.30, bounce.y));
 
 	// Light inside the water: deep blue, greener where a crest is thin.
@@ -149,7 +137,7 @@ void fragment() {
 	// They come in groups, on the back of the long waves and under the strongest gusts.
 	float fold = short_wave.a * 0.8 * kept.y + long_wave.a * 0.75 + (gust - 0.75) * 0.30;
 	float foam = smoothstep(0.36, 0.60, fold * wind + (tear - 0.5) * 0.30) * 0.7;
-	if (ground > -7.0) {
+	if (ground > -7.0 && sea_state > 0.5) { // Rivers and lakes are too calm for surf.
 		// Breakers run up the beach and leave a white edge.
 		float ragged = (short_wave.b - 0.5) * 1.6 + (long_wave.b - 0.5) * 2.0 + (ripple.b - 0.5) * 0.8;
 		float line = sin(depth * 1.75 + TIME * 0.55 + ragged * 3.0);

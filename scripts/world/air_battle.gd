@@ -47,6 +47,7 @@ var far: Array[CharacterBody3D] = []
 ## Radar strokes for distant jets, two world XZ points each.
 var hostile_blips := PackedVector2Array()
 var allied_blips := PackedVector2Array()
+var blip_time := 0.4 # Seconds of flight that each stroke covers. The HUD sets it to suit the scale.
 ## Enemies currently after the player.
 var hunters: Array[CharacterBody3D] = []
 
@@ -79,7 +80,7 @@ class Batch:
 		node.multimesh.use_custom_data = true
 		node.multimesh.mesh = mesh
 		# Instances move in the shader, so the engine cannot cull by their bounds.
-		node.custom_aabb = AABB(Vector3.ONE * -20000.0, Vector3.ONE * 40000.0)
+		node.custom_aabb = AABB(Vector3.ONE * -100000.0, Vector3.ONE * 200000.0)
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_grow(slots)
 
@@ -207,6 +208,8 @@ func _flock(spec: Dictionary) -> Batch:
 	if not _flocks.has(spec.id):
 		var batch := Batch.new(FAR_MESH.build(spec), 128)
 		_flocks[spec.id] = batch
+		for material in batch.materials:
+			material.set_shader_parameter("marker_range", terrain.stage.marker_range) # Only the marker has it.
 		add_child(batch.node)
 	return _flocks[spec.id]
 
@@ -338,7 +341,7 @@ func _update_blips() -> void:
 		var point := Vector2(at.x, at.z)
 		var blips := hostile_blips if jet.is_enemy else allied_blips
 		blips.append(point)
-		blips.append(point + Vector2(motion.x, motion.z) * 0.4)
+		blips.append(point + Vector2(motion.x, motion.z) * blip_time)
 
 
 ## Only a few enemies may chase the player at once. When every place is taken, a better

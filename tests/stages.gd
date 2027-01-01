@@ -44,6 +44,7 @@ func _step(frames: int) -> void:
 
 func _run() -> void:
 	seed(2424)
+	Settings.battlegrounds.free_flight = {} # The island stage of the campaign.
 	if _wants("archipelago"):
 		await _load_stage(FLIGHT)
 		_archipelago()
@@ -174,33 +175,28 @@ func _ceiling() -> void:
 func _scenery() -> void:
 	var terrain: Node3D = world.terrain
 	var side: int = world.stage.resolution + 1
-	var heights: Image = terrain.height_texture().get_image()
+	var heights: Image = terrain._heights.get_image()
 	var step: float = world.stage.terrain_size / world.stage.resolution
 	var half: float = world.stage.terrain_size * 0.5
 	var worst := 0.0
 	for z in range(0, side, 7):
 		for x in range(0, side, 7):
-			worst = maxf(worst, absf(heights.get_pixel(x, z).r - terrain.sample_height(x * step - half, z * step - half)))
-	_check("The coast in the sea follows the ground", heights.get_width() == side and worst < 0.01)
-
-	# Corners of the drawn mesh, to see that nothing above the water was left out.
-	var drawn := {}
-	var trees := 0
-	for child in terrain.get_children():
-		if child is MultiMeshInstance3D:
-			trees += child.multimesh.instance_count
-		elif child is MeshInstance3D:
-			var arrays: Array = child.mesh.surface_get_arrays(0)
-			for index: int in arrays[Mesh.ARRAY_INDEX]:
-				var corner: Vector3 = child.position + arrays[Mesh.ARRAY_VERTEX][index]
-				drawn[Vector2i(roundi((corner.x + half) / step), roundi((corner.z + half) / step))] = true
+			worst = maxf(worst, absf(heights.get_pixel(x, z).r - terrain.surface_height(x * step - half, z * step - half)))
+	_check("The ground is drawn from the heights it is solid at", heights.get_width() == side and worst < 0.001)
+	var ground: Node3D = terrain.ground
+	ground.follow(Vector3.ZERO)
 	var missing := 0
-	for z in side:
-		for x in side:
-			if heights.get_pixel(x, z).r > -5.0 and not drawn.has(Vector2i(x, z)):
+	for z in range(0, side, 3):
+		for x in range(0, side, 3):
+			if heights.get_pixel(x, z).r > -5.0 and not range(ground._levels.size()).any(func(level):
+				var size: int = ground.CELLS << level
+				return ground._drawn.has(Vector3i(level, mini(x, side - 2) / size, mini(z, side - 2) / size))):
 				missing += 1
-	_check("All land and shallows are drawn, but not the deep seabed: %d of %d corners" % [drawn.size(), side * side], missing == 0 and drawn.size() < side * side * 0.8)
-	_check("Every tree found a place: %d" % trees, trees == world.stage.tree_count)
+	var area := 0.0
+	for key: Vector3i in ground._drawn:
+		area += pow(ground._size * (1 << key.x), 2.0)
+	_check("All land and shallows are drawn, but not the deep seabed: %d%% of it" % (area / pow(half * 2.0, 2.0) * 100.0), missing == 0 and area < pow(half * 2.0, 2.0) * 0.8)
+	_check("Trees stand around the view", terrain.scenery._layers.all(func(layer): return not layer.drawn.is_empty()))
 
 
 func _leave_map(bearing: float, angle: float) -> void:

@@ -2,15 +2,17 @@
 
 ![Four fighters in formation above the clouds](docs/images/banner.jpg)
 
-Above Cloud is an arcade air combat game in the spirit of Ace Combat, built with Godot 4.8. Pick a fighter, climb through volumetric clouds over an island chain, and fight anything from a one-on-one duel to a battle with 1000 AI jets.
+Above Cloud is an arcade air combat game in the spirit of Ace Combat, built with Godot 4.8. Pick a fighter, climb through volumetric clouds over islands, farmland or snowy mountains, and fight anything from a one-on-one duel to a battle with 1000 AI jets.
 
 It is a playable prototype. There is no download yet, but it [runs from the Godot editor](#run-it) in a few steps.
 
 ## Three ways to fly
 
 - **Campaign:** story missions with objectives, radio calls, cutscenes and checkpoints.
-- **Endless Dogfight:** wave after wave of enemies. You choose the number, aircraft and skill of both sides.
-- **Free Flight:** a relaxed course of nine gates and twelve practice balloons, by day, at sunrise, at sunset or at night.
+- **Endless Dogfight:** wave after wave of enemies, arriving from up to 50 km away. You choose the number, aircraft and skill of both sides.
+- **Free Flight:** a relaxed course of nine gates and twelve practice balloons.
+
+In the last two you also pick the battleground: islands, open ocean, farmland or snowy mountains, at any date and hour, from a clear sky to a storm. Nine presets, such as Golden Hour, Sea of Clouds and Full Moon, set the scene in one click.
 
 ![An F-15C locked onto a MiG-21 during a dogfight](docs/images/dogfight.jpg)
 

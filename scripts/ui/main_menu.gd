@@ -5,8 +5,10 @@ extends "res://scripts/ui/menu_page.gd"
 const MENU_SKY := preload("res://scripts/world/menu_sky.gd")
 const CAMPAIGN_MENU := preload("res://scripts/ui/campaign_menu.gd")
 const ENDLESS_MENU := preload("res://scripts/ui/endless_menu.gd")
-const FREE_FLIGHT_MENU := preload("res://scripts/ui/free_flight_menu.gd")
+const BATTLEGROUND_MENU := preload("res://scripts/ui/battleground_menu.gd")
 const SETTINGS_MENU := preload("res://scripts/ui/settings_menu.gd")
+const FREE_FLIGHT := {"scene": "res://scenes/flight/free_flight.tscn", "title": "FREE FLIGHT", "aircraft": [],
+	"detail": "Nine gates and twelve practice balloons. No enemies."}
 const FRONT_OFFSET := 0.3 # Keeps the fight clear of the list on the left.
 const BACKDROP_VOLUME := -11.0 # The fight stays in the background.
 
@@ -31,14 +33,19 @@ func _ready() -> void:
 	add_child(sky)
 	_build_front()
 	_add_page("campaign", "CAMPAIGN", "Story missions with objectives, radio calls and checkpoints.", CAMPAIGN_MENU)
-	_add_page("endless", "ENDLESS DOGFIGHT", "Wave after wave of enemies. You choose the size and skill of both sides.", ENDLESS_MENU)
-	_add_page("free_flight", "FREE FLIGHT", "A relaxed course of gates and practice balloons, at any time of day.", FREE_FLIGHT_MENU)
+	_add_page("endless", "ENDLESS DOGFIGHT", "Wave after wave of enemies. You choose both sides, the map and the weather.", ENDLESS_MENU)
+	_add_page("free_flight", "FREE FLIGHT", "A relaxed course of gates and practice balloons, on any map and at any time of day.", BATTLEGROUND_MENU)
+	pages.free_flight.sortie = FREE_FLIGHT
+	_add_endless_ground()
 	_add_entry("hangar", "HANGAR", "Look at your aircraft up close and choose the one you fly.", _visit_hangar)
 	_add_page("settings", "SETTINGS", "Graphics, sound and the list of controls.", SETTINGS_MENU)
 	_add_entry("quit", "QUIT", "Leave the game.", get_tree().quit)
 	# A missed turn in the hangar leads back to the page the flight was set up on.
-	var from: String = Global.sortie.get("page", "")
+	var flown := Global.sortie
+	var from: String = flown.get("page", "")
 	Global.sortie = {}
+	if from == "endless_ground":
+		pages.endless_ground.sortie = flown
 	if pages.has(from):
 		open_page(from)
 	else:
@@ -109,14 +116,36 @@ func _add_page(id: String, title: String, hint: String, script: GDScript) -> voi
 	_add_entry(id, title, hint, open_page.bind(id))
 	var page: Control = script.new()
 	page.closed.connect(_show_front.bind(id))
-	if page.has_signal("chosen"):
-		page.chosen.connect(func(sortie: Dictionary): _prepare(sortie.merged({"page": id})))
+	if id != "endless" and page.has_signal("chosen"):
+		page.chosen.connect(func(sortie: Dictionary): _prepare(sortie.merged({"page": id}, true)))
+	_place_page(id, page)
+
+
+func _place_page(id: String, page: Control) -> void:
+	if page is BATTLEGROUND_MENU:
+		page.previewed.connect(sky.preview)
 	add_child(page)
 	pages[id] = page
 
 
+## The second step of Endless Dogfight, after both sides are set up.
+func _add_endless_ground() -> void:
+	var ground := BATTLEGROUND_MENU.new()
+	ground.mode = "endless"
+	ground.closed.connect(open_page.bind("endless"))
+	ground.chosen.connect(func(sortie: Dictionary): _prepare(sortie.merged({"page": "endless_ground"}, true)))
+	_place_page("endless_ground", ground)
+	pages.endless.chosen.connect(func(sortie: Dictionary):
+		ground.sortie = sortie
+		open_page("endless_ground"))
+
+
 func open_page(id: String) -> void:
 	_front.hide()
+	for page: Control in pages.values():
+		page.hide()
+	if not pages[id] is BATTLEGROUND_MENU:
+		sky.end_preview()
 	sky.offset = 0.0
 	pages[id].open()
 
@@ -125,6 +154,7 @@ func _show_front(focused: String) -> void:
 	for page: Control in pages.values():
 		page.hide()
 	_front.show()
+	sky.end_preview()
 	sky.offset = FRONT_OFFSET
 	entries[focused].grab_focus.call_deferred()
 
@@ -144,5 +174,5 @@ func _unhandled_input(event: InputEvent) -> void:
 	for id: String in pages:
 		if pages[id].visible:
 			AudioBank.play_ui("click")
-			_show_front(id)
+			pages[id].closed.emit()
 			return

@@ -1,0 +1,33 @@
+[gd_resource type="Resource" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/stage.gd" id="1_stage"]
+[ext_resource type="Image" path="res://stages/farmland_height.exr" id="2_height"]
+[ext_resource type="Texture2D" path="res://stages/fields.png" id="4_fields"]
+[ext_resource type="Texture2D" path="res://stages/fields_color.png" id="5_colors"]
+[ext_resource type="Image" path="res://stages/field_spots.exr" id="6_spots"]
+
+[resource]
+script = ExtResource("1_stage")
+title = "Farmland"
+radius = 45000.0
+radar_range = 60000.0
+terrain_size = 131072.0
+resolution = 2048
+mirrored = true
+heightmap = ExtResource("2_height")
+heightmap_low = 0.0
+heightmap_high = 1.0
+trees = 420.0
+broadleaf = true
+beaches = false
+fields = ExtResource("4_fields")
+field_colors = ExtResource("5_colors")
+field_spots = ExtResource("6_spots")
+sea_state = 0.2
+water_color = Color(0.05, 0.1, 0.11, 1)
+bed_color = Color(0.25, 0.23, 0.15, 1)
+latitude = 47.0
+longitude = 2.0
+horizon_color = Color(0.7, 0.78, 0.85, 1)
+fog_color = Color(0.64, 0.71, 0.78, 1)
+fog_density = 0.00015

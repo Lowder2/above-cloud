@@ -1,6 +1,6 @@
 # Above Cloud project guide
 
-Above Cloud is a Godot 4.8 arcade flight prototype. The main menu has a page each for the **Campaign**, **Endless Dogfight** and **Free Flight**. Set up the flight there, choose your aircraft in the [hangar](#menus-hangar-and-loading), then take off. In **Free Flight**, pick a time of day, fly through nine gates for 250 points each and shoot twelve hovering practice balloons for 100 points each. Gates count once and can be taken in any order. The last gate displays a completion message and you can keep flying. A crash respawns the jet at the original spawn with full hull and ammunition. Score and objective progress persist across a respawn. **Restart Flight** starts a fresh run in the current mode.
+Above Cloud is a Godot 4.8 arcade flight prototype. The main menu has a page each for the **Campaign**, **Endless Dogfight** and **Free Flight**. Set up the flight there, choose your aircraft in the [hangar](#menus-hangar-and-loading), then take off. Both open modes let you [choose the battleground](#battlegrounds): a map, a date and time, and the clouds. In **Free Flight**, fly through nine gates for 250 points each and shoot twelve hovering practice balloons for 100 points each. Gates count once and can be taken in any order. The last gate displays a completion message and you can keep flying. A crash respawns the jet at the original spawn with full hull and ammunition. Score and objective progress persist across a respawn. **Restart Flight** starts a fresh run in the current mode.
 
 ## Endless Dogfight
 
@@ -12,7 +12,7 @@ Choose **Endless Dogfight** in the main menu. The two lists control AI jets only
 - **Progressive** enemy flights start at Novice. Pilot enters the mix in round 11 and Ace in round 31. Named skill choices stay fixed. To repeat the same matchup, choose a named skill for each flight and turn off enemy growth.
 - **Choose Aircraft** saves the setup for restarts and later sessions and opens the hangar. **Reset Defaults** restores the original matchup in the editor. **Back**, Esc or gamepad B returns to the main menu and discards changes.
 
-Both sides arrive in four-jet wing formations at random positions and heights. Leftover jets form a smaller squad, and models and skills are mixed within enemy squads. Enemies start 2.6–4.2 km away, usually ahead of you. Allies start much closer.
+Both sides arrive in four-jet wing formations at random positions and heights. Leftover jets form a smaller squad, and models and skills are mixed within enemy squads. The first enemy squad starts 10 to 14 km away, usually ahead of you. The others are spread out behind it, up to 50 km away, so they join the fight one after another. Allies start much closer and return to you when they have nobody to fight. `WIDE_RANGE` and `WIDE_FIRST` in [endless dogfight](../scripts/world/endless_dogfight.gd) set the distances. On a stage with a `radius` of 15 km or less, enemies start 2.6–4.2 km away.
 
 Surviving allies carry over between rounds. Each lost ally returns in the same aircraft with the same skill at the next wave. Friendly fire is disabled.
 
@@ -96,6 +96,29 @@ Measured on an RTX 4060 laptop with an i7-13620H at 1440p Ultra, 300 v 300 ran a
 The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../scripts/player/aircraft_catalog.gd) and [pilot profiles](../scripts/ai/enemy_pilot.gd). Add aircraft under `assets/models/aircraft/` with unique IDs. Register a new difficulty in `Difficulty` and `PROFILES` to offer it on both sides. Its `threat` value sets its weight in the balance estimate, where Novice is 1. The optional profile field `name` overrides the title derived from the enum key. Keep IDs and enum keys stable across releases. Saved flights use those identifiers so list ordering can change safely.
 
 [Endless setup](../scripts/world/endless_setup.gd) validates settings, expands flights into spawn slots and defines the classic Progressive mix separately. Adding a new selectable tier leaves the mix unchanged until you explicitly tune `_progression()`.
+
+## Battlegrounds
+
+Endless Dogfight and Free Flight take place on a map, at a date and time, and under clouds of your choice. Endless asks for them after the teams. Each mode remembers its own choice.
+
+| Map | What it is like |
+| --- | --- |
+| **Archipelago** | About a hundred green islands in a warm sea, the largest over 20 km long and up to 580 m high |
+| **Open Ocean** | No land at all, so nothing to hide behind |
+| **Farmland** | A plain of fields, hedges, woods, villages and lakes, with three rivers and wooded hills up to 340 m |
+| **Highlands** | Snowy mountains up to 1900 m, a lake that runs through the whole map, and winding valleys to hide in |
+
+Each map is 90 km across. Land or sea goes on past that limit without an end, so you never see an edge.
+
+A preset fills in the date, the time and the clouds together, and every value can still be changed. The sky behind the menu shows the result. Low decks start you above the clouds.
+
+[battleground.gd](../scripts/world/battleground.gd) lists the maps, clouds and presets, and the [page](../scripts/ui/battleground_menu.gd) builds itself from those lists:
+
+- **A new map** needs a [stage](#stages) with `latitude` and `longitude`, an entry in `MAPS`, and a picture at `assets/ui/maps/<ID>.webp`.
+- **A new preset** is one line in `PRESETS`. The checks make sure that each preset suits its name on every map, so add the height you want the sun at to `sun_limits` in the [battleground checks](../tests/battlegrounds.gd).
+- **IDs are saved**, so keep them stable. Unknown ones fall back to the defaults.
+
+Missions ignore all this and keep the stage, hour and clouds of their own scene. To try a combination without the menu, start the scene of either mode with `-- --map=highlands --clouds=storm --hour=18.5`.
 
 ## Campaign missions
 
@@ -259,14 +282,14 @@ A hull is a line with a radius around it, so hits on the bow of a long ship coun
 
 ## Stages
 
-A stage describes one map: its size, terrain, trees, light, fog and starting point. Stages are [Stage](../scripts/world/stage.gd) resources, edited in the inspector. The current map is `stages/archipelago.tres`, which every mode uses unless its scene sets another `stage`.
+A stage describes one map: its size, terrain, trees, light, fog and starting point. Stages are [Stage](../scripts/world/stage.gd) resources, edited in the inspector. `stages/archipelago.tres` is the default, 13.6 km across, which the campaign uses unless a mission scene sets another `stage`. The [battleground page](#battlegrounds) offers four others, each 90 km across. Its archipelago is `stages/islands.tres`.
 
 To make a new one, duplicate the archipelago, change it, and create a scene whose root uses `flight_world.gd` or a mode script with your stage assigned. `tests/stages/strait.tscn` is a small working example. Open it and press **F6** to fly there.
 
 **Terrain** comes from one of two sources:
 
 - **Islands.** A list of centers, radii and peaks shaped by seeded noise. The height is a smooth function that the mesh follows to within 2 m.
-- **A heightmap image.** Red is the height between `heightmap_low` and `heightmap_high`, and north is up. Select **Image** as the import type and prefer EXR, since 8-bit files only hold 256 heights. Heights match the mesh exactly. Keep the edges below the sea, because only open water lies beyond.
+- **A heightmap image.** Red is the height between `heightmap_low` and `heightmap_high`, and north is up. Select **Image** as the import type and prefer EXR, since 8-bit files only hold 256 heights. Heights match the mesh exactly. Keep the edges below the sea, or turn on `mirrored`: the land then goes on as its own mirror image, without a seam or an end. Leave about 20 km between the `radius` and the edge, so nobody gets to see the same hill twice.
 
 **Objects** come from an optional scene. Every `StaticBody3D` on collision layer 1 is solid and must stay where it is. An [obstacle map](../scripts/world/obstacle_map.gd) records the outline and top of each collision shape for code that cannot use physics:
 
@@ -279,33 +302,46 @@ To make a new one, duplicate the archipelago, change it, and create a scene whos
 | `clearance_height()` | The ground or the object on top of it | Impacts of distant jets, missiles and wrecks, and squad spawns |
 | `safe_height()` | The same, with objects 50 m wider | Pullouts and low passes |
 
-**Fog** is set for High quality and the other presets scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea mirrors the stage's own sky colors. Clouds and ground textures are the same in every stage for now.
+**Fog** is set for High quality and the other presets scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea mirrors the stage's own sky colors. `cloud_cover` on the root of a scene sets the clouds and, with them, adjusts the haze, the waves and the light.
 
-**Size.** The largest supported `radius` is 12 km. These limits matter as a stage grows:
+**Size.** The largest supported `radius` is 50 km. Above 15 km a stage counts as `wide`, which changes how fights work there:
 
-- The camera draws 70 km ahead, so nothing appears suddenly. Haze hides most land beyond 15 km.
-- Radar and target markers reach 6 to 6.5 km, and a target is dropped at 6.8 km. On larger maps, bring squadrons in near the player.
-- Distant jets and their missiles can vanish from view once the camera is 20 km from the center on any axis.
-- The ocean reaches 60 km around the player, on a stage of any size.
-- `resolution` should grow with `terrain_size`. The archipelago has 53 m cells.
+- Enemies start [10 to 50 km away](#endless-dogfight), and the gates of Free Flight stand 2.5 times farther apart.
+- `radar_range` is how far you can hold a target. The wide maps use 60 km. The radar zooms by itself, and target markers reach 15 km instead of 6.5 km.
+- AI pilots pick opponents within 10 km, set by `AI_RADAR` in [targeting](../scripts/weapons/targeting.gd). Farther away they fly straight to the player at top speed.
 
-The archipelago builds in about 0.7 s on an i7-13620H, including 16,000 trees.
+Other things to know about size:
+
+- The camera draws 70 km ahead, so nothing appears suddenly.
+- `resolution` should grow with `terrain_size`. It is 32 times a power of two, up to 2048. The campaign's archipelago has 53 m cells and the wide maps have 64 m cells.
+- `trees` is a density, so it does not depend on the size.
+
+On an i7-13620H a whole world builds in 0.7 to 0.8 s on the wide land maps and in 0.35 s over the open ocean.
 
 ## Land and sea
 
-**Ground.** The [terrain shader](../shaders/terrain.gdshader) blends meadow, forest, rock and sand by height and slope. Meadow, rock and sand are aerial scans, and the forest is a generated canopy. A second texture adds gullies and spurs to the lighting that the 53 m mesh is too coarse for. Far away each layer switches to a larger scale, so no pattern repeats in view.
+**Ground.** The [terrain shader](../shaders/terrain.gdshaderinc) blends meadow, forest, rock and sand by height and slope. Meadow, rock and sand are aerial scans, and the forest is a generated canopy. A second texture adds gullies and spurs to the lighting that the mesh is too coarse for. Far away each layer switches to a larger scale, so no pattern repeats in view.
 
-- **Forests** grow where `forest_cover()` says. The shader and [terrain.gd](../scripts/world/terrain.gd) each have a copy, so the trees stand on the forest floor. Change both together.
-- **Cells** more than 8 m under water are solid but not drawn, because the sea is opaque. This saves shading ground nobody sees.
+- **Detail follows the camera.** [Ground mesh](../scripts/world/ground_mesh.gd) covers everything in view with 300 to 350 copies of one flat patch. Each step outward doubles the size of its cells. The shader lifts the patches to the heights of the map, and blends one size into the next so nothing pops or leaves a gap. Nearby the picture matches the solid ground to the centimetre.
+- **Trees and houses** stand in squares of 1 km that come and go around the camera, built by [scenery](../scripts/world/scenery.gd). Trees show up to 4.2 km away and houses up to 8 km. Each instance finds the ground in its [shader](../shaders/planted.gdshaderinc), so a new square costs the CPU almost nothing.
+- **Forests** grow where `forest_cover()` in the [forest rule](../shaders/forest.gdshaderinc) says. Ground and trees share it, so the trees always stand on the forest floor.
+- **Snow** lies above `snow_line` and slides off slopes steeper than `snow_slope`. It covers the trees too.
+- **Farmland** covers low, even ground when a stage has `fields`. One 12 km pattern of fields repeats across the plain. Near the ground the shader draws rows, hedges and roads from `fields`, and far away it uses the colors in `field_colors`. `field_spots` places the trees and the houses, which are scenery without collision.
+- **Rivers and lakes** are the sea showing through land below 0 m. Use a `sea_state` of 0.5 or less to remove the surf, and turn off `beaches`.
+- **Patches** more than 8 m under water are solid but not drawn, because the sea is opaque. This saves shading ground nobody sees.
 
 **Sea.** The [ocean shader](../shaders/ocean.gdshader) draws one looping recording of waves at four sizes. A size that has become too small to see turns into roughness, so the sea neither shimmers nor repeats from high up. Its reflection uses the same [sky function](../shaders/sky_color.gdshaderinc) as the skybox. `water_color` sets how deep the blue is and `sea_state` how rough the water is.
 
-Both sets of textures come from bake scripts that need Python, NumPy and Pillow. Let Godot reimport after running one:
+The textures and the wide land maps come from bake scripts that need Python, NumPy and Pillow. With Numba as well, each land map takes half a minute to a minute and a half. Without it, they take far longer. Afterwards open the editor or run `godot --headless --import`, or the game keeps using the old version:
 
 ```powershell
 python assets/terrain/source/bake.py ground
 python assets/terrain/source/bake.py relief
 python assets/ocean/source/bake.py
+python stages/source/bake.py islands
+python stages/source/bake.py highlands
+python stages/source/bake.py farmland
+python stages/source/bake.py fields
 ```
 
 The first downloads its scans from Poly Haven when they are missing.
@@ -316,14 +352,16 @@ The first downloads its scans from Poly Haven when they are missing.
 godot --path . res://tests/scenery.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
 ```
 
-`--only=sea_low,land_mid` limits the views, `--hours=6.5,12,22` repeats them at other times, and `--hide=ocean` leaves a part out to see its cost.
+`--only=sea_low,land_mid` limits the views, `--hours=6.5,12,22` repeats them at other times, and `--hide=ocean` leaves a part out to see its cost. `--map=highlands` tours another map, `--clouds=storm` changes the weather, and `--presets` repeats the views in every preset.
+
+On an RTX 4060 laptop at 1440p Ultra, the GPU takes 2.6 to 3.7 ms for these views of the archipelago, 1.5 to 2.1 ms for the ocean, 3.0 to 4.8 ms for the farmland and 2.7 to 4.3 ms for the highlands. A dogfight of 192 AI jets runs at about 95 to 115 frames per second on every map, limited by the CPU.
 
 ## Date and time
 
 [Daylight](../scripts/world/daylight.gd) owns the sun, the moon, the sky and the light they give. A stage works in one of two ways:
 
-- **Fixed sun.** `hour` is -1, the default. The sun stays at `sun_angles` with the stage's own colors. Every map does this today.
-- **Clock.** Set `hour`, `date`, `latitude` and `longitude`. The [ephemeris](../scripts/world/ephemeris.gd) then works out where the sun, the moon and the stars really stood, and how full the moon was.
+- **Fixed sun.** `hour` is -1, the default. The sun stays at `sun_angles` with the stage's own colors. The campaign does this unless a mission names an hour.
+- **Clock.** The [battleground page](#battlegrounds) does this for its two modes. For a stage of your own, set `hour`, `date`, `latitude` and `longitude`. The [ephemeris](../scripts/world/ephemeris.gd) then works out where the sun, the moon and the stars really stood, and how full the moon was.
 
 The height of the sun decides the colors. From 24 degrees up they are the stage's own. Below that they blend through the `HOURS` table in the daylight script, down to night. One light casts all shadows: the sun by day, and the moon after dark.
 
@@ -343,7 +381,8 @@ godot --path . res://scenes/flight/free_flight.tscn -- --hour=18.5
 
 - **Night is brighter than real**, so the ground can be read. `NIGHT_AMBIENT`, `MOON_ENERGY` and the first rows of `HOURS` set how much. Add light there rather than exposure, because the Mobile renderer has too few steps in the dark and would show bands.
 - **New effects** that are not lit by the engine must multiply daylight by the shader globals `air_sun` and `air_sky`, or they will glow at night. Things that give off light must not.
-- **Not there yet:** a menu to pick the hour, lights on aircraft and buildings, and AI pilots that see less at night.
+- **Bad weather** dulls the sun and the sky by `gloom`, which comes with the clouds.
+- **Not there yet:** lights on aircraft and buildings, and AI pilots that see less at night.
 
 ## Aircraft handling
 
@@ -386,7 +425,7 @@ Landing gear is optional, and none of the current models has any. The aircraft m
 
 ## Reading the flight HUD
 
-The lower-left radar rotates with your heading. To save time its marks update 20 times a second (`RADAR_RATE` in the HUD) and are drawn in a few batches, over a grid that is drawn once. Each ring marks another kilometre from your aircraft. Cyan triangles show allied headings and a cyan **ALLY** marker identifies the aircraft in view. Red triangles point along enemy headings, squares mark practice balloons, and a white circle identifies your selected target. White darts are missiles, whoever fired them. One that chases you stays at the edge of the scope while it is farther out. Hollow symbols at the edge show the bearing of contacts beyond the visible grid, up to 6 km away.
+The lower-left radar rotates with your heading. To save time its marks update 20 times a second (`RADAR_RATE` in the HUD) and are drawn in a few batches, over a grid that is drawn once. Each ring marks another sixth of the range above the scope, so a kilometre at 6 km. Over the wide maps the range changes by itself between 6, 20 and 60 km, whichever is the smallest to show a hostile. Cyan triangles show allied headings and a cyan **ALLY** marker identifies the aircraft in view. Red triangles point along enemy headings, squares mark practice balloons, and a white circle identifies your selected target. White darts are missiles, whoever fired them. One that chases you stays at the edge of the scope while it is farther out. Hollow symbols at the edge show the bearing of contacts beyond the visible grid, up to the same range.
 
 The lower-right **GUN** and **MSL** counters show remaining ammunition. **MSL** counts the whole stock, while the two missile symbols beside your aircraft show what is ready to fire. Each rail reloads separately in three seconds, filling in amber and turning green when loaded. **RLD** appears while both rails are empty. Spending the last missile brings a fresh stock with the next reload.
 
@@ -440,6 +479,7 @@ The game starts in the [boot scene](../scripts/ui/boot.gd), which only raises th
 
 - **Style:** every page extends [menu_page.gd](../scripts/ui/menu_page.gd), which has the title, the margins, the row of buttons at the bottom and helpers for labels, buttons and panels. Fonts and control styles are in the [theme](../assets/ui/theme.tres), and colors in [style.gd](../scripts/ui/style.gd). Solid orange marks the button in focus or the main action. Use the theme variations `Title`, `Heading`, `Caption`, `Entry` and `Primary` before you set a size or a color by hand.
 - **Main menu:** the [dogfight behind it](../scripts/world/menu_sky.gd) is a real one between four Ace AI jets, two on each side, in a random part of the archipelago. The camera flies below and behind one of them, in line with its target. When that jet is lost or has had nobody to fight for a moment, the camera glides to the one with the best fight, chosen by `_rate()`. Replacements enter behind the camera. A low `CEILING` keeps the fight under the clouds.
+- **Battleground:** [one page](../scripts/ui/battleground_menu.gd) serves both open modes. It previews the light, clouds and waves of the choice in the sky behind the menu, and restores them when you go back.
 - **Hangar:** the [stage](../scripts/world/hangar_stage.gd) builds the hall and films the aircraft. `features` in the catalog lists the shots as a part of the aircraft, a title and a text. `_plan_shots()` places the camera for each part from the size of the aircraft, so new models need no camera work.
 - **Loading:** call `Loading.go(path, title, detail, files)` instead of `change_scene_to_file()`. It reads the scene and `files` in the background, then holds the new scene paused while [warm_up.gd](../scripts/fx/warm_up.gd) draws every combat effect once. It lifts when frames take an even time, or after five seconds at the latest. Add new effects to the warm-up, or their first use may stutter. Headless runs skip the screen and change the scene at once.
 
@@ -451,12 +491,14 @@ The game starts in the [boot scene](../scripts/ui/boot.gd), which only raises th
 | Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the [stage](#stages), player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. [Mission world](../scripts/world/mission_world.gd) runs [campaign missions](#campaign-missions). `enemy_lost` reports hostile jets and `aircraft_lost` every AI jet. `_squad_poses()` and `_wing_poses()` place formations for any mode. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. [Campaign](../scripts/autoload/campaign.gd) holds the mission list, checkpoint and saved progress. |
 | Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to every jet and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, swing wings, afterburners, and vapor. |
 | Weapons and targets | [Targeting](../scripts/weapons/targeting.gd) selects and tracks contacts, tests line of sight, and accumulates seeker lock separately from tracking. [Cannon](../scripts/weapons/gun_system.gd) fires along the nose and draws tracers from alternating muzzle markers. Player rounds travel with their tracers, and `predict_impact()` places the HUD reticle. AI rounds hit instantly. [Launcher](../scripts/weapons/missile_launcher.gd) owns hardpoints, ammo, cooldown and reload. [Missile](../scripts/weapons/missile.gd) advances each physics tick and checks collision along its travel segment plus target proximity. `aim_point()` and `fuse_radius()` give jets their exhaust and a six-meter fuse, and every other target its center and 15 meters. `PLAYER_HIT_SCALE` and `ENEMY_HIT_SCALE` adjust both, along with the blast. [Balloons](../scripts/world/target_drone.gd) are bobbing practice targets with three hit points by default. |
-| Terrain and rendering | [Terrain](../scripts/world/terrain.gd) builds a [stage](#stages) from seeded islands or a heightmap, with 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player out to the horizon, and [daylight](../scripts/world/daylight.gd) lights it all. See [Land and sea](#land-and-sea) and [Date and time](#date-and-time). Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
+| Terrain and rendering | [Terrain](../scripts/world/terrain.gd) builds a [stage](#stages) from seeded islands or a heightmap, with a height field for collision, [ground](../scripts/world/ground_mesh.gd) whose detail follows the camera, and [trees and houses](../scripts/world/scenery.gd) around it. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player out to the horizon, and [daylight](../scripts/world/daylight.gd) lights it all. See [Land and sea](#land-and-sea) and [Date and time](#date-and-time). Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
 | Feedback | [HUD](../scripts/ui/hud.gd) draws flight instruments, radar, target markers and lock, weapons, messages, and score. [AudioBank](../scripts/autoload/audio_bank.gd) caches and plays sounds. See [Sound](#sound). [Explosion](../scripts/fx/explosion.gd) and [spark](../scripts/fx/spark.gd) build transient effects. |
 
 ## Clouds
 
 One layer of drifting cumulus sits between 1350 m and 3100 m. Its shape comes from three tiling noise textures in `assets/clouds/`, built by a [bake script](../assets/clouds/source/bake.py) that needs Python, NumPy and Pillow. Run `python assets/clouds/source/bake.py weather` to rebake one of them, then let Godot reimport it.
+
+`set_cover()` sets how much of the sky they fill. The shader global `cloud_cover` and the script hold the same three numbers, which [battlegrounds](#battlegrounds) take from `CLOUDS`. Even a low deck leaves about a quarter of the sky open.
 
 Each frame is drawn in four steps:
 
@@ -473,7 +515,7 @@ Things to know when changing them:
 - **Reflection probes** must exclude `RENDER_LAYER`, because the composite only suits the main camera.
 - **Cost** is set by `QUALITY` in the script: buffer scale, step length, step limit, light samples and god ray steps.
 
-[Cloud check](../tests/clouds.gd) captures fixed views, reports frame times and compares the two densities. It needs a graphical renderer. Run it alone when measuring:
+[Cloud check](../tests/clouds.gd) captures fixed views, reports frame times and compares the two densities at every level of cover. It needs a graphical renderer. Run it alone when measuring:
 
 ```powershell
 godot --path . res://tests/clouds.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
@@ -529,7 +571,7 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, the main menu and its backdrop, the hangar, the way into both modes, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [daylight checks](../tests/daylight.gd) compare the sun and moon with known events, such as the eclipse of April 8, 2024, and follow the light through a whole day. Expect `DAYLIGHT RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. The [Broken Wing checks](../tests/broken_wing.gd) go through every phase and checkpoint of that mission, let an AI pilot win it, and fly the example from the mission guide. Expect `BROKEN WING RESULT fail=0`. Check every log for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, the main menu and its backdrop, the hangar, the way into both modes, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [daylight checks](../tests/daylight.gd) compare the sun and moon with known events, such as the eclipse of April 8, 2024, and follow the light through a whole day. Expect `DAYLIGHT RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. The [Broken Wing checks](../tests/broken_wing.gd) go through every phase and checkpoint of that mission, let an AI pilot win it, and fly the example from the mission guide. Expect `BROKEN WING RESULT fail=0`. The [battleground checks](../tests/battlegrounds.gd) cover the choices and presets, the way through the menus and back, the ground and borders of each map, where enemies start, and a dogfight over each in which no Pilot or Ace may fly into the ground. Expect `BATTLEGROUNDS RESULT fail=0`. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
@@ -541,9 +583,10 @@ godot --headless --path . --fixed-fps 60 res://tests/orders.tscn
 godot --headless --path . --fixed-fps 60 res://tests/story.tscn
 godot --headless --path . --fixed-fps 60 res://tests/surface.tscn
 godot --headless --path . --fixed-fps 60 res://tests/broken_wing.tscn
+godot --headless --path . --fixed-fps 60 res://tests/battlegrounds.tscn
 ```
 
-All but the daylight checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, and `phases`, `retries`, `flown` or `guide` for the eighth.
+All but the daylight checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, and `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the last.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

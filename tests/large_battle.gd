@@ -47,6 +47,7 @@ func _deploy(allies: int, enemies: int) -> void:
 
 func _run() -> void:
 	seed(4242)
+	Settings.battlegrounds.endless = {} # The island stage of the campaign, where a fight starts at once.
 	get_tree().current_scene = null
 	if _wants("skies"):
 		await _small_battle()

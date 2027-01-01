@@ -36,6 +36,7 @@ func _wants(part: String) -> bool:
 
 func _run() -> void:
 	seed(5505)
+	Settings.battlegrounds.free_flight = {} # The island stage of the campaign.
 	for part: Array in [["units", _units], ["player", _player], ["water", _water], ["strike", _strike], ["defense", _defense], ["battle", _battle]]:
 		if _wants(part[0]):
 			await _load()

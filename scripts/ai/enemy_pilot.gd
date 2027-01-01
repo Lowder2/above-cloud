@@ -56,7 +56,8 @@ const PROFILES := {
 const ACT_LEAD := Vector2(0.8, 1.4) # Straight flight before a climb, dive or roll.
 const CLIMB_TIME := Vector2(3.0, 5.0)
 const DIVE_TIME := Vector2(3.0, 5.0)
-const DIVE_ROOM := 700.0 # Needed above the highest summit.
+const DIVE_ROOM := 700.0 # Needed above the highest summit around.
+const CLIMB_AHEAD := 3000.0 # Metres ahead that a pilot on the way somewhere looks for high ground.
 const SPRINT_TIME := Vector2(5.0, 8.0)
 const CRUISE_TIME := Vector2(2.0, 3.0)
 const BRAKE_LIMIT := 7.0 # Seconds to slow down before giving up.
@@ -82,6 +83,7 @@ const PAST_BURST := Vector2(0.25, 0.55)
 const PAST_GAP := Vector2(1.2, 3.0)
 
 const MISSILE := preload("res://scripts/weapons/missile.gd")
+const CLOSE_IN := 5000.0 # Pilots fly flat out to a contact or a fight farther away than this.
 const LAUNCH_MARGIN := 30.0 # Both jets fly on a little before the missile leaves.
 
 const EDGE_MARGIN := 450.0 # Pilots turn back this far inside the map.
@@ -455,8 +457,11 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		mode = Mode.SEARCH
 		act = Act.NONE
 		_extend_left = 0.0
-		if jet.is_enemy and target == null and not returning:
+		# On a wide map allies stay with the player too. Elsewhere they wait over the middle.
+		if (jet.is_enemy or jet.stage.wide) and target == null and not returning:
 			direction = _loiter_direction(jet, jet.battle.player.global_position)
+			if jet.global_position.distance_to(jet.battle.player.global_position) > CLOSE_IN:
+				desired_speed = profile.speed_max
 	elif _extend_left > 0.0:
 		mode = Mode.EXTEND
 		direction = _extend_heading
@@ -494,6 +499,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 				direction = aim.lerp(direction, smoothstep(6.0, 20.0, angle)).normalized()
 			var closure: float = clampf((distance - 420.0) * 0.3, -70.0, _skill.closure)
 			desired_speed = lerpf(_motion.length() + closure, profile.corner_speed, smoothstep(20.0, 85.0, angle))
+			if distance > CLOSE_IN:
+				desired_speed = profile.speed_max
 
 	_steer(jet, direction, desired_speed, profile)
 	if mode == Mode.SHOW:
@@ -610,7 +617,7 @@ func _pick_act(jet: CharacterBody3D, among: Array[Act] = []) -> Act:
 				odds.erase(choice)
 	if height > jet.stage.ceiling - 1400.0:
 		odds.erase(Act.CLIMB)
-	if height < _terrain.summit + DIVE_ROOM:
+	if height < _summit(jet) + DIVE_ROOM:
 		odds.erase(Act.DIVE)
 	if _age > 2.5:
 		odds.erase(Act.SPRINT) # No dogfight to leave.
@@ -698,6 +705,11 @@ func _slope_over(jet: CharacterBody3D, course: Vector3, height: float, interval:
 	return minf(slope, 1.0)
 
 
+## The highest ground a jet has to mind. On wide maps the summit of all may be far away.
+func _summit(jet: CharacterBody3D) -> float:
+	return _terrain.summit_near(jet.global_position.x, jet.global_position.z) if jet.stage.wide else _terrain.summit
+
+
 func _floor_below(jet: CharacterBody3D) -> float:
 	return maxf(_terrain.clearance_height(jet.global_position.x, jet.global_position.z), 0.0)
 
@@ -716,7 +728,7 @@ func _break_direction(jet: CharacterBody3D, incoming: Vector3) -> Vector3:
 	if across.length() < 0.4:
 		# Break in the current pitch plane to spend as little time rolling as possible.
 		across = jet.global_basis.y.slide(incoming)
-		if across.y < 0.0 and jet.global_position.y < _terrain.summit + DIVE_ROOM:
+		if across.y < 0.0 and jet.global_position.y < _summit(jet) + DIVE_ROOM:
 			across = -across
 	return across.normalized()
 
@@ -727,8 +739,12 @@ func _loiter_direction(jet: CharacterBody3D, center: Vector3) -> Vector3:
 	var outward := Vector3(jet.global_position.x - center.x, 0.0, jet.global_position.z - center.z)
 	var error := outward.length() / _orbit_radius - 1.0
 	outward = outward.normalized()
-	var direction := (outward.cross(Vector3.UP) * _orbit_side - outward * clampf(error * 2.0, -2.0, 2.0)).normalized()
-	var height := clampf(center.y + _orbit_height, _terrain.summit + 150.0, jet.stage.ceiling - 450.0)
+	# From afar, fly straight in instead of spiralling.
+	var around := _orbit_side * minf(2.0 / maxf(error, 0.001), 1.0) if error > 0.0 else _orbit_side
+	var direction := (outward.cross(Vector3.UP) * around - outward * clampf(error * 2.0, -2.0, 2.0)).normalized()
+	var ahead := jet.global_position + direction * CLIMB_AHEAD
+	var high := maxf(_summit(jet), _terrain.summit_near(ahead.x, ahead.z))
+	var height := clampf(center.y + _orbit_height, high + 150.0, jet.stage.ceiling - 450.0)
 	direction.y = clampf((height - jet.global_position.y) / 800.0, -0.35, 0.35)
 	return direction.normalized()
 
@@ -755,7 +771,7 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 	var buffer: float = 105.0 + jet.speed * (0.35 + descent * (0.5 + roll / profile.roll_rate))
 	if mode == Mode.RECOVER:
 		buffer += 90.0
-	if pos.y >= _terrain.summit + buffer + arc_drop:
+	if pos.y >= _summit(jet) + buffer + arc_drop:
 		return false
 	var floor_y := maxf(obstacle, 0.0)
 	for i in 7:

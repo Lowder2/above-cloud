@@ -1,0 +1,22 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/stage.gd" id="1_stage"]
+
+[resource]
+script = ExtResource("1_stage")
+title = "Open Ocean"
+radius = 45000.0
+radar_range = 60000.0
+spawn = Vector3(0, 900, 5820)
+terrain_size = 13600.0
+resolution = 64
+trees = 0.0
+latitude = 18.0
+longitude = -150.0
+sun_color = Color(1, 0.92, 0.8, 1)
+zenith_color = Color(0.11, 0.3, 0.66, 1)
+horizon_color = Color(0.64, 0.78, 0.9, 1)
+fog_color = Color(0.56, 0.7, 0.84, 1)
+fog_density = 0.00015
+sea_state = 1.2
+water_color = Color(0.012, 0.085, 0.2, 1)

@@ -18,8 +18,11 @@ const MARGIN := Vector2(92, 52)
 const RADAR_SIZE := 304.0
 const RADAR_SCOPE := Rect2(0.0, 0.0, RADAR_SIZE, RADAR_SIZE)
 const RADAR_CENTER := Vector2(RADAR_SIZE * 0.5, 192.0) # Toward the rear, for more space ahead.
-const RADAR_PX_PER_KM := 50.0
-const RADAR_REACH := 6.0 * RADAR_PX_PER_KM
+const RADAR_REACH := 300.0 # Pixels from the center to the full range.
+## On wide maps the radar shows the smallest of these ranges, in km, that has a hostile in it.
+const RADAR_RANGES: Array[float] = [6.0, 20.0, 60.0]
+const RADAR_ZOOM_WAIT := 0.5 # Seconds between looks.
+const RADAR_ZOOM_SLACK := 0.85 # Share of a smaller range a hostile has to be within to return to it.
 const RADAR_RATE := 20.0 # Updates per second. Nobody sees the difference to every frame.
 # How badly a hit upsets the display, and how many seconds until a third of that remains.
 const CANNON_GLITCH := 0.32
@@ -70,6 +73,8 @@ var _last_health: float
 var _scope := Control.new()
 var _blips := Control.new()
 var _radar_wait := 0.0
+var radar_km := RADAR_RANGES[0]
+var _zoom_wait := 0.0
 
 var _icon: AIRFRAME_ICON
 var _icon_id := ""
@@ -213,6 +218,10 @@ func _process(delta: float) -> void:
 	if _radar_wait <= 0.0:
 		_radar_wait = maxf(_radar_wait + 1.0 / RADAR_RATE, 0.0)
 		_blips.queue_redraw()
+	_zoom_wait -= delta
+	if _zoom_wait <= 0.0 and jet.stage.wide:
+		_zoom_wait = RADAR_ZOOM_WAIT
+		_zoom_radar()
 	canvas.queue_redraw()
 
 
@@ -456,14 +465,37 @@ func _draw_scope() -> void:
 	_scope.draw_rect(scope, GREEN, false, 1.8)
 	_scope.draw_line(Vector2(0.0, c.y), Vector2(scope.end.x, c.y), grid, 1.2)
 	_scope.draw_line(Vector2(c.x, 0.0), Vector2(c.x, scope.end.y), grid, 1.2)
-	for km in range(1, 4):
-		var radius := km * RADAR_PX_PER_KM
+	for sixth in range(1, 4):
+		var radius := sixth * RADAR_REACH / 6.0
 		var cut := acos(minf((scope.end.y - c.y) / radius, 1.0))
 		_scope.draw_arc(c, radius, PI * 0.5 + cut, TAU + PI * 0.5 - cut, 96, grid, 1.3, true)
 	for side in [-1, 1]:
 		_scope.draw_line(c, c + Vector2(side * scope.size.x * 0.5, -c.y), grid, 1.3, true)
-	_text(Vector2(0, -9), "RADAR   6 KM", 14, GREEN, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _scope)
+	_text(Vector2(0, -9), "RADAR   %d KM" % int(radar_km), 14, GREEN, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _scope)
 	_scope.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -10), c + Vector2(7, 8), c + Vector2(0, 5), c + Vector2(-7, 8)]), GREEN)
+
+
+static func _distance_text(metres: float) -> String:
+	return "%d m" % int(metres) if metres < 10000.0 else "%.1f km" % (metres * 0.001)
+
+
+## Zoom out until somebody hostile is on the radar, and back in when they come close.
+func _zoom_radar() -> void:
+	var nearest := INF
+	for node in get_tree().get_nodes_in_group("targets"):
+		if node.get("alive") != false:
+			nearest = minf(nearest, Vector2(node.global_position.x - jet.global_position.x, node.global_position.z - jet.global_position.z).length())
+	var wanted := RADAR_RANGES[0]
+	if nearest < INF:
+		for reach in RADAR_RANGES:
+			wanted = reach
+			if nearest < reach * 1000.0 * (RADAR_ZOOM_SLACK if reach < radar_km else 1.0):
+				break
+	if wanted == radar_km:
+		return
+	radar_km = wanted
+	jet.battle.blip_time = 0.4 * radar_km / RADAR_RANGES[0]
+	_scope.queue_redraw()
 
 
 ## Everything that moves on the radar, RADAR_RATE times a second. All filled marks go to the
@@ -537,7 +569,7 @@ func _draw_blips() -> void:
 ## Turns a place in the world, seen from above, into one on the radar.
 func _to_scope(heading: float) -> Transform2D:
 	var here := Vector2(jet.global_position.x, jet.global_position.z)
-	return Transform2D(-heading, Vector2.ONE * RADAR_PX_PER_KM * 0.001, 0.0, RADAR_CENTER) * Transform2D(0.0, -here)
+	return Transform2D(-heading, Vector2.ONE * RADAR_REACH / (radar_km * 1000.0), 0.0, RADAR_CENTER) * Transform2D(0.0, -here)
 
 
 ## Two points for every missile on the scope, whoever fired it. One that chases the player
@@ -575,7 +607,8 @@ func _radar_position(center: Vector2, scope: Rect2, offset: Vector2) -> Vector2:
 
 
 func _draw_target(view: Vector2) -> void:
-	const HUD_TARGET_RANGE := 6500.0
+	const ALLY_RANGE := 6500.0
+	var hostile_range: float = jet.stage.marker_range
 	var targeting := jet.get_node("Targeting")
 	var tracked = targeting.tracked
 
@@ -584,7 +617,7 @@ func _draw_target(view: Vector2) -> void:
 			continue
 		var distance := jet.global_position.distance_to(ally.global_position)
 		var pos := camera.unproject_position(ally.global_position)
-		if distance > HUD_TARGET_RANGE or not Rect2(Vector2.ZERO, view).has_point(pos):
+		if distance > ALLY_RANGE or not Rect2(Vector2.ZERO, view).has_point(pos):
 			continue
 		_stroke(PackedVector2Array([pos + Vector2(-12, -5), pos + Vector2(0, -13), pos + Vector2(12, -5)]), CYAN, 2.0)
 		var title: String = "ALLY" if ally.is_aircraft else ally.short_name
@@ -605,7 +638,7 @@ func _draw_target(view: Vector2) -> void:
 			continue
 		var bandit: bool = node.needs_lock
 		var dist: float = node.global_position.distance_to(jet.global_position)
-		if dist > HUD_TARGET_RANGE or (not bandit and fighting and dist > 2000.0):
+		if dist > hostile_range or (not bandit and fighting and dist > 2000.0):
 			continue
 		if camera.is_position_behind(node.global_position):
 			continue
@@ -614,9 +647,9 @@ func _draw_target(view: Vector2) -> void:
 			continue
 		if pos.x < -20.0 or pos.y < -20.0 or pos.x > view.x + 20.0 or pos.y > view.y + 20.0:
 			continue
-		var alpha := clampf(1.0 - smoothstep(HUD_TARGET_RANGE * 0.82, HUD_TARGET_RANGE, dist), 0.35, 1.0)
+		var alpha := clampf(1.0 - smoothstep(hostile_range * 0.82, hostile_range, dist), 0.35, 1.0)
 		var marker_color := Color(GREEN, 0.88 * alpha)
-		var range_fraction := dist / HUD_TARGET_RANGE
+		var range_fraction := dist / hostile_range
 		var box_half := lerpf(18.0, 10.0, range_fraction) if bandit else lerpf(22.0, 13.0, range_fraction)
 		var box := Rect2(pos - Vector2.ONE * box_half, Vector2.ONE * box_half * 2.0)
 		canvas.draw_rect(box, Color(INK, marker_color.a * 0.45), false, 2.8)
@@ -624,7 +657,7 @@ func _draw_target(view: Vector2) -> void:
 		if bandit and not node.is_aircraft:
 			_text(pos + Vector2(-60.0, box_half + 13.0), node.short_name, 11, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
 		elif not bandit:
-			_text(pos + Vector2(-46.0, box_half + 13.0), "%d m" % int(dist), 10, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 92.0)
+			_text(pos + Vector2(-46.0, box_half + 13.0), _distance_text(dist), 10, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 92.0)
 
 	if not is_instance_valid(tracked) or tracked.get("alive") == false or not _in_view(tracked.global_position, view):
 		return
@@ -641,7 +674,7 @@ func _draw_target(view: Vector2) -> void:
 	var label := pos + Vector2(size + 18.0, -3.0)
 	if fighting:
 		_text(label, tracked.short_name, 14, WHITE)
-	_text(label + Vector2(0, 16), "%d m" % int(distance), 14, color)
+	_text(label + Vector2(0, 16), _distance_text(distance), 14, color)
 	if locked:
 		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
 	if targeting.lock_strength > 0.0:

@@ -18,6 +18,8 @@ const SURFACE_UNIT := preload("res://scripts/surface/surface_unit.gd")
 const AIR_BATTLE := preload("res://scripts/world/air_battle.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
 const DAYLIGHT := preload("res://scripts/world/daylight.gd")
+const BATTLEGROUND := preload("res://scripts/world/battleground.gd")
+const HOME_STAGE := preload("res://stages/archipelago.tres")
 
 ## Share of the stage's fog at Low to Ultra quality.
 const FOG_QUALITY := [0.34 / 0.19, 0.25 / 0.19, 1.0, 0.15 / 0.19]
@@ -25,9 +27,11 @@ const FOG_QUALITY := [0.34 / 0.19, 0.25 / 0.19, 1.0, 0.15 / 0.19]
 const WING_FORMATION: Array[Vector2] = [Vector2.ZERO, Vector2(-110, 90), Vector2(110, 90), Vector2(220, 180)]
 
 @export var mode_name: String
-@export var stage: STAGE = preload("res://stages/archipelago.tres")
+@export var stage: STAGE = HOME_STAGE
 ## Overrides the hour of the stage, so missions can share one. Below 0 the stage decides.
 @export_range(-1.0, 24.0, 0.05) var hour := -1.0
+## The weather, from CLOUDS in battleground.gd.
+@export_enum("clear", "few", "scattered", "broken", "deck", "storm") var cloud_cover := "scattered"
 
 var jet: Node3D
 var hud: CanvasLayer
@@ -41,6 +45,7 @@ var terrain: Node3D
 var ocean: Node3D
 var clouds: MeshInstance3D
 var probe: ReflectionProbe
+var _date := Vector3i.ZERO # Overrides the date of the stage together with the hour.
 var _ambience: AudioStreamPlayer
 
 
@@ -59,6 +64,27 @@ func _ready() -> void:
 
 func _start_mode() -> void:
 	pass
+
+
+## Fly where and when the player chose, unless the scene names a stage of its own. Call this
+## before the world is built. Without a choice everything is left to the stage.
+##
+## To try any: godot --path . res://scenes/flight/free_flight.tscn -- --map=highlands --clouds=storm --hour=18.5
+func _use_battleground(choice: Dictionary) -> void:
+	choice = choice.duplicate()
+	for argument in OS.get_cmdline_user_args():
+		for key: String in ["map", "clouds"]:
+			if argument.begins_with("--%s=" % key):
+				choice = BATTLEGROUND.normalize(choice) if choice.is_empty() else choice
+				choice[key] = argument.get_slice("=", 1)
+	if choice.is_empty():
+		return
+	choice = BATTLEGROUND.normalize(choice)
+	if stage == HOME_STAGE:
+		stage = load(BATTLEGROUND.MAPS[choice.map].stage)
+	cloud_cover = choice.clouds
+	hour = choice.hour
+	_date = Vector3i(BATTLEGROUND.YEAR, choice.month, choice.day)
 
 
 func _build_environment() -> void:
@@ -124,14 +150,34 @@ func _build_world() -> void:
 	add_child(terrain)
 
 	ocean = OCEAN.new()
-	ocean.set_shore(terrain.height_texture(), stage.terrain_size)
+	terrain.share_heights(ocean.material) # For shallow water and surf along the coast.
 	add_child(ocean)
 
 	clouds = CLOUD_VOLUME.new()
 	add_child(clouds)
 	daylight.ocean = ocean
 	daylight.clouds = clouds
+	_set_weather()
 	_start_clock()
+
+
+func _set_weather() -> void:
+	var weather: Dictionary = BATTLEGROUND.CLOUDS[cloud_cover]
+	clouds.set_cover(weather.cover)
+	daylight.gloom = weather.gloom
+	ocean.set_water(minf(stage.sea_state * weather.sea, 1.5), stage.water_color, stage.bed_color)
+	_set_fog(Settings.quality)
+
+
+func _set_fog(level: int) -> void:
+	environment.fog_density = stage.fog_density * FOG_QUALITY[clampi(level, 0, 3)] * BATTLEGROUND.CLOUDS[cloud_cover].haze
+
+
+## Change the weather in flight, to an entry of CLOUDS in battleground.gd.
+func set_clouds(cover: String) -> void:
+	cloud_cover = cover
+	_set_weather()
+	daylight.refresh()
 
 
 func _start_clock() -> void:
@@ -140,7 +186,9 @@ func _start_clock() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--hour="):
 			start = argument.trim_prefix("--hour=").to_float()
-	if start >= 0.0:
+	if start >= 0.0 and _date != Vector3i.ZERO:
+		daylight.set_date(_date.x, _date.y, _date.z, start)
+	elif start >= 0.0:
 		daylight.set_time(start)
 	else:
 		daylight.refresh()
@@ -159,6 +207,7 @@ func _build_jet() -> void:
 	add_child(jet)
 	daylight.probes.append(jet.get_node("ReflectionProbe"))
 	jet.spawn_transform = stage.spawn_pose()
+	jet.spawn_transform.origin.y = maxf(stage.spawn.y, BATTLEGROUND.CLOUDS[cloud_cover].get("start", 0.0))
 	jet.global_transform = jet.spawn_transform
 	jet.crashed.connect(_on_jet_crashed)
 	jet.respawned.connect(_on_jet_respawned)
@@ -333,5 +382,5 @@ func on_quality_changed(level: int) -> void:
 		sun.directional_shadow_max_distance = [1200.0, 1800.0, 2600.0, 3200.0][clampi(level, 0, 3)]
 	if environment:
 		environment.glow_enabled = level > 0
-		environment.fog_density = stage.fog_density * FOG_QUALITY[clampi(level, 0, 3)]
+		_set_fog(level)
 		daylight.refresh_fog()

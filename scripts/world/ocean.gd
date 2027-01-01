@@ -20,10 +20,11 @@ func _init() -> void:
 	extra_cull_margin = 4.0
 
 
-## The height of the ground, for shallow water and surf along the coast.
-func set_shore(heights: Texture2D, side: float) -> void:
-	material.set_shader_parameter("shore_map", heights)
-	material.set_shader_parameter("shore_size", Vector2(side, heights.get_width()))
+## Steepness of the waves, and the colors of deep water and of the ground below.
+func set_water(state: float, color: Color, bed: Color) -> void:
+	material.set_shader_parameter("sea_state", state)
+	material.set_shader_parameter("water_color", color)
+	material.set_shader_parameter("sand_color", bed)
 
 
 ## The sky's colors, and direct and sky light compared to day.

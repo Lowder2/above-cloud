@@ -41,7 +41,7 @@ func _step(frames: int) -> void:
 func _run() -> void:
 	# Never touch the player's own settings. Parts may run side by side.
 	Settings.config_path = "user://enemy_ai_test_%d.cfg" % OS.get_process_id()
-	Settings.free_flight_hour = -1.0
+	Settings.battlegrounds.free_flight = {} # The island stage of the campaign.
 	Settings.selected_aircraft = "f35a"
 	Settings.endless_setup = SETUP.normalize({})
 	if _wants("airframes"):
@@ -1517,12 +1517,15 @@ func _deployment() -> void:
 	menu.entries.endless.pressed.emit()
 	await _step(2)
 	editor._deploy.pressed.emit()
+	await _step(2)
+	menu.pages.endless_ground.next_button.pressed.emit()
 	await get_tree().scene_changed
 	await _step(2)
 	var hangar := get_tree().current_scene
 	_check("The hangar follows, ready for take-off", hangar.go_button.text == "TAKE OFF" and hangar.go_button.has_focus())
 	await _hangar(hangar)
 	hangar.choose("mig21bis_field")
+	Settings.battlegrounds.endless = {} # The small island stage, where a fight starts at once.
 	hangar.go_button.pressed.emit()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
@@ -1543,15 +1546,16 @@ func _deployment() -> void:
 	menu.entries.free_flight.pressed.emit()
 	await _step(2)
 	var page = menu.pages.free_flight
-	page.times[2].pressed.emit()
-	var chosen_hour: float = page.TIMES[2][1]
+	page.maps.highlands.pressed.emit()
+	page.presets[2].pressed.emit()
+	var chosen: Dictionary = page.draft.duplicate()
 	page.next_button.pressed.emit()
 	await get_tree().scene_changed
 	await _step(2)
 	get_tree().current_scene.go_button.pressed.emit()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
-	_check("Free Flight starts at the chosen time of day", is_equal_approx(world.daylight.hour(), chosen_hour))
+	_check("Free Flight starts over the chosen map, at the chosen time", world.stage.title == "Highlands" and is_equal_approx(world.daylight.hour(), chosen.hour) and world.cloud_cover == chosen.clouds)
 	var practice_targets := get_tree().get_nodes_in_group("targets")
 	_check("Free Flight has no wingman", get_tree().get_nodes_in_group("allies").is_empty())
 	_check("Free Flight deployment after dogfight brings back only solo practice", world.mode_name == "Free Flight" and world.hud.objective_status == "GATES 0/9" and practice_targets.size() == 12 and practice_targets.all(func(target): return target is StaticBody3D))
@@ -1583,6 +1587,8 @@ func _backdrop() -> void:
 	_check("After the followed jet is shot down the camera glides to another", is_instance_valid(sky.focus) and not sky.focus.dead and seen.turn < 3.0 and seen.step < 60.0)
 	_check("Replacements arrive out of sight", seen.entered > 0 and seen.entered_in_view == 0)
 	# Leaving while a replacement is due must not cause an error.
+	while sky._is_lost():
+		await _step(1)
 	sky.focus.take_damage(sky.focus.max_health)
 	await _step(4)
 	get_tree().current_scene.process_mode = PROCESS_MODE_DISABLED
@@ -1860,8 +1866,11 @@ func _custom_deployment() -> void:
 	editor._growth.button_pressed = false
 	await _step(3)
 	editor._deploy.pressed.emit()
+	await _step(2)
+	menu.pages.endless_ground.next_button.pressed.emit()
 	await get_tree().scene_changed
 	await _step(2)
+	Settings.battlegrounds.endless = {}
 	get_tree().current_scene.go_button.pressed.emit()
 	await get_tree().scene_changed
 	world = get_tree().current_scene

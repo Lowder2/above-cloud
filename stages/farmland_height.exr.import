@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://co4xpwwhmj6ox"
+path="res://.godot/imported/farmland_height.exr-8e154b4f5e73247a0f0e8f353ad5a83a.image"
+
+[deps]
+
+source_file="res://stages/farmland_height.exr"
+dest_files=["res://.godot/imported/farmland_height.exr-8e154b4f5e73247a0f0e8f353ad5a83a.image"]
+
+[params]
+

@@ -1,5 +1,5 @@
 extends "res://scripts/ui/menu_page.gd"
-## Edit a private copy until the player moves on to the hangar. One row represents a flight of identical jets.
+## Edit a private copy until the player moves on to the battleground. One row represents a flight of identical jets.
 
 signal closed
 signal chosen(sortie: Dictionary)
@@ -28,7 +28,7 @@ func _ready() -> void:
 	hide()
 	for model in CATALOG.get_all():
 		_models[model.id] = model.name
-	var column := _build_page("ENDLESS DOGFIGHT", "Set up both sides, then choose your aircraft.")
+	var column := _build_page("ENDLESS DOGFIGHT", "Set up both sides, then choose where to fight.")
 
 	var teams := _line(column, 24)
 	teams.size_flags_vertical = SIZE_EXPAND_FILL
@@ -50,7 +50,7 @@ func _ready() -> void:
 
 	_button(back_actions, "BACK", closed.emit, 150)
 	_button(back_actions, "RESET DEFAULTS", func(): _load_setup(SETUP.DEFAULTS))
-	_deploy = _button(next_actions, "CHOOSE AIRCRAFT", _continue, 320, &"Primary")
+	_deploy = _button(next_actions, "CHOOSE BATTLEGROUND", _continue, 320, &"Primary")
 
 
 func open() -> void:
