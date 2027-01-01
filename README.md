@@ -18,7 +18,9 @@ In the last two you also pick the battleground: islands, open ocean, farmland or
 
 ## Highlights
 
-**Dogfights against pilots who play by your rules.** AI jets use the same flight model and weapons as you. Novices, Pilots and Aces differ in how they chase, dodge and react. Missiles can be shaken off with a hard turn or decoyed with flares.
+**Dogfights against pilots who play by your rules.** AI jets use the same flight model, cannon and missiles as you. Novices, Pilots, Veterans and Aces differ in how they chase, dodge and react. Above them all, Devils throw their jets into cobras and kulbits in the middle of a fight. Missiles can be shaken off with a hard turn or decoyed with flares.
+
+**Maneuvers beyond the stall.** Switch off the AoA limiter and pull: the nose whips around far ahead of the flight path, and the speed is gone just as fast.
 
 **Huge battles.** Up to 1000 AI jets fight at once, and every one is flown by the same AI. A 500 v 500 battle ran at 67 to 76 fps on an RTX 4060 laptop at 1440p Ultra.
 
@@ -34,15 +36,15 @@ In the last two you also pick the battleground: islands, open ocean, farmland or
 
 ## Aircraft
 
-| Aircraft | Second paint scheme | Character |
-| --- | --- | --- |
-| A-10C Thunderbolt II | Timber | Armored ground attacker with a 30 mm cannon. Slow, and bad at dogfighting |
-| F-14A Tomcat | Sundown | Fleet interceptor with moving swing wings |
-| F-15C Eagle | Redline | Highest top speed and strongest acceleration |
-| F-35A Lightning II | | Sharpest turns |
-| MiG-21bis | Field | Older delta wing, turns best at low speed, slowest of the fighters |
-| MiG-29A Fulcrum | Splinter | Quick controls, even near a stall |
-| Eurofighter Typhoon | Kestrel | Turns almost as well as the F-35A, with more speed |
+| Aircraft | Second paint scheme | Character | Special weapon |
+| --- | --- | --- | --- |
+| A-10C Thunderbolt II | Timber | Armored ground attacker with a 30 mm cannon. Slow, and bad at dogfighting | Mk 82 bombs, four in a row |
+| F-14A Tomcat | Sundown | Fleet interceptor with moving swing wings | AIM-54 Phoenix: two targets, up to 10 km away |
+| F-15C Eagle | Redline | Highest top speed and strongest acceleration | AIM-7M Sparrow: one hit destroys a fighter, if you keep it in the circle |
+| F-35A Lightning II | | Sharpest turns | AIM-120 AMRAAM: four targets at once |
+| MiG-21bis | Field | Older delta wing, turns best at low speed, slowest of the fighters | S-5 rockets, 16 in a salvo |
+| MiG-29A Fulcrum | Splinter | Quick controls, even near a stall | R-73 Archer: locks far off the nose and comes back after a miss |
+| Eurofighter Typhoon | Kestrel | Turns almost as well as the F-35A, with more speed | Meteor: twice as fast as a standard missile |
 
 Each has its own speed, turn rate, stall and control weight.
 
@@ -55,19 +57,23 @@ Each has its own speed, turn rate, stall and control weight.
 | Pitch and roll | W/S and A/D, or arrow keys | Left stick |
 | Yaw | Q / E | LB / RB |
 | Throttle up / down | Shift / Ctrl | RT / LT |
-| Fire missile | Space or left mouse button | B |
+| Fire selected missile | Space or left mouse button | B |
 | Fire cannon | F or right mouse button | A |
+| Switch between standard missiles and special weapon | X or middle mouse button | X |
+| AoA limiter off, while held | V, or Shift and Ctrl together | RT and LT together |
 | Flares | G | Click left stick |
 | Area map | N | Click right stick |
 | Switch target | Tap Tab | Tap Y |
 | Look at target | Hold Tab | Hold Y |
 | Look around | | Right stick |
-| Chase or cockpit view | C | X |
+| Chase or cockpit view | C | Select (Back) |
 | Mouse flight on / off | M | |
-| Respawn at once after a crash (not in missions) | R | Back |
+| Respawn at once after a crash (not in missions) | R | Select (Back) |
 | Pause and settings | Esc | Start |
 
 Braking while you pull up hard makes a tighter High-G turn, at the cost of speed. Pitching down turns much slower and has no High-G turn, so roll first and pull.
+
+With the **AoA limiter off**, pulling up swings the nose about three times as fast as a High-G turn while the jet keeps sliding the old way. Use it to point at a target that no normal turn would reach, or to make a chaser overshoot. It costs so much speed that holding it for a few seconds ends in a stall.
 
 ## Run it
 

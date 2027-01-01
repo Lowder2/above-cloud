@@ -83,7 +83,9 @@ func _register_actions() -> void:
 	# Left Stick: pitch (pull down = climb, push up = dive) & roll
 	# LB/RB (L1/R1): yaw left / right
 	# LT/RT (L2/R2): analog airbrake / throttle & afterburner
-	# A: cannon, B: missile, LSB/L3: flares, RSB/R3: area map, X: camera view, Y: target camera
+	# LT and RT together (L2+R2): AoA limiter off, read in jet_controller.gd
+	# A: cannon, B: selected missile, X: switch between missiles and special weapon, Y: target camera, LSB/L3: flares, RSB/R3: area map
+	# Select/View: camera view, or respawn after a crash
 	var bindings := {
 		"ui_accept": [_btn(JOY_BUTTON_A)],
 		"ui_cancel": [_btn(JOY_BUTTON_B)],
@@ -99,7 +101,9 @@ func _register_actions() -> void:
 		"fire_gun": [_mouse(MOUSE_BUTTON_RIGHT), _key(KEY_F), _btn(JOY_BUTTON_A)],
 		"drop_flares": [_key(KEY_G), _btn(JOY_BUTTON_LEFT_STICK)],
 		"area_map": [_key(KEY_N), _btn(JOY_BUTTON_RIGHT_STICK)],
-		"camera_toggle": [_key(KEY_C), _btn(JOY_BUTTON_X)],
+		"switch_weapon": [_mouse(MOUSE_BUTTON_MIDDLE), _key(KEY_X), _btn(JOY_BUTTON_X)],
+		"limiter_off": [_key(KEY_V)],
+		"camera_toggle": [_key(KEY_C), _btn(JOY_BUTTON_BACK)],
 		"target_cam": [_btn(JOY_BUTTON_Y), _key(KEY_TAB)],
 		"look_left": [_axis(JOY_AXIS_RIGHT_X, -1.0)],
 		"look_right": [_axis(JOY_AXIS_RIGHT_X, 1.0)],

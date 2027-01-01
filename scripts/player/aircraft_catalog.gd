@@ -5,6 +5,7 @@ extends RefCounted
 const MODELS_DIR := "res://assets/models/aircraft"
 const DEFAULT_ID := "f35a"
 const AI_HEALTH := 6.0
+const FLARE_GAP := 4.0
 ## The cannon of most jets. "rounds" is the stock and "interval" the seconds between two of them.
 ## "spread" is in radians. "damage" scales the harm to aircraft, and "surface_damage" that to
 ## ground and naval units. "reach" is how far it is heard at full volume. A "heavy" one has a
@@ -12,6 +13,25 @@ const AI_HEALTH := 6.0
 const GUN := {
 	"rounds": 2400, "interval": 0.055, "spread": 0.0028, "damage": 1.0, "surface_damage": 1.0,
 	"sound": "gun", "tail": "gun_tail", "reach": 34.0, "heavy": false,
+}
+## The special weapon of an aircraft, fired by special_weapon.gd. Each replaces some of these.
+##
+## kind        "missile" follows aircraft it has locked, "rocket" flies straight, "bomb" falls.
+## code, name  For the HUD and the hangar.
+## rounds      The stock, and "rails" how many salvos are ready at once. Each reloads in "reload"
+##             seconds. A missile is a salvo by itself. Of the others, "salvo" leave in a row.
+## interval    Seconds between two rounds.
+## targets     How many aircraft it locks at once. Each gets one missile.
+## range, cone, lock_time  In metres, degrees off the nose and seconds.
+## turn, top_speed, accel, life, flares  How the missile flies, and the chance a flare fools it.
+## damage      An AI fighter has 6 hull points, and a standard missile takes 3.
+## guided      It only follows while its target stays inside the cone of the nose.
+## tenacious   It turns around for another try after a miss.
+const SPECIAL := {
+	"kind": "missile", "code": "SP", "name": "", "text": "", "rounds": 16, "rails": 2, "salvo": 1, "reload": 7.0,
+	"interval": 0.14, "targets": 1, "range": 4000.0, "cone": 25.0, "lock_time": 0.9,
+	"turn": 0.8, "top_speed": 920.0, "accel": 620.0, "life": 9.0, "flares": 0.1, "damage": 3.0,
+	"guided": false, "tenacious": false,
 }
 const ENGINE_SOUNDS := {"engine": "engine", "turbine": "turbine", "flyby": "jet_flyby"}
 const PILOTS := {
@@ -29,6 +49,8 @@ const PILOTS := {
 ## by feel between the F-35A and the MiG-21bis.
 
 ## Modern fly-by-wire: the quickest and steadiest handling. Also used for unknown models.
+## "post_stall" is how fast the nose swings with the AoA limiter off, in radians per second. Jets
+## with 0 have no such move.
 const DEFAULT_FLIGHT_PROFILE := {
 	"handling_label": "MODERN FLY-BY-WIRE",
 	"speed_min": 48.0,
@@ -55,6 +77,7 @@ const DEFAULT_FLIGHT_PROFILE := {
 	"ab_spool_rate": 2.4,
 	"stall_authority": 0.34,
 	"stall_nose_drop": 0.42,
+	"post_stall": 2.3,
 	"stats": {
 		"speed": 88,
 		"agility": 80,
@@ -91,6 +114,7 @@ const MIG21_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.45,
 	"stall_authority": 0.26,
 	"stall_nose_drop": 0.60,
+	"post_stall": 1.95,
 	"stats": {
 		"speed": 79,
 		"agility": 70,
@@ -127,6 +151,7 @@ const F14_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.7,
 	"stall_authority": 0.30,
 	"stall_nose_drop": 0.52,
+	"post_stall": 2.05,
 	"stats": {
 		"speed": 90,
 		"agility": 73,
@@ -163,6 +188,7 @@ const F15_FLIGHT_PROFILE := {
 	"ab_spool_rate": 2.2,
 	"stall_authority": 0.32,
 	"stall_nose_drop": 0.46,
+	"post_stall": 2.1,
 	"stats": {
 		"speed": 98,
 		"agility": 76,
@@ -199,6 +225,7 @@ const MIG29_FLIGHT_PROFILE := {
 	"ab_spool_rate": 2.1,
 	"stall_authority": 0.36,
 	"stall_nose_drop": 0.42,
+	"post_stall": 2.55,
 	"stats": {
 		"speed": 87,
 		"agility": 75,
@@ -234,6 +261,7 @@ const TYPHOON_FLIGHT_PROFILE := {
 	"ab_spool_rate": 2.5,
 	"stall_authority": 0.34,
 	"stall_nose_drop": 0.42,
+	"post_stall": 2.4,
 	"stats": {
 		"speed": 94,
 		"agility": 78,
@@ -251,9 +279,9 @@ const A10_FLIGHT_PROFILE := {
 	"stall_speed": 44.0,
 	"stall_recover_speed": 53.0,
 	"sink_speed": 70.0,
-	"speed_max": 215.0,
-	"speed_ab": 215.0,
-	"pitch_rate": 0.39,
+	"speed_max": 236.5,
+	"speed_ab": 236.5,
+	"pitch_rate": 0.429,
 	"roll_rate": 0.92,
 	"yaw_rate": 0.135,
 	"pitch_accel": 1.25,
@@ -264,17 +292,18 @@ const A10_FLIGHT_PROFILE := {
 	"high_g_bonus": 0.30,
 	"high_g_drag_mult": 1.1,
 	"g_drag": 2.3,
-	"accel_rate": 30.0,
+	"accel_rate": 33.0,
 	"ab_accel_bonus": 0.0,
 	"throttle_up_rate": 0.55,
 	"throttle_down_rate": 0.50,
 	"ab_spool_rate": 1.6,
 	"stall_authority": 0.42,
 	"stall_nose_drop": 0.34,
+	"post_stall": 1.6,
 	"stats": {
-		"speed": 38,
-		"agility": 45,
-		"accel": 36,
+		"speed": 42,
+		"agility": 49,
+		"accel": 40,
 		"stability": 96,
 	},
 }
@@ -307,6 +336,7 @@ const B29_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.0,
 	"stall_authority": 0.5,
 	"stall_nose_drop": 0.2,
+	"post_stall": 0.0,
 	"stats": {
 		"speed": 24,
 		"agility": 10,
@@ -330,7 +360,9 @@ const B29_FLIGHT_PROFILE := {
 ## health        Hull points of an AI jet, AI_HEALTH by default. The player always has three times
 ##               as many.
 ## afterburner   False for engines without one. Make "speed_max" and "speed_ab" the same then.
+## flare_gap     Seconds between two bursts of flares, FLARE_GAP by default.
 ## gun           Replaces values of GUN. One entry in "muzzle_offsets" makes it a single gun.
+## special       Replaces values of SPECIAL. AI jets only use theirs if it is a bomb.
 ## sounds        Replaces engine sounds of ENGINE_SOUNDS.
 ## smoke_offset  Where it burns once it is badly damaged, on the right side.
 ## hinged_elevators  The tail only moves its trailing edges, which do not help to roll.
@@ -354,10 +386,15 @@ const KNOWN_MODELS := {
 		],
 		"tactics": "attack",
 		"health": 10.0,
+		"flare_gap": 2.5,
 		"afterburner": false,
 		"gun": {
 			"rounds": 4800, "interval": 1.0 / 60.0, "spread": 0.0042, "damage": 0.5, "surface_damage": 1.0,
 			"sound": "avenger", "tail": "avenger_tail", "reach": 70.0, "heavy": true,
+		},
+		"special": {
+			"kind": "bomb", "code": "UGB", "name": "MK 82 BOMBS", "text": "Four unguided bombs in a row, for ground and naval targets. The HUD shows where they land.",
+			"rounds": 40, "rails": 1, "salvo": 4, "reload": 9.0, "interval": 0.13, "damage": 8.0,
 		},
 		"sounds": {"engine": "turbofan", "turbine": "turbofan_fan", "flyby": "turbofan_flyby"},
 		"smoke_offset": Vector3(1.43, 0.6, 5.2),
@@ -443,6 +480,11 @@ const KNOWN_MODELS := {
 			["engines", "TWIN TF30 ENGINES", "Fast in a straight line, but slow to spool up."],
 			["tail", "TWIN RUDDERS", "Strong enough to swing the nose onto a target."],
 		],
+		"special": {
+			"code": "LAAM", "name": "AIM-54 PHOENIX", "text": "Reaches two targets up to 10 km away and destroys a fighter with one hit, but steers wide.",
+			"rounds": 12, "targets": 2, "reload": 11.0, "range": 10000.0, "cone": 22.0, "lock_time": 1.5,
+			"turn": 0.62, "top_speed": 1350.0, "accel": 480.0, "life": 15.0, "damage": 6.0,
+		},
 		"cockpit_offset": Vector3(0.0, 1.31, -6.85),
 		"chase_height": 4.3,
 		"chase_distance": 19.5,
@@ -487,6 +529,11 @@ const KNOWN_MODELS := {
 			["airbrake", "DORSAL AIRBRAKE", "Brake while you pull hard for a tighter High-G turn."],
 			["wings", "BROAD WING", "Keeps its best turn at speeds where others fade."],
 		],
+		"special": {
+			"code": "SAAM", "name": "AIM-7M SPARROW", "text": "Destroys a fighter with one hit and ignores flares. Keep the target inside the circle until it strikes.",
+			"rounds": 16, "reload": 6.0, "range": 6000.0, "cone": 16.0, "lock_time": 0.7,
+			"turn": 1.15, "top_speed": 1150.0, "accel": 760.0, "life": 10.0, "flares": 0.0, "damage": 6.0, "guided": true,
+		},
 		"cockpit_offset": Vector3(0.0, 1.21, -6.88),
 		"chase_height": 4.3,
 		"chase_distance": 19.5,
@@ -529,6 +576,10 @@ const KNOWN_MODELS := {
 			["tail", "ALL-MOVING TAIL", "Gives it the sharpest turns in the hangar."],
 			["engines", "SINGLE F135 ENGINE", "Strong thrust from one engine, with less speed at the top."],
 		],
+		"special": {
+			"code": "4AAM", "name": "AIM-120 AMRAAM", "text": "Locks up to four targets and sends a missile after each at once.",
+			"rounds": 32, "rails": 4, "targets": 4, "reload": 9.0, "range": 4500.0, "cone": 30.0,
+		},
 		"cockpit_offset": Vector3(0.0, 1.15, -6.50),
 		"chase_height": 3.8,
 		"chase_distance": 16.5,
@@ -563,6 +614,10 @@ const KNOWN_MODELS := {
 			["wings", "DELTA WING", "Turns best at low speed and loses speed fast in hard turns."],
 			["engines", "SINGLE R-25 ENGINE", "Takes its time to spool up, so plan ahead."],
 		],
+		"special": {
+			"kind": "rocket", "code": "RKT", "name": "S-5 ROCKETS", "text": "A salvo of 16 unguided rockets that burst beside aircraft and tear up ground targets.",
+			"rounds": 192, "rails": 1, "salvo": 16, "reload": 6.0, "interval": 0.05, "range": 2400.0, "top_speed": 1000.0, "damage": 1.2,
+		},
 		"cockpit_offset": Vector3(0.0, 1.12, -4.45),
 		"chase_height": 3.5,
 		"chase_distance": 15.5,
@@ -604,6 +659,11 @@ const KNOWN_MODELS := {
 			["engines", "TWIN RD-33 ENGINES", "Less thrust than the western twin-engine jets."],
 			["wings", "LIFTING BODY", "Body and wing work together in a close fight."],
 		],
+		"special": {
+			"code": "QAAM", "name": "R-73 ARCHER", "text": "Aimed with the helmet far off the nose. It turns tighter than any jet and comes back after a miss.",
+			"rounds": 16, "reload": 8.0, "range": 2200.0, "cone": 48.0, "lock_time": 0.5,
+			"turn": 2.5, "top_speed": 760.0, "life": 8.0, "flares": 0.05, "tenacious": true,
+		},
 		"cockpit_offset": Vector3(0.0, 1.13, -5.62),
 		"chase_height": 4.0,
 		"chase_distance": 17.5,
@@ -645,6 +705,11 @@ const KNOWN_MODELS := {
 			["engines", "TWIN EJ200 ENGINES", "More speed and thrust than the F-35A."],
 			["airbrake", "DORSAL AIRBRAKE", "Brake while you pull hard for a tighter High-G turn."],
 		],
+		"special": {
+			"code": "HVAA", "name": "METEOR", "text": "Twice as fast as a standard missile, which leaves the target little time to dodge.",
+			"rounds": 18, "reload": 6.5, "range": 6000.0, "cone": 20.0, "lock_time": 0.8,
+			"turn": 0.95, "top_speed": 1900.0, "accel": 1500.0, "life": 7.0, "damage": 4.5,
+		},
 		"cockpit_offset": Vector3(0.0, 1.73, -5.98),
 		"chase_height": 4.1,
 		"chase_distance": 17.0,
@@ -728,6 +793,10 @@ static func hull_points(id: String) -> float:
 
 static func gun(spec: Dictionary) -> Dictionary:
 	return spec.get("gun", {}).merged(GUN)
+
+
+static func special(spec: Dictionary) -> Dictionary:
+	return spec.get("special", {}).merged(SPECIAL)
 
 
 static func sounds(spec: Dictionary) -> Dictionary:

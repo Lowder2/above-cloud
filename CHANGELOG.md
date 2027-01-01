@@ -6,7 +6,11 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 ### Added
 
-- **A-10C Thunderbolt II**, in two paint schemes: a slow, armored ground attacker. Its single 30 mm cannon fires four times as fast as any other and sounds like nothing else, its turbofans hum instead of roaring, and it stays in the air at half the speed of a fighter. AI pilots hunt ground targets with it and run from fighters. In Endless Dogfight the menus warn that it is bad at dogfighting.
+- **Special weapons:** every aircraft you can fly has one of its own. **X**, the middle mouse button or gamepad **X** switches between it and the standard missiles, and the missile button fires whichever is selected. The F-35A sends four missiles at four targets, the F-14A reaches two from 10 km away, the F-15C guides one that ignores flares, the Typhoon's is twice as fast as a standard missile, and the MiG-29A's locks far off the nose and turns back after a miss. The MiG-21bis fires salvos of rockets and the A-10C drops bombs, both with a sight on the HUD. The stock is small. Endless Dogfight fills it up after every round.
+- **AoA limiter off:** hold **V**, or throttle and airbrake together, and pull. The nose swings far past the flight path, for cobras, kulbits and shots no normal turn allows. It bleeds speed quickly and ends in a stall if you hold on. Every aircraft does it at its own rate.
+- **Two new AI skills:** Veteran, between Pilot and Ace, and Devil, above Ace. A Devil is only slightly better with its weapons, but flies with the limiter off: Pugachev's cobra, the kulbit, the J-turn and a hook that snaps its nose across a turn.
+- **A-10C pilots drop bombs** on ground and naval targets. AI jets use no other special weapon.
+- **A-10C Thunderbolt II**, in two paint schemes: a slow, armored ground attacker. Its single 30 mm cannon fires four times as fast as any other and sounds like nothing else, its turbofans hum instead of roaring, it stays in the air at half the speed of a fighter, and it releases flares every 2.5 seconds instead of every 4. AI pilots hunt ground targets with it and run from fighters. In Endless Dogfight the menus warn that it is bad at dogfighting.
 - **B-29 Superfortress** for missions, on either side and never for you to fly. It lays carpets of bombs over ground targets while five turrets try to keep fighters away. Up to four fly and drop together.
 - **Hangar:** choose your aircraft in its own stage, where a camera moves around it and points out its features.
 - **Landing gear** on every aircraft. They stand on their own wheels in the hangar and fly with the gear closed away.
@@ -36,6 +40,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 ### Changed
 
+- **The camera view moved to Select (Back)** on a gamepad, because X now switches weapons. After a crash the same button respawns you, as before.
 - **The ceiling is at 12000 m,** up from 4300 m, in every mode. Jets handle the same all the way up and lose at most 15% of their acceleration, where it used to be 45%.
 - **The view from high up is clear:** haze thins out as you climb, clouds reach farther, and the sea goes on to the horizon.
 - **Aircraft have depth:** fins and wings cast shadows on the airframe in flight, and creases, intakes and wheel wells are darker. In the hangar all four lamps cast shadows.

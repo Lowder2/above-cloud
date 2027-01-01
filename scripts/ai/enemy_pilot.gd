@@ -13,8 +13,8 @@ extends RefCounted
 ## FREE again by then, so the listener can give the next order.
 signal order_finished(ended: Order)
 
-enum Difficulty { OFF, NOVICE, PILOT, ACE }
-enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW, ORDER, FLEE }
+enum Difficulty { OFF, NOVICE, PILOT, VETERAN, ACE, DEVIL } # From worst to best.
+enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW, ORDER, FLEE, STUNT }
 enum Order { FREE, FOLLOW_ROUTE, ATTACK, ESCORT, FORMATION, PATROL }
 ## Preset moves flown for spectacle. They hold fire and never replace a dodge or a pullout.
 enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE }
@@ -24,13 +24,15 @@ enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE }
 ## "break_off" is how many seconds an enemy turns away after its last attack.
 ## "acts" holds the odds of each preset move and "act_gap" the seconds between them.
 ## "rolls" is the most full rolls in a row. "low_height" and "low_time" shape a low pass.
+## "aim" is how far the cannon leads a target that crosses the nose.
+## "stunts" are the seconds between two maneuvers of stunts.gd, for pilots who know them.
 const PROFILES := {
 	Difficulty.NOVICE: {
 		"threat": 1.0, "ally_priority": 0.80, "evade": 0.0,
 		"reaction": 0.85, "lead": 0.0, "authority": 0.52, "closure": 35.0,
 		"break_angle": 42.0, "break_time": 5.5, "commit": 5.0, "break_off": Vector2(6.0, 9.0),
 		"missile_delay": 4.5, "salvo_gap": 12.0,
-		"gun_range": 420.0, "burst": 0.12, "gun_pause": 6.5,
+		"gun_range": 420.0, "burst": 0.12, "gun_pause": 6.5, "aim": 0.0,
 		"brake": 0.6, "brake_hold": 2.0, "act_gap": Vector2(8.0, 14.0),
 		"rolls": 1, "low_height": 140.0, "low_time": Vector2(4.0, 6.0),
 		"acts": {Act.CRUISE: 4.0, Act.ROLL: 3.0, Act.SPRINT: 2.0, Act.CLIMB: 1.5, Act.DIVE: 1.0, Act.LOW: 1.0},
@@ -40,20 +42,43 @@ const PROFILES := {
 		"reaction": 0.32, "lead": 0.38, "authority": 0.85, "closure": 85.0,
 		"break_angle": 83.0, "break_time": 2.8, "commit": 7.0, "break_off": Vector2(5.0, 7.5),
 		"missile_delay": 1.85, "salvo_gap": 6.5,
-		"gun_range": 790.0, "burst": 0.32, "gun_pause": 1.25,
+		"gun_range": 790.0, "burst": 0.32, "gun_pause": 1.25, "aim": 0.34,
 		"brake": 0.25, "brake_hold": 1.0, "act_gap": Vector2(14.0, 24.0),
 		"rolls": 2, "low_height": 95.0, "low_time": Vector2(6.0, 9.0),
 		"acts": {Act.CRUISE: 1.5, Act.ROLL: 2.0, Act.SPRINT: 2.0, Act.CLIMB: 2.5, Act.DIVE: 2.0, Act.LOW: 2.0},
+	},
+	# Halfway between a Pilot and an Ace.
+	Difficulty.VETERAN: {
+		"threat": 2.5, "ally_priority": 0.35, "evade": 0.65,
+		"reaction": 0.24, "lead": 0.60, "authority": 0.93, "closure": 110.0,
+		"break_angle": 97.0, "break_time": 2.1, "commit": 7.5, "break_off": Vector2(4.5, 6.8),
+		"missile_delay": 1.35, "salvo_gap": 5.6,
+		"gun_range": 830.0, "burst": 0.35, "gun_pause": 1.05, "aim": 0.36,
+		"brake": 0.28, "brake_hold": 0.8, "act_gap": Vector2(16.0, 27.0),
+		"rolls": 2, "low_height": 78.0, "low_time": Vector2(7.0, 10.5),
+		"acts": {Act.CRUISE: 1.0, Act.ROLL: 2.0, Act.SPRINT: 1.75, Act.CLIMB: 2.75, Act.DIVE: 2.5, Act.LOW: 2.5},
 	},
 	Difficulty.ACE: {
 		"threat": 3.0, "ally_priority": 0.20, "evade": 0.8,
 		"reaction": 0.16, "lead": 0.80, "authority": 1.0, "closure": 135.0,
 		"break_angle": 110.0, "break_time": 1.4, "commit": 8.0, "break_off": Vector2(4.0, 6.0),
 		"missile_delay": 0.85, "salvo_gap": 4.8,
-		"gun_range": 875.0, "burst": 0.38, "gun_pause": 0.90,
+		"gun_range": 875.0, "burst": 0.38, "gun_pause": 0.90, "aim": 0.38,
 		"brake": 0.3, "brake_hold": 0.6, "act_gap": Vector2(18.0, 30.0),
 		"rolls": 2, "low_height": 60.0, "low_time": Vector2(8.0, 12.0),
 		"acts": {Act.CRUISE: 0.5, Act.ROLL: 2.0, Act.SPRINT: 1.5, Act.CLIMB: 3.0, Act.DIVE: 3.0, Act.LOW: 3.0},
+	},
+	# An Ace with every number 5% better. What sets a Devil apart are its stunts.
+	Difficulty.DEVIL: {
+		"threat": 3.15, "ally_priority": 0.19, "evade": 0.84,
+		"reaction": 0.152, "lead": 0.84, "authority": 1.0, "closure": 142.0,
+		"break_angle": 115.0, "break_time": 1.33, "commit": 8.4, "break_off": Vector2(3.8, 5.7),
+		"missile_delay": 0.81, "salvo_gap": 4.56,
+		"gun_range": 919.0, "burst": 0.40, "gun_pause": 0.855, "aim": 0.40,
+		"brake": 0.0, "brake_hold": 0.6, "act_gap": Vector2(18.0, 30.0),
+		"rolls": 3, "low_height": 57.0, "low_time": Vector2(8.0, 12.0),
+		"acts": {Act.ROLL: 2.0, Act.SPRINT: 1.0, Act.CLIMB: 3.0, Act.DIVE: 3.0, Act.LOW: 3.0},
+		"stunts": Vector2(3.5, 7.0),
 	},
 }
 
@@ -90,6 +115,7 @@ const PAST_BURST := Vector2(0.25, 0.55)
 const PAST_GAP := Vector2(1.2, 3.0)
 
 const MISSILE := preload("res://scripts/weapons/missile.gd")
+const STUNTS := preload("res://scripts/ai/stunts.gd")
 const CHASE_RANGE := 2500.0 # Pilots fly flat out to a target farther away than this, where missiles start to lock.
 const CLOSE_IN := 5000.0 # And to a place to circle beyond this.
 const FLAT_OUT := 100.0 # Added to the top speed, so that the throttle stays open even in a dive.
@@ -124,7 +150,9 @@ var power := 0.0
 var fire_gun := false
 var fire_past := false
 var fire_missile := false
+var fire_special := false # Only bombs, see attack_pilot.gd.
 var drop_flares := false
+var limiter_off := false # Of the AoA limiter.
 var mode := Mode.SEARCH
 var act := Act.NONE
 ## Change it with the functions below.
@@ -135,6 +163,7 @@ var subject: Node3D
 var hold_fire := false
 ## Whether an enemy has to break off after a few attacks. Turn it off when a mission decides that.
 var breaks_off := true
+var stunts: STUNTS # Of a Devil only.
 var difficulty: Difficulty
 var aircraft_id: String
 var ally_priority: float:
@@ -179,6 +208,7 @@ var _pace := 0.0
 var _burning := false
 var _lead_heading := Vector3.FORWARD
 var _strike_away := false # Leaving the target after a run.
+var _stunt_in := 0.0 # Until the next maneuver without the AoA limiter.
 var _diving := false # From the start of a dive until level again, even if the order or preset move ends.
 
 static var _show_rng := RandomNumberGenerator.new() # Keeps the show out of the gameplay rolls.
@@ -190,6 +220,8 @@ func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
 	aircraft_id = aircraft
 	_terrain = terrain
 	_act_in = _between(_skill.act_gap)
+	if _skill.has("stunts"):
+		stunts = STUNTS.new()
 
 
 # --- Orders ---
@@ -434,7 +466,10 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	fire_gun = false
 	fire_past = false
 	fire_missile = false
+	fire_special = false
 	drop_flares = false
+	limiter_off = false
+	_stunt_in -= delta
 	_past_left -= delta
 	_past_in -= delta
 	_commit_left -= delta
@@ -477,9 +512,17 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	var direction := home.normalized()
 	var desired_speed := cruise
 	_diving = (_diving or act != Act.NONE) and (_strikes_surface() or heading.y < -0.05)
-	var recovering := _needs_pullout(jet, profile)
+	var stunting := stunts != null and stunts.move != STUNTS.Move.NONE
+	# The nose points anywhere during a stunt, so only the height and the flight path count.
+	var recovering := not stunts.has_room(jet, _floor_below(jet), STUNTS.LEAST_ROOM) if stunting else _needs_pullout(jet, profile)
 	var returning: bool = jet.stage.edge_distance(Vector2(jet.position.x, jet.position.z)) < EDGE_MARGIN or jet.position.y > jet.stage.ceiling - CEILING_MARGIN
-	if _attacks_left <= 0 and _burst_left <= 0.0 and not recovering and _threats.is_empty():
+	if stunts:
+		if recovering or returning or not _threats.is_empty():
+			stunts.stop()
+			stunting = false
+		elif not stunting and sampling:
+			stunting = _begin_stunt(jet)
+	if _attacks_left <= 0 and _burst_left <= 0.0 and not recovering and not stunting and _threats.is_empty():
 		_break_off(jet)
 	if recovering:
 		mode = Mode.RECOVER
@@ -492,6 +535,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		_extend_left = 0.0
 		direction = _break_direction(jet, _threats[0].direction)
 		desired_speed = profile.speed_max
+	elif stunting:
+		mode = Mode.STUNT
 	elif not returning and _shows_off() and _performing(jet, delta):
 		mode = Mode.SHOW
 		_extend_left = 0.0
@@ -554,15 +599,19 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 			# steering settles behind a crossing target throughout a turn.
 			if difficulty != Difficulty.NOVICE and distance < _skill.gun_range and angle < 20.0:
 				var lateral := (_motion - jet.velocity).slide(offset.normalized())
-				var response := 0.38 if difficulty == Difficulty.ACE else 0.34
-				var aim := (offset + lateral * response).normalized()
+				var aim: Vector3 = (offset + lateral * _skill.aim).normalized()
 				direction = aim.lerp(direction, smoothstep(6.0, 20.0, angle)).normalized()
 			var closure: float = clampf((distance - 420.0) * 0.3, -70.0, _skill.closure)
 			desired_speed = lerpf(_motion.length() + closure, profile.corner_speed, smoothstep(20.0, 85.0, angle))
 			if distance > CHASE_RANGE:
 				desired_speed = profile.speed_ab + FLAT_OUT
 
-	_steer(jet, direction, desired_speed, profile)
+	if mode == Mode.STUNT:
+		stunts.fly(jet, self, _contact + _motion * minf(_age, 1.0) - jet.global_position, delta)
+		if stunts.move == STUNTS.Move.NONE:
+			_stunt_in = _between(_skill.stunts)
+	else:
+		_steer(jet, direction, desired_speed, profile)
 	if mode == Mode.SHOW:
 		_act_controls(jet, direction, profile)
 	elif mode == Mode.ORDER:
@@ -573,7 +622,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	elif mode in [Mode.PURSUE, Mode.EXTEND, Mode.SEARCH, Mode.FLEE]:
 		var rates: Vector3 = jet.turn_rates()
 		_level_wings(jet, direction, profile, 1.0 - smoothstep(STRAIGHT.x, STRAIGHT.y, Vector2(rates.x, rates.y).length()))
-	if mode == Mode.PURSUE and _age <= _skill.reaction and not hold_fire and not jet.battle.cease_fire:
+	var aiming := mode == Mode.PURSUE or (mode == Mode.STUNT and stunts.aims)
+	if aiming and _age <= _skill.reaction and not hold_fire and not jet.battle.cease_fire:
 		_engage(jet, delta)
 	else:
 		_lock_time = 0.0
@@ -591,6 +641,17 @@ func _steady_power(jet: CharacterBody3D, wanted: float, profile: Dictionary) -> 
 	_burning = level >= BURNER_MIN or jet.speed < wanted + (BURNER_SLACK if _burning else -BURNER_SLACK)
 	# Half power keeps the engine at full dry thrust, ready to light up again.
 	return clampf(level + error, BURNER_MIN, 1.0) if _burning else 0.5
+
+
+## A Devil throws its jet around whenever that helps against the one it fights.
+func _begin_stunt(jet: CharacterBody3D) -> bool:
+	if _stunt_in > 0.0 or _age > 1.0 or act != Act.NONE or not _shows_off() or not stunts.has_room(jet, _floor_below(jet)):
+		return false
+	var choice := stunts.choose(jet, _contact + _motion * _age - jet.global_position, _motion, jet.targeting.tracked)
+	if choice == STUNTS.Move.NONE:
+		return false
+	stunts.begin(choice)
+	return true
 
 
 func _notice_missiles(jet: CharacterBody3D) -> void:

@@ -80,11 +80,8 @@ func _physics_process(delta: float) -> void:
 	var in_seeker := _is_valid_target(tracked, cone_degrees * 1.4, max_range)
 	if in_seeker:
 		lock_strength = minf(lock_strength + delta / (lock_time * lock_pace()), 1.0)
-		_beep_timer -= delta
-		if not jet.pilot and _beep_timer <= 0.0:
-			_beep_timer = 0.1 if lock_strength < 1.0 else 0.34
-			_tone.pitch_scale = 0.8 + lock_strength * 0.9
-			_tone.play()
+		if not jet.pilot and not jet.special_selected:
+			beep(lock_strength, delta)
 		if lock_strength >= 1.0 and not _locked:
 			_locked = true
 			lock_acquired.emit(tracked)
@@ -92,6 +89,15 @@ func _physics_process(delta: float) -> void:
 		lock_strength = maxf(lock_strength - delta * 1.2, 0.0)
 		if _locked and lock_strength < 1.0:
 			_locked = false
+
+
+## The tone of a lock that builds up from 0 to 1. Also used by the special weapon.
+func beep(level: float, delta: float) -> void:
+	_beep_timer -= delta
+	if _beep_timer <= 0.0:
+		_beep_timer = 0.1 if level < 1.0 else 0.34
+		_tone.pitch_scale = 0.8 + level * 0.9
+		_tone.play()
 
 
 func lock_pace() -> float:

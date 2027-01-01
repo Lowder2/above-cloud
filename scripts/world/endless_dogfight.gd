@@ -255,6 +255,8 @@ func _on_bandit_lost(_bandit: CharacterBody3D, shot_down: bool) -> void:
 			if is_instance_valid(ally) and not ally.dead:
 				ally.repair_and_rearm()
 		message += "\nHULL REPAIRED  //  AMMO REPLENISHED"
+	elif not jet.dead:
+		jet.special.refill() # Its stock is small, and the next service is many rounds away.
 	hud.show_message(message, WAVE_BREAK)
 
 

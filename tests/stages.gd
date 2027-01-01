@@ -44,6 +44,7 @@ func _step(frames: int) -> void:
 
 func _run() -> void:
 	seed(2424)
+	Settings.selected_aircraft = "f35a" # The saved choice would change the fights.
 	Settings.battlegrounds.free_flight = {} # The island stage of the campaign.
 	if _wants("archipelago"):
 		await _load_stage(FLIGHT)

@@ -7,6 +7,9 @@ extends Camera3D
 @export var chase_height := 3.6
 @export var cockpit_offset := Vector3(0.0, 0.95, -5.1)
 
+## With the nose this far off the flight path, in radians, the chase view starts to stay with the
+## path, and it does so in full. That is what makes a cobra visible from behind.
+const PATH_VIEW := Vector2(0.17, 0.7)
 const HIT_TILT := Vector3(0.085, 0.06, 0.055) # Radians at full strength.
 
 var mode := 0
@@ -79,7 +82,7 @@ func _physics_process(delta: float) -> void:
 
 	var target_basis: Basis = jet.global_basis.orthonormalized()
 	var weight := 1.0 - exp(-10.0 * delta)
-	_cam_basis = _cam_basis.slerp(target_basis, weight).orthonormalized()
+	_cam_basis = _cam_basis.slerp(_view_of_path(target_basis), weight).orthonormalized()
 
 	# Ace Combat Y (Triangle) / Tab:
 	# - Short press (tap): switch to the target the plane is currently looking at.
@@ -147,6 +150,15 @@ func _physics_process(delta: float) -> void:
 	var jolt := Basis.from_euler(jet.hit_buffet() * HIT_TILT)
 	global_transform = Transform3D(final_basis * jolt, _cam_pos + final_basis * jitter)
 	fov = lerpf(fov, clampf(target_fov + speed_ratio * 6.0, 55.0, 100.0), 1.0 - exp(-4.0 * delta))
+
+
+func _view_of_path(attitude: Basis) -> Basis:
+	if jet.aoa < PATH_VIEW.x:
+		return attitude
+	var nose := -attitude.z
+	var axis: Vector3 = nose.cross(jet.course())
+	axis = axis.normalized() if axis.length() > 0.001 else attitude.x
+	return attitude.rotated(axis, jet.aoa * smoothstep(PATH_VIEW.x, PATH_VIEW.y, jet.aoa))
 
 
 func _avoid_terrain(desired: Vector3) -> Vector3:

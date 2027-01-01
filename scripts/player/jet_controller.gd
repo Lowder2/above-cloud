@@ -5,6 +5,7 @@ extends CharacterBody3D
 signal crashed(position: Vector3, impact_speed: float)
 signal respawned
 signal state_changed
+signal weapon_switched
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
@@ -15,10 +16,10 @@ const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
 const FLYBY := preload("res://scripts/fx/flyby.gd")
 const TURRETS := preload("res://scripts/weapons/turrets.gd")
+const SPECIAL := preload("res://scripts/weapons/special_weapon.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
 const SPARK := preload("res://scripts/fx/spark.gd")
 const STAGE := preload("res://scripts/world/stage.gd")
-const FLARE_COOLDOWN := 4.0
 ## The player's aircraft takes this many times the damage of the same aircraft with an AI pilot.
 ## "health" in the catalog holds the hull points for AI pilots.
 const PLAYER_TOUGHNESS := 3.0
@@ -49,6 +50,17 @@ const MAX_CLOUD_SPEED_LOSS := 0.03
 const GRAVITY_PULL := 24.0
 const THRUST_FADE := 110.0 # Air resistance eats into thrust this far below top speed.
 const DIVE_SPEED_LIMIT := 1.12 # Of the afterburner speed.
+## Without the AoA limiter the nose swings at "post_stall" radians per second, from the flight
+## profile, and leaves the flight path behind. The rates here are shares of that one.
+const POST_STALL_TURN := 0.55 # How fast the path follows the nose at most, see _wing_pull().
+const POST_STALL_BITE := 0.8 # And how quickly that builds up, per second.
+const POST_STALL_CATCH_UP := 0.85 # And once the limiter is back on.
+const POST_STALL_YAW := 0.55
+const POST_STALL_ONSET := 3.2 # Per second.
+const POST_STALL_FAST := 0.5 # What is left of the nose rate at top speed.
+const POST_STALL_DRAG := 0.45 # Share of the speed lost per second while flying broadside.
+const LIMITER_FLOOR := 0.72 # Of the stall speed, where the limiter comes back on by itself.
+const LIMITER_TRIGGERS := 0.55 # Holding throttle and airbrake beyond this turns it off.
 ## Jets turn and roll the same at any height. Only the thrust weakens a little.
 const THIN_AIR_START := 6000.0
 const THIN_AIR_THRUST_LOSS := 0.15 # At the ceiling.
@@ -87,6 +99,7 @@ var far_slot := -1
 var far_time := 0.0
 var aircraft_spec: Dictionary = {}
 var turrets: TURRETS # Of a bomber only.
+var special: SPECIAL # Of the player, and of AI jets that carry bombs.
 var _exhaust := Vector3.ZERO # Middle of the nozzles, in local space.
 @onready var camera_rig: Camera3D = get_node_or_null("CameraRig")
 @onready var gun: Node3D = $Gun
@@ -120,6 +133,7 @@ var _throttle_down_rate := 0.55
 var _ab_spool_rate := 2.4
 var _stall_authority := 0.34
 var _stall_nose_drop := 0.42
+var _post_stall := 2.3
 
 var speed := 260.0
 var throttle := 0.68
@@ -140,6 +154,7 @@ var pilot: AI_PILOT
 var autopilot: AI_PILOT:
 	set(value):
 		autopilot = value
+		aoa = 0.0
 		_mouse_stick = Vector2.ZERO
 		_gun_safe = true
 var is_enemy := false
@@ -148,6 +163,9 @@ var weapon_mask := 1 | 8
 var fire_gun := false
 var fire_past := false # Harmless rounds past the player, see the pilot.
 var fire_missile := false
+var fire_special := false
+## The missile button of the player fires the special weapon instead of a standard missile.
+var special_selected := false
 var drop_flares := false
 var flare_cooldown := 0.0
 var _thrust := 0.0
@@ -164,6 +182,15 @@ var cloud_volume: Node3D
 var cloud_density := 0.0
 var _cloud_buffet_time := 0.0
 var _stall_time := 0.0
+## The nose may leave the flight path for now.
+var limiter_off := false
+## Between the nose and the flight path, in radians. Exactly 0 in normal flight.
+var aoa := 0.0
+var _limiter_cmd := false
+var _limiter_ready := true # False after a stall, until the jet has recovered from it.
+var _course := Vector3.FORWARD # The flight path while aoa is above 0.
+var _path_rate := 0.0 # How fast it turns toward the nose, in radians per second.
+var _path_turn := Vector3.ZERO # How the path turns then: an axis as long as the rate.
 
 var _pitch_vel := 0.0
 var _roll_vel := 0.0
@@ -260,6 +287,12 @@ func apply_aircraft(aircraft_id: String) -> void:
 
 	if gun != null:
 		gun.mount(spec)
+	if special == null and (pilot == null or spec.get("special", {}).get("kind") == "bomb"):
+		special = SPECIAL.new(self)
+		add_child(special)
+	special_selected = false
+	if special:
+		special.mount(spec)
 	if spec.has("turrets") and turrets == null:
 		turrets = TURRETS.new(self, spec.turrets)
 		add_child(turrets)
@@ -331,6 +364,7 @@ func _apply_flight_profile(profile: Dictionary) -> void:
 	_ab_spool_rate = float(profile.get("ab_spool_rate", 2.4))
 	_stall_authority = float(profile.get("stall_authority", 0.34))
 	_stall_nose_drop = float(profile.get("stall_nose_drop", 0.42))
+	_post_stall = float(profile.get("post_stall", 2.3))
 	speed = clampf(speed, _speed_min, _speed_ab)
 
 
@@ -427,7 +461,8 @@ func _build_audio() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if autopilot:
 		return
-	if event.is_action_pressed("camera_toggle"):
+	# The same button respawns after a crash.
+	if event.is_action_pressed("camera_toggle") and not dead:
 		camera_rig.toggle_mode()
 	elif event.is_action_pressed("toggle_mouse_flight"):
 		mouse_flight = not mouse_flight
@@ -500,6 +535,8 @@ func far_step(delta: float) -> void:
 	_update_velocity()
 	launcher._physics_process(delta)
 	gun.far_fire(delta)
+	if special:
+		special._physics_process(delta)
 	if turrets:
 		turrets.step(delta)
 	if drop_flares and is_zero_approx(flare_cooldown):
@@ -521,7 +558,8 @@ func aim_point() -> Vector3:
 func path_ahead(time: float) -> Vector3:
 	if velocity.is_zero_approx():
 		return Vector3.ZERO
-	var turn := (global_basis * turn_rates()).slide(velocity.normalized())
+	# While the nose is off the path, its rates say nothing about where the jet goes.
+	var turn := _path_turn if aoa > 0.0 else (global_basis * turn_rates()).slide(velocity.normalized())
 	var half := turn.length() * time * 0.5
 	if half < 0.001:
 		return velocity * time
@@ -532,8 +570,21 @@ func turn_rates() -> Vector3:
 	return Vector3(_pitch_vel, _yaw_vel, _roll_vel)
 
 
+## How far the nose points above the flight path, from -PI to PI as seen by the pilot.
+func pitch_aoa() -> float:
+	if aoa == 0.0:
+		return 0.0
+	var path := _course * global_basis # In the jet's space.
+	return atan2(-path.y, -path.z)
+
+
+## Which way the jet flies, without the sink of a slow one.
+func course() -> Vector3:
+	return _course if aoa > 0.0 else -global_basis.z
+
+
 func _update_velocity() -> void:
-	var forward := -global_basis.z
+	var forward := course()
 	var sink := 0.0
 	if stalling:
 		var stall_depth := clampf((_stall_recover_speed - speed) / maxf(_stall_recover_speed - _speed_min, 1.0), 0.15, 1.0)
@@ -554,6 +605,8 @@ func _read_controls(delta: float) -> void:
 		fire_gun = flown_by.fire_gun
 		fire_past = flown_by.fire_past and pilot != null
 		fire_missile = flown_by.fire_missile
+		fire_special = flown_by.fire_special and pilot != null
+		_limiter_cmd = flown_by.limiter_off
 		drop_flares = flown_by.drop_flares
 	else:
 		stick.x = Input.get_axis("pitch_down", "pitch_up") + _mouse_stick.y
@@ -564,11 +617,22 @@ func _read_controls(delta: float) -> void:
 		_mouse_stick = _mouse_stick.move_toward(Vector2.ZERO, delta * 1.5)
 		_thrust = Input.get_action_strength("throttle_up")
 		_brake = Input.get_action_strength("throttle_down")
+		# Both at once are no airbrake but the grip that lets the nose go.
+		var gripped := _thrust > LIMITER_TRIGGERS and _brake > LIMITER_TRIGGERS
+		_limiter_cmd = gripped or Input.is_action_pressed("limiter_off")
+		if gripped:
+			_brake = 0.0
 		fire_gun = Input.is_action_pressed("fire_gun")
 		if _gun_safe:
 			_gun_safe = fire_gun
 			fire_gun = false
-		fire_missile = Input.is_action_just_pressed("fire_missile")
+		if Input.is_action_just_pressed("switch_weapon"):
+			special_selected = not special_selected
+			AudioBank.play_ui("click")
+			weapon_switched.emit()
+		var launch := Input.is_action_just_pressed("fire_missile")
+		fire_missile = launch and not special_selected
+		fire_special = launch and special_selected
 		drop_flares = Input.is_action_just_pressed("drop_flares")
 	_pitch_cmd = clampf(stick.x, -1.0, 1.0)
 	_roll_cmd = clampf(stick.z, -1.0, 1.0)
@@ -590,9 +654,19 @@ func _handle_throttle(delta: float) -> void:
 	afterburner_level = move_toward(afterburner_level, ab_target, delta * _ab_spool_rate)
 
 
+## The limiter stays on in a stall. Turned off in time, the jet can fly slower than that.
+func _update_limiter() -> void:
+	if stalling or (limiter_off and speed < _stall_speed * LIMITER_FLOOR):
+		_limiter_ready = false
+	elif speed >= _stall_recover_speed:
+		_limiter_ready = true
+	limiter_off = _limiter_cmd and _limiter_ready and _post_stall > 0.0
+
+
 func _update_turn_rates(delta: float) -> void:
+	_update_limiter()
 	# Stall state with hysteresis so recovery feels deliberate and crisp.
-	if not stalling and speed < _stall_speed:
+	if not stalling and speed < _stall_speed and not limiter_off:
 		stalling = true
 	elif stalling and speed >= _stall_recover_speed:
 		stalling = false
@@ -604,8 +678,9 @@ func _update_turn_rates(delta: float) -> void:
 	# - Pushing the nose down is slower and has no High-G Turn, so roll first and pull.
 	# - High speed widens the turn and stiffens pitch slightly.
 	# - Near/in stall, controls turn heavy and mushy.
+	# - Without the AoA limiter the nose swings far faster than the jet can turn.
 	var high_g_factor := _brake * clampf(_pitch_cmd * 1.25, 0.0, 1.0)
-	if stalling:
+	if stalling or limiter_off:
 		high_g_factor = 0.0
 	var turn_curve := lerpf(1.0, _turn_curve_min, smoothstep(_corner_speed, _speed_ab, speed))
 	turn_curve *= (1.0 + high_g_factor * _high_g_bonus)
@@ -623,10 +698,20 @@ func _update_turn_rates(delta: float) -> void:
 		pitch_target *= PITCH_DOWN_RATE
 	var roll_target := _roll_cmd * _roll_rate * roll_curve
 	var yaw_target := _yaw_cmd * _yaw_rate * turn_curve
+	var pitch_accel := _pitch_accel * 0.54 if stalling else _pitch_accel
+	var yaw_accel := _yaw_accel * 0.58 if stalling else _yaw_accel
+	if limiter_off:
+		var nose_rate := _post_stall * lerpf(1.0, POST_STALL_FAST, smoothstep(_corner_speed * 1.2, _speed_ab, speed))
+		pitch_target = _pitch_cmd * nose_rate
+		yaw_target = _yaw_cmd * nose_rate * POST_STALL_YAW
+		roll_target = _roll_cmd * _roll_rate
+	if limiter_off or aoa > 0.0: # Also to catch the nose again.
+		pitch_accel = _post_stall * POST_STALL_ONSET
+		yaw_accel = pitch_accel * POST_STALL_YAW
 
-	_pitch_vel = move_toward(_pitch_vel, pitch_target, (_pitch_accel * 0.54 if stalling else _pitch_accel) * delta)
+	_pitch_vel = move_toward(_pitch_vel, pitch_target, pitch_accel * delta)
 	_roll_vel = move_toward(_roll_vel, roll_target, (_roll_accel * 0.49 if stalling else _roll_accel) * delta)
-	_yaw_vel = move_toward(_yaw_vel, yaw_target, (_yaw_accel * 0.58 if stalling else _yaw_accel) * delta)
+	_yaw_vel = move_toward(_yaw_vel, yaw_target, yaw_accel * delta)
 
 
 func _turned_basis(delta: float) -> Basis:
@@ -685,10 +770,42 @@ func _nose_down(pose: Basis, angle: float) -> Basis:
 	return pose.rotated(axis.normalized(), angle) if axis.length_squared() > 0.001 else pose
 
 
+## How well the wing still turns the flight path with the nose this far off it. It bites at small
+## angles, lets go on the way to 90 degrees and pushes the other way beyond. That is why a jet can
+## flip over completely and fly on as before, while a short pull turns it harder than any other.
+static func _wing_pull(angle: float) -> float:
+	return clampf(angle / 0.3, 0.0, 1.0) * clampf((1.45 - angle) / 0.9, -0.3, 1.0) * clampf((PI - angle) / 0.3, 0.0, 1.0)
+
+
+## Without the limiter the flight path lags behind the nose. Back on, it brings them together.
+func _follow_nose(delta: float) -> void:
+	var nose := -global_basis.z
+	if aoa == 0.0 and not limiter_off:
+		return
+	if aoa == 0.0:
+		_path_rate = absf(_pitch_vel)
+		_course = -(global_basis * Basis.from_euler(-turn_rates() * delta)).z.normalized()
+	var angle := _course.angle_to(nose)
+	var axis := _course.cross(nose)
+	axis = axis.normalized() if axis.length() > 0.0001 else global_basis.x
+	if limiter_off:
+		_path_rate = move_toward(_path_rate, _post_stall * POST_STALL_TURN * _wing_pull(angle), _post_stall * POST_STALL_BITE * delta)
+	else:
+		_path_rate = move_toward(_path_rate, _post_stall * POST_STALL_CATCH_UP, _post_stall * POST_STALL_BITE * 4.0 * delta)
+	var turn := minf(_path_rate * delta, angle)
+	_course = _course.rotated(axis, turn).normalized()
+	_path_turn = axis * turn / maxf(delta, 0.0001)
+	aoa = angle - turn
+	if not limiter_off and aoa < 0.002:
+		aoa = 0.0
+
+
 func _handle_energy(delta: float) -> void:
-	var forward := -global_basis.z
+	_follow_nose(delta)
+	var forward := course()
 	var bank := atan2(global_basis.x.y, global_basis.y.y)
-	g_load = 1.0 + absf(_pitch_vel) * speed * 0.075 + absf(bank) * 0.55 * clampf(speed / 220.0, 0.0, 1.0)
+	var pull := _path_turn.length() if aoa > 0.0 else absf(_pitch_vel)
+	g_load = 1.0 + pull * speed * 0.075 + absf(bank) * 0.55 * clampf(speed / 220.0, 0.0, 1.0)
 
 	# Idle/airbrake can drop well below stall speed so stalls are reachable,
 	# while releasing both triggers settles smoothly to the aircraft's idle cruise.
@@ -709,16 +826,20 @@ func _handle_energy(delta: float) -> void:
 		rate = _accel_rate + afterburner_level * _ab_accel_bonus
 		rate *= 1.0 - THIN_AIR_THRUST_LOSS * smoothstep(THIN_AIR_START, stage.ceiling, global_position.y)
 		rate *= clampf((target_speed - speed) / THRUST_FADE, 0.06, 1.0)
+		if aoa > 0.0:
+			rate *= maxf(cos(aoa), 0.0) # The engines push where the nose points.
 	speed = move_toward(speed, target_speed, rate * delta)
 
 	# Gravity slows a climb and speeds up a dive. Hard turns add G induced drag.
 	# High-G turns (holding airbrake while pulling hard) bleed substantial extra airspeed.
 	var high_g_drag := 0.0
-	if not stalling and braking > 0.05:
+	if not stalling and not limiter_off and braking > 0.05:
 		high_g_drag = braking * maxf(_pitch_cmd, 0.0) * (24.0 + speed * 0.14) * _high_g_drag_mult
 	speed -= forward.y * GRAVITY_PULL * delta
 	speed -= maxf(g_load - 1.0, 0.0) * _g_drag * delta
 	speed -= high_g_drag * delta
+	if aoa > 0.0:
+		speed *= exp(-POST_STALL_DRAG * sin(aoa) * sin(aoa) * delta)
 	speed = clampf(speed, _speed_min, _speed_ab * DIVE_SPEED_LIMIT)
 
 
@@ -756,6 +877,11 @@ func _update_effects(delta: float) -> void:
 	var tip_g := AI_TIP_VAPOR_G if pilot else Vector2(TIP_VAPOR_G_START, TIP_VAPOR_G_FULL)
 	var tip_vapor := smoothstep(TIP_VAPOR_SPEED_START, TIP_VAPOR_SPEED_FULL, speed) \
 		* smoothstep(tip_g.x, tip_g.y, damp_g) * vapor
+	if aoa > 0.0:
+		# Broadside to the air, the whole wing is wrapped in vapor.
+		var broadside := smoothstep(0.2, 0.7, absf(sin(aoa))) * smoothstep(55.0, 120.0, speed)
+		lex_vapor = maxf(lex_vapor, broadside)
+		tip_vapor = maxf(tip_vapor, broadside * vapor)
 	var exhaust_level := lerpf(0.25, 1.0, afterburner_level)
 	model.update_trails(lex_vapor, tip_vapor, exhaust_level, delta)
 	if pilot:
@@ -764,7 +890,7 @@ func _update_effects(delta: float) -> void:
 		_alarm.play()
 	elif not out_of_bounds and not too_high and not stalling and _alarm.playing:
 		_alarm.stop()
-	var buffet := (0.38 if stalling else 0.0) + cloud_density * 0.26
+	var buffet := (0.38 if stalling else 0.0) + cloud_density * 0.26 + absf(sin(aoa)) * 0.3
 	add_camera_shake((g_load - 1.0) * 0.002 + afterburner_level * 0.02 + buffet)
 
 
@@ -791,7 +917,7 @@ func _update_smoke() -> void:
 
 
 func _release_flares() -> void:
-	flare_cooldown = FLARE_COOLDOWN
+	flare_cooldown = aircraft_spec.get("flare_gap", AIRCRAFT_CATALOG.FLARE_GAP)
 	if not detailed:
 		battle.add_flash(global_position, 5.0)
 		for missile in inbound.keys():
@@ -889,6 +1015,7 @@ func _crash() -> void:
 		return
 	dead = true
 	fire_missile = false
+	fire_special = false
 	fire_gun = false
 	fire_past = false
 	drop_flares = false
@@ -932,12 +1059,16 @@ func _crash() -> void:
 
 func respawn() -> void:
 	dead = false
+	special_selected = false
 	flare_cooldown = 0.0
 	collision_layer = 2
 	_pitch_vel = 0.0
 	_roll_vel = 0.0
 	_yaw_vel = 0.0
 	stalling = false
+	limiter_off = false
+	_limiter_ready = true
+	aoa = 0.0
 	cloud_density = 0.0
 	_cloud_buffet_time = 0.0
 	_stall_time = 0.0
@@ -972,6 +1103,8 @@ func repair_and_rearm() -> void:
 		model.clear_bullet_holes()
 	gun.refill()
 	launcher.refill()
+	if special:
+		special.refill()
 
 
 ## Each round of a heavy cannon slows the aircraft a little, but never to a stall.

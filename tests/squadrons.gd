@@ -42,6 +42,7 @@ func _run() -> void:
 	tree.root.add_child(self)
 	Settings.config_path = "user://squadrons_test_%d.cfg" % OS.get_process_id()
 	seed(1909)
+	Settings.selected_aircraft = "f35a" # The saved choice would change the fights.
 	for part: Array in [["spread", _spread], ["approach", _approach], ["hunt", _hunt], ["throttle", _throttle], ["map", _map]]:
 		if _wants(part[0]):
 			await part[1].call()

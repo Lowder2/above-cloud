@@ -19,6 +19,7 @@ var _name: Label
 var _role: Label
 var _description: Label
 var _warning: Label
+var _special: Label
 var _bars := {}
 var _paints: HBoxContainer
 var _paint_title: Label
@@ -103,6 +104,7 @@ func _build_details(parent: Control) -> void:
 	_name.add_theme_font_size_override("font_size", 40)
 	_role = _paragraph(details, "", &"Caption")
 	_description = _paragraph(details, "")
+	_special = _paragraph(details, "")
 	_warning = _paragraph(details, ENDLESS.ATTACKER_WARNING)
 	_warning.add_theme_color_override("font_color", STYLE.AMBER)
 	var grid := GridContainer.new()
@@ -152,6 +154,8 @@ func choose(id: String) -> void:
 	_name.text = spec.name
 	_role.text = "%s. %s." % [spec.role.capitalize(), spec.flight_profile.handling_label.replace("  •  ", ", ").capitalize()]
 	_description.text = spec.description
+	var weapon := CATALOG.special(spec)
+	_special.text = "Special weapon: %s. %s" % [weapon.name, weapon.text]
 	_warning.visible = Global.sortie.get("scene", "") == ENDLESS_SCENE and CATALOG.tactics(id) == "attack"
 	for stat: String in _bars:
 		create_tween().tween_property(_bars[stat], "value", float(spec.flight_profile.stats[stat]), 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

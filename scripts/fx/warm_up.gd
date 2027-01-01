@@ -8,6 +8,7 @@ const SMOKE := preload("res://scripts/fx/smoke_column.gd")
 const SPARK := preload("res://scripts/fx/spark.gd")
 const EARTH_BURST := preload("res://scripts/fx/earth_burst.gd")
 const BOMB := preload("res://scripts/weapons/bomb.gd")
+const ROCKET := preload("res://scripts/weapons/rocket.gd")
 const TRACER := preload("res://scripts/fx/tracer.gd")
 const TRAIL := preload("res://scripts/fx/missile_trail.gd")
 const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
@@ -65,6 +66,9 @@ static func run(scene: Node) -> void:
 	var bomb := BOMB.new()
 	holder.add_child(bomb)
 	bomb.set_physics_process(false)
+	var rocket := ROCKET.new()
+	holder.add_child(rocket)
+	rocket.set_physics_process(false)
 	# Some effects put their smoke and sounds beside them in the scene.
 	for node in scene.get_children():
 		if not others.has(node):
