@@ -11,6 +11,9 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Main menu dogfight:** four AI aces fight over a random part of the islands, and the camera follows one of them from below.
 - **Four maps, each 90 km across,** for Endless Dogfight and Free Flight: an archipelago of about a hundred islands, open ocean, a farmland plain with villages and rivers, and snowy highlands around a long lake. Past the limit the land goes on without an edge in sight.
 - **Long approaches:** in Endless Dogfight enemy squads start 10 to 50 km away and arrive one after another.
+- **Area map:** click the right stick or press **N** for a large map of the whole flight area, with every jet and unit on it. The game goes on meanwhile. Squares from A1 to I9 name every part of the area, and the HUD shows which one you are in.
+- **Squadrons fly in formation** in Endless Dogfight, on both sides. They break it about 2 km from a hostile or when a missile comes for them, and form up again once the sky around them is clear.
+- **Battles all over the map:** one or two allied squadrons start beside you and stay with you. The others start 10 to 50 km away, and about half of the enemy squadrons go after them instead of you.
 - **The radar zooms** between 6, 20 and 60 km to show the nearest enemy, and markers show enemies up to 15 km away.
 - **Date, time and clouds** of your choice in both modes, from a clear sky to a low deck or a storm. Nine presets set all three, such as Golden Hour, Sea of Clouds, Storm Front and Full Moon.
 - A setting to invert pitch.
@@ -29,6 +32,9 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - The HUD no longer shows the remaining hull of your target. Watch for smoke instead.
 - **New ocean:** darker blue, with waves in four sizes, whitecaps, and a surface that reaches the horizon.
 - **New land:** scanned ground textures replace the plain colors.
+- **The flight area is a square** instead of a circle, in every mode. You can now fly into the corners, and every square of the area map counts.
+- **Flares moved to the left stick click** on a gamepad. The right stick click now opens the map.
+- **AI jets use full throttle** and the afterburner all the way to their target, until it is within missile range at 2.5 km. Before, they held back to their top speed without afterburner.
 - **Pitching down** now turns 40% slower than pulling up, and High-G turns only work while pulling up. This applies to every jet.
 - **AI pilots roll and pull** to turn, like you do. They only push the nose down for small corrections.
 - **Enemies break off** after one to three attacks, by turning away or with a climb, dive or sprint.
@@ -41,7 +47,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Explosions** of aircraft and missiles are more than twice as large.
 - The radar takes far less time to draw, which matters most in large battles.
 - The sea and coast take less GPU time than before, and land about the same.
-- Allies return to you when they have nobody to fight on the large maps.
+- Allied squadrons return to you when there is nobody left to fight on the large maps.
 
 ### Fixed
 

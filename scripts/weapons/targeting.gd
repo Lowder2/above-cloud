@@ -104,6 +104,8 @@ func has_firing_lock() -> bool:
 
 func _find_target() -> Node3D:
 	if jet.pilot:
+		if not jet.pilot.looks_for_targets():
+			return null
 		return _find_ai_target() if jet.pilot.order == jet.pilot.Order.FREE else _find_ordered_target()
 	var best: Node3D = null
 	var best_score := -1.0

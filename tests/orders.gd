@@ -361,7 +361,7 @@ func _limits() -> void:
 	var pilot: PILOT = _spawn("f35a", Transform3D(Basis.IDENTITY, Vector3(0, 1500, 0))).pilot
 	print("INFO two route errors are expected here")
 	pilot.follow_route([Vector3(9000, 1000, 0), Vector3(0, 20, 0)])
-	_check("Points off the map are moved to where jets can fly", is_equal_approx(pilot._route[0].x, world.stage.radius - PILOT.EDGE_MARGIN))
+	_check("Points off the map are moved to where jets can fly", is_equal_approx(pilot._route[0].x, world.stage.half_width - PILOT.EDGE_MARGIN))
 	_check("Points inside a hill are raised above it", pilot._route[1].y >= world.terrain.sample_height(0, 0) + 200.0)
 	pilot.go_free()
 	pilot.follow_route([])

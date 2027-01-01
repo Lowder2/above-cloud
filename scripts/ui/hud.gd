@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Heading-up flight instruments, targeting, stores and airframe status.
 
 const AIRFRAME_ICON := preload("res://scripts/ui/airframe_icon.gd")
+const AREA_MAP := preload("res://scripts/ui/area_map.gd")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const OBJECTIVE := preload("res://scripts/missions/objective.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
@@ -72,6 +73,7 @@ var _gun_kick := Vector2.ZERO
 var _last_health: float
 var _scope := Control.new()
 var _blips := Control.new()
+var area_map := AREA_MAP.new() # Covers the sights while it is open.
 var _radar_wait := 0.0
 var radar_km := RADAR_RANGES[0]
 var _zoom_wait := 0.0
@@ -106,6 +108,8 @@ func _ready() -> void:
 	_scope.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scope.draw.connect(_draw_scope)
 	canvas.add_child(_scope)
+	area_map.hud = self
+	canvas.add_child(area_map)
 	_blips.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_blips.clip_contents = true
 	_blips.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -238,15 +242,17 @@ func _draw_hud() -> void:
 	if jet.dead:
 		_draw_crash(view)
 		return
-	_draw_attitude(view)
 	_draw_heading(view)
 	_draw_flight_data(view)
-	_draw_target(view)
-	_draw_turn_arrow(view)
-	_draw_gun_reticle(view)
-	_draw_waypoint(view)
+	if not area_map.visible:
+		_draw_attitude(view)
+		_draw_target(view)
+		_draw_turn_arrow(view)
+		_draw_gun_reticle(view)
+		_draw_waypoint(view)
 	_draw_stores(view)
 	_draw_warnings(view)
+	_draw_sector(view)
 	_draw_score(view)
 	_draw_message(view)
 	_draw_help(view)
@@ -415,8 +421,10 @@ func _draw_heading(view: Vector2) -> void:
 
 
 func _draw_flight_data(view: Vector2) -> void:
-	var speed := view * 0.5 + Vector2(-370, 0)
-	var alt := view * 0.5 + Vector2(264, 0)
+	# Beside the sights, or beside the map while that is open.
+	var aside := AREA_MAP.SIDE * 0.5 + 24.0 if area_map.visible else 264.0
+	var speed := view * 0.5 + Vector2(-aside - 106.0, 0)
+	var alt := view * 0.5 + Vector2(aside, 0)
 	_draw_readout(speed, "SPEED", "KM/H", int(jet.get_speed_kph()), 1)
 	_draw_readout(alt, "ALT", "M", int(jet.get_altitude_m()), -1)
 
@@ -852,6 +860,13 @@ func _draw_area_warning(view: Vector2, flashing: float) -> void:
 	_text(banner.position + Vector2(0, 60), "TURN BACK   %d" % ceili(area_time), 25, AMBER, HORIZONTAL_ALIGNMENT_CENTER, 440)
 
 
+## Which square of the area map the player is in, over the right corner of the radar.
+func _draw_sector(view: Vector2) -> void:
+	var sector: String = jet.stage.sector(jet.global_position)
+	if sector:
+		_text(Vector2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE - 9.0), "AREA   " + sector, 14, Color(GREEN, 0.9), HORIZONTAL_ALIGNMENT_RIGHT, RADAR_SIZE)
+
+
 func _draw_score(view: Vector2) -> void:
 	_text(MARGIN + Vector2(0, 19), "SCORE  %05d" % Global.score, 24, GREEN)
 	if objectives.is_empty():
@@ -924,7 +939,7 @@ func _draw_help(view: Vector2) -> void:
 		"W/S  PITCH      A/D  ROLL",
 		"Q/E  RUDDER     SHIFT  THROTTLE",
 		"SPACE  MISSILE  RMB/F  CANNON",
-		"G / RSB  FLARES",
+		"G / LSB  FLARES    N / RSB  MAP",
 		"C  CAMERA   M  MOUSE FLIGHT",
 		"R  RESPAWN  ESC  PAUSE & SETTINGS" if jet.respawns else "ESC  PAUSE & SETTINGS",
 	]

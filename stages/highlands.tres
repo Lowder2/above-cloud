@@ -6,7 +6,7 @@
 [resource]
 script = ExtResource("1_stage")
 title = "Highlands"
-radius = 45000.0
+half_width = 45000.0
 radar_range = 60000.0
 spawn = Vector3(0, 900, 5820)
 return_point = Vector3(0, 1300, 0)

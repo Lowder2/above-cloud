@@ -5,7 +5,7 @@
 [resource]
 script = ExtResource("1_stage")
 title = "Open Ocean"
-radius = 45000.0
+half_width = 45000.0
 radar_range = 60000.0
 spawn = Vector3(0, 900, 5820)
 terrain_size = 13600.0

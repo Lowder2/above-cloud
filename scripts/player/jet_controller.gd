@@ -634,7 +634,7 @@ func _turned_basis(delta: float) -> Basis:
 
 	var position_now := global_position
 	var flat := Vector2(position_now.x, position_now.z)
-	out_of_bounds = flat.length() > stage.radius
+	out_of_bounds = stage.edge_distance(flat) < 0.0
 	too_high = position_now.y > stage.ceiling
 	if out_of_bounds:
 		pose = pose.rotated(Vector3.UP, _homing_turn(Vector2(-pose.z.x, -pose.z.z), -flat) * HOMING_RATE * delta)

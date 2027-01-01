@@ -114,7 +114,7 @@ func _worst_gap() -> float:
 func _archipelago() -> void:
 	var same := HEIGHTS.all(func(point): return absf(world.terrain.sample_height(point[0], point[1]) - point[2]) < 0.001)
 	_check("The archipelago keeps its heights", same)
-	_check("The archipelago keeps its bounds and spawn", world.stage.radius == 6800.0 and world.stage.ceiling == 4300.0
+	_check("The archipelago keeps its bounds and spawn", world.stage.half_width == 6800.0 and world.stage.ceiling == 4300.0
 		and world.stage.return_point == Vector3(0, 950, 0) and player.spawn_transform == Transform3D(Basis.IDENTITY, Vector3(0, 640, 5820)))
 	_check("Without solid objects, clearance is the ground", HEIGHTS.all(func(point):
 		var ground: float = world.terrain.sample_height(point[0], point[1])
@@ -152,8 +152,11 @@ func _off_course() -> float:
 
 
 func _map_edge() -> void:
-	# Straight out in four directions, at an angle on either side, and already inbound.
-	for bearing in [0.0, 90.0, 180.0, 270.0]:
+	var half: float = world.stage.half_width
+	_check("The flight area is a square that can be flown to its corners", world.stage.edge_distance(Vector2(half - 100.0, 100.0 - half)) > 99.0
+		and world.stage.edge_distance(Vector2(half + 100.0, 0.0)) < -99.0 and world.stage.edge_distance(Vector2(0.0, -half - 100.0)) < -99.0)
+	# Straight out in four directions and over two corners, at an angle on either side, and already inbound.
+	for bearing in [0.0, 90.0, 180.0, 270.0, 45.0, 225.0]:
 		await _leave_map(bearing, 0.0)
 	for angle in [-1.0, 1.0, -60.0, 60.0, -120.0, 120.0, 180.0]:
 		await _leave_map(0.0, angle)
@@ -202,7 +205,7 @@ func _scenery() -> void:
 func _leave_map(bearing: float, angle: float) -> void:
 	player.respawn()
 	var out := Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(bearing))
-	player.global_transform = Transform3D(Basis.looking_at(out.rotated(Vector3.UP, deg_to_rad(angle))), out * (world.stage.radius + 50.0) + Vector3.UP * 900.0)
+	player.global_transform = Transform3D(Basis.looking_at(out.rotated(Vector3.UP, deg_to_rad(angle))), out * (world.stage.half_width + 50.0) / maxf(absf(out.x), absf(out.z)) + Vector3.UP * 900.0)
 	var start := _off_course()
 	var reversals := 0
 	var last := 0.0

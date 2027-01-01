@@ -2,7 +2,8 @@ extends RefCounted
 ## A pilot only observes the sensor and aircraft, then moves the stick and triggers.
 ## All distances in metres, times in seconds, control inputs in [-1, 1].
 ##
-## A mission can give orders with follow_route(), attack(), escort() and hold_formation().
+## A mission can give orders with follow_route(), attack(), escort(), hold_formation() and
+## patrol(). squadron.gd uses the last two to keep a squadron together.
 ## Avoiding the ground, dodging missiles and staying on the map always come first.
 
 ## An order ended by itself: the route was flown, or its subject was lost. The pilot is
@@ -11,7 +12,7 @@ signal order_finished(ended: Order)
 
 enum Difficulty { OFF, NOVICE, PILOT, ACE }
 enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW, ORDER }
-enum Order { FREE, FOLLOW_ROUTE, ATTACK, ESCORT, FORMATION }
+enum Order { FREE, FOLLOW_ROUTE, ATTACK, ESCORT, FORMATION, PATROL }
 ## Preset moves flown for spectacle. They hold fire and never replace a dodge or a pullout.
 enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE }
 
@@ -83,7 +84,9 @@ const PAST_BURST := Vector2(0.25, 0.55)
 const PAST_GAP := Vector2(1.2, 3.0)
 
 const MISSILE := preload("res://scripts/weapons/missile.gd")
-const CLOSE_IN := 5000.0 # Pilots fly flat out to a contact or a fight farther away than this.
+const CHASE_RANGE := 2500.0 # Pilots fly flat out to a target farther away than this, where missiles start to lock.
+const CLOSE_IN := 5000.0 # And to a place to circle beyond this.
+const FLAT_OUT := 100.0 # Added to the top speed, so that the throttle stays open even in a dive.
 const LAUNCH_MARGIN := 30.0 # Both jets fly on a little before the missile leaves.
 
 const EDGE_MARGIN := 450.0 # Pilots turn back this far inside the map.
@@ -91,6 +94,8 @@ const CEILING_MARGIN := 300.0
 const ORDER_CLEARANCE := 260.0 # Kept above the ground ahead, so a pullout is rarely needed.
 const ORDER_SLOPE := 0.6 # Steepest climb or descent toward a point.
 const ORDER_THROTTLE := 25.0 # Speed error, in m/s, that calls for full power.
+const BURNER_MIN := 0.87 # The afterburner goes out at less power than this.
+const BURNER_SLACK := 10.0 # Speeds it can only reach in turns are held this closely, in m/s.
 const ROUTE_RADIUS := 300.0
 const TURN_ROOM := 1.3 # Share of the tightest turn needed to reach a point beside the jet.
 const STATION_RANGE := 1200.0 # Farther out, the pilot cuts ahead to catch up.
@@ -163,6 +168,8 @@ var _route_speed := 0.0
 var _route_loops := false
 var _leg := 0
 var _offset := Vector3.ZERO
+var _pace := 0.0
+var _burning := false
 var _lead_heading := Vector3.FORWARD
 var _strike_away := false # Leaving the target after a run.
 var _diving := false # From the start of a dive until level again, even if the order or preset move ends.
@@ -220,6 +227,20 @@ func hold_formation(leader: CharacterBody3D, offset: Vector3) -> void:
 	_offset = offset
 
 
+## Fly to a unit from any distance without fighting. Without a pace, in m/s, it goes flat out.
+## It circles a friend at cruising speed, and goes straight for a hostile. The order outlasts a
+## crash of the player, who comes back.
+func patrol(around: Node3D, pace := 0.0) -> void:
+	if order != Order.PATROL or not is_same(subject, around):
+		_take_order(Order.PATROL, around)
+	_pace = pace
+
+
+## Whether the order involves any fighting. If not, there is no need to look for targets.
+func looks_for_targets() -> bool:
+	return order in [Order.FREE, Order.ATTACK, Order.ESCORT]
+
+
 ## Whether the order lets this pilot fight a contact.
 func may_fight(jet: CharacterBody3D, contact: Node3D) -> bool:
 	match order:
@@ -265,11 +286,11 @@ func _strikes_surface() -> bool:
 ## Pilots never reach points beyond the edge of the map or inside a hill.
 func _reachable(point: Vector3) -> Vector3:
 	var flat := Vector2(point.x, point.z)
-	var limit: float = _terrain.stage.radius - EDGE_MARGIN
-	var top: float = _terrain.stage.ceiling - CEILING_MARGIN
-	if flat.length() > limit or point.y > top:
-		push_error("Route point %s is out of reach. Stay within %d m of the center and below %d m." % [point, limit, top])
-		flat = flat.limit_length(limit)
+	var stage: Resource = _terrain.stage
+	var top: float = stage.ceiling - CEILING_MARGIN
+	if stage.edge_distance(flat) < EDGE_MARGIN or point.y > top:
+		push_error("Route point %s is out of reach. Keep X and Z within %d m and stay below %d m." % [point, stage.half_width - EDGE_MARGIN, top])
+		flat = stage.within(flat, EDGE_MARGIN)
 	var ground: float = maxf(_terrain.safe_height(flat.x, flat.y), 0.0)
 	return Vector3(flat.x, clampf(point.y, ground + ORDER_CLEARANCE, top), flat.y)
 
@@ -287,7 +308,7 @@ func _update_order(jet: CharacterBody3D) -> void:
 		if _route_loops:
 			_leg = 0
 			return
-	elif is_instance_valid(subject) and not subject.dead:
+	elif is_instance_valid(subject) and (not subject.dead or (order == Order.PATROL and subject == jet.battle.player)):
 		return
 	var ended := order
 	go_free()
@@ -303,10 +324,18 @@ func _order_course(jet: CharacterBody3D, profile: Dictionary) -> Vector3:
 		Order.ATTACK:
 			if subject == jet.battle.player and not jet.battle.can_hunt_player(jet):
 				return _loiter_direction(jet, subject.global_position) * (profile.corner_speed + 60.0)
-			return _toward(jet, subject.current_position() - jet.global_position, profile) * profile.speed_max
+			return _toward(jet, subject.current_position() - jet.global_position, profile) * (profile.speed_ab + FLAT_OUT)
 		Order.ESCORT:
 			if not subject.is_aircraft:
 				return _loiter_direction(jet, subject.current_position()) * (profile.corner_speed + 60.0)
+		Order.PATROL:
+			var center: Vector3 = subject.current_position()
+			var pace: float = _pace if _pace > 0.0 else profile.speed_ab + FLAT_OUT
+			if subject.is_enemy != jet.is_enemy:
+				return _toward(jet, center - jet.global_position, profile) * pace
+			if jet.global_position.distance_to(center) < CLOSE_IN:
+				pace = profile.corner_speed + 60.0
+			return _loiter_direction(jet, center) * pace
 	return _station_course(jet, profile)
 
 
@@ -423,7 +452,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	var desired_speed := cruise
 	_diving = (_diving or act != Act.NONE) and (_strikes_surface() or heading.y < -0.05)
 	var recovering := _needs_pullout(jet, profile)
-	var returning: bool = Vector2(jet.position.x, jet.position.z).length() > jet.stage.radius - EDGE_MARGIN or jet.position.y > jet.stage.ceiling - CEILING_MARGIN
+	var returning: bool = jet.stage.edge_distance(Vector2(jet.position.x, jet.position.z)) < EDGE_MARGIN or jet.position.y > jet.stage.ceiling - CEILING_MARGIN
 	if _attacks_left <= 0 and _burst_left <= 0.0 and not recovering and _threats.is_empty():
 		_break_off(jet)
 	if recovering:
@@ -461,7 +490,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		if (jet.is_enemy or jet.stage.wide) and target == null and not returning:
 			direction = _loiter_direction(jet, jet.battle.player.global_position)
 			if jet.global_position.distance_to(jet.battle.player.global_position) > CLOSE_IN:
-				desired_speed = profile.speed_max
+				desired_speed = profile.speed_ab + FLAT_OUT
 	elif _extend_left > 0.0:
 		mode = Mode.EXTEND
 		direction = _extend_heading
@@ -499,8 +528,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 				direction = aim.lerp(direction, smoothstep(6.0, 20.0, angle)).normalized()
 			var closure: float = clampf((distance - 420.0) * 0.3, -70.0, _skill.closure)
 			desired_speed = lerpf(_motion.length() + closure, profile.corner_speed, smoothstep(20.0, 85.0, angle))
-			if distance > CLOSE_IN:
-				desired_speed = profile.speed_max
+			if distance > CHASE_RANGE:
+				desired_speed = profile.speed_ab + FLAT_OUT
 
 	_steer(jet, direction, desired_speed, profile)
 	if mode == Mode.SHOW:
@@ -509,12 +538,25 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		_level_wings(jet, direction, profile)
 		# Ease the throttle to hold a speed, which full power and idle would only bracket.
 		if absf(desired_speed - jet.speed) < ORDER_THROTTLE and not jet.stalling and jet.speed > profile.stall_speed + 55.0:
-			power = (desired_speed - jet.speed) / ORDER_THROTTLE
+			power = _steady_power(jet, desired_speed, profile)
 	if mode == Mode.PURSUE and _age <= _skill.reaction and not hold_fire and not jet.battle.cease_fire:
 		_engage(jet, delta)
 	else:
 		_lock_time = 0.0
 		_burst_left = 0.0
+
+
+## The power that settles at a speed. Above the top speed without afterburner, that takes the
+## afterburner, which only burns at BURNER_MIN or more.
+func _steady_power(jet: CharacterBody3D, wanted: float, profile: Dictionary) -> float:
+	var error: float = (wanted - jet.speed) / ORDER_THROTTLE
+	if wanted <= profile.speed_max:
+		_burning = false
+		return error
+	var level: float = (wanted - profile.speed_max) / (profile.speed_ab - profile.speed_max)
+	_burning = level >= BURNER_MIN or jet.speed < wanted + (BURNER_SLACK if _burning else -BURNER_SLACK)
+	# Half power keeps the engine at full dry thrust, ready to light up again.
+	return clampf(level + error, BURNER_MIN, 1.0) if _burning else 0.5
 
 
 func _notice_missiles(jet: CharacterBody3D) -> void:

@@ -150,7 +150,7 @@ func _begin() -> void:
 	jet.autopilot = PILOT.new(PILOT.Difficulty.PILOT, jet.aircraft_spec.id, world.terrain)
 	if _route.is_empty():
 		var ahead := jet.global_position - jet.global_basis.z * 9000.0
-		var flat := Vector2(ahead.x, ahead.z).limit_length(world.stage.radius - PILOT.EDGE_MARGIN - 1.0)
+		var flat: Vector2 = world.stage.within(Vector2(ahead.x, ahead.z), PILOT.EDGE_MARGIN + 1.0)
 		_route = [Vector3(flat.x, minf(jet.global_position.y, world.stage.ceiling - PILOT.CEILING_MARGIN), flat.y)]
 		_route_speed = maxf(jet.speed, 180.0)
 	jet.autopilot.follow_route(_route, PILOT.ROUTE_RADIUS, _route_speed)

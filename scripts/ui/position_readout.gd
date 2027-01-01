@@ -49,7 +49,7 @@ func _physics_process(delta: float) -> void:
 	var lines := [
 		"JET   %d, %d, %d   COMPASS %03d" % [roundi(at.x), roundi(at.y), roundi(at.z), _compass()],
 		"BELOW   " + _ground(at),
-		"EDGE OF THE MAP   %.1f km away" % ((world.stage.radius - Vector2(at.x, at.z).length()) * 0.001),
+		"EDGE OF THE MAP   %.1f km away" % (world.stage.edge_distance(Vector2(at.x, at.z)) * 0.001),
 	]
 	var aim: Variant = aimed_at()
 	if aim == null:
