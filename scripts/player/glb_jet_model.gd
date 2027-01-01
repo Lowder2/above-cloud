@@ -16,6 +16,7 @@ const HULL_SHADER := preload("res://shaders/jet_hull.gdshader")
 const SPARK_SHADER := preload("res://shaders/jet_spark.gdshader")
 const FAR_MESH := preload("res://scripts/world/far_jet_mesh.gd")
 const TRAIL_HISTORY := 0.55
+const OCCLUSION_IN_SUN := 0.4 # How much baked occlusion also dims direct light. Real shadows do the rest.
 # AI jets leave longer, denser wingtip trails. Sampling them less often keeps them cheap.
 const AI_TRAIL_HISTORY := 1.4
 const AI_TRAIL_INTERVAL := 0.05
@@ -145,6 +146,8 @@ func _hull_for(source: StandardMaterial3D) -> ShaderMaterial:
 		hull.set_shader_parameter("paint", source.albedo_texture)
 		hull.set_shader_parameter("orm", source.roughness_texture)
 		hull.set_shader_parameter("seams", source.normal_texture)
+		hull.set_shader_parameter("occlusion", source.ao_texture)
+		hull.set_shader_parameter("occlusion_in_sun", OCCLUSION_IN_SUN)
 		hull.set_shader_parameter("metallic", source.metallic)
 		hull.set_shader_parameter("roughness", source.roughness)
 		hull.set_shader_parameter("seam_depth", source.normal_scale)
@@ -236,6 +239,29 @@ func wheel_height() -> float:
 	return lowest
 
 
+## Where the tyres touch the ground, in the aircraft's space seen from above. Twin wheels on one
+## leg count as one.
+func wheel_contacts() -> Array[Rect2]:
+	var contacts: Array[Rect2] = []
+	var ground := wheel_height()
+	for part: Node in [_gear_down] + _gear_down.find_children("*", "MeshInstance3D", true, false):
+		if not (part is MeshInstance3D and part.mesh):
+			continue
+		var pose := _local_transform_to_self(part)
+		for surface in part.mesh.get_surface_count():
+			for vertex: Vector3 in part.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+				var point := pose * vertex
+				if point.y > ground + 0.03:
+					continue
+				var at := Vector2(point.x, point.z)
+				var known := contacts.find_custom(func(contact): return contact.get_center().distance_to(at) < 0.6)
+				if known < 0:
+					contacts.append(Rect2(at, Vector2.ZERO))
+				else:
+					contacts[known] = contacts[known].expand(at)
+	return contacts
+
+
 ## The underside of the airframe straight above a point, or 0 where there is none.
 func belly_height(x: float, z: float) -> float:
 	var hull := _model_root.find_child("Airframe", true, false) as MeshInstance3D
@@ -258,8 +284,10 @@ func _polish_mesh_instance(mi: MeshInstance3D) -> void:
 		return
 	for surf_idx in mi.mesh.get_surface_count():
 		var mat := mi.get_active_material(surf_idx)
-		if _is_paint(mat) and not _painted.has(mi):
-			_painted.append(mi)
+		if _is_paint(mat):
+			mat.ao_light_affect = OCCLUSION_IN_SUN
+			if not _painted.has(mi):
+				_painted.append(mi)
 		if mat is StandardMaterial3D:
 			var mname := mat.resource_name.to_lower()
 			if mname.contains("core") or (lname.contains("nozzle") and mat.emission_enabled):

@@ -103,7 +103,7 @@ The odds and timing are in `PROFILES`. Shared durations are constants in the sam
 Battles of up to 24 AI jets run every aircraft in full. Beyond that, [air battle](../scripts/world/air_battle.gd) keeps the nearest 24 to 32 complete, plus your target, anything chased by a complete missile and jets marked `keep_detailed`. The rest are distant jets:
 
 - **Same pilot and flight model.** `far_step()` in the [jet controller](../scripts/player/jet_controller.gd) runs them at 20 Hz for up to 480 distant jets. The rate falls gradually to about 10 Hz at 1000.
-- **Drawn in batches.** Each aircraft type is one MultiMesh, using a [simplified mesh](../scripts/world/far_jet_mesh.gd) merged from the LODs Godot creates on import. Shaders move jets between steps, so motion stays smooth.
+- **Drawn in batches.** Each aircraft type is one MultiMesh, using a [simplified mesh](../scripts/world/far_jet_mesh.gd) merged and simplified when the battle loads. Shaders move jets between steps, so motion stays smooth.
 - **Lighter effects.** Distant jets have no engine or cannon audio, tracers, vapor or physics body. Their missiles follow the same guidance and damage rules without nodes. Missiles aimed at you are always complete.
 - **Radar.** Distant contacts appear as short strokes and are not pinned to the edge of the scope.
 
@@ -382,7 +382,7 @@ On an RTX 4060 laptop at 1440p Ultra, the GPU takes 2.6 to 3.7 ms for these view
 - **Fixed sun.** `hour` is -1, the default. The sun stays at `sun_angles` with the stage's own colors. The campaign does this unless a mission names an hour.
 - **Clock.** The [battleground page](#battlegrounds) does this for its two modes. For a stage of your own, set `hour`, `date`, `latitude` and `longitude`. The [ephemeris](../scripts/world/ephemeris.gd) then works out where the sun, the moon and the stars really stood, and how full the moon was.
 
-The height of the sun decides the colors. From 24 degrees up they are the stage's own. Below that they blend through the `HOURS` table in the daylight script, down to night. One light casts all shadows: the sun by day, and the moon after dark.
+The height of the sun decides the colors. From 24 degrees up they are the stage's own. Below that they blend through the `HOURS` table in the daylight script, down to night. One light casts all shadows: the sun by day, and the moon after dark. `SHADOW_STEPS` in the [flight world](../scripts/world/flight_world.gd) keeps the first shadow map short, so that jets near the camera cast sharp shadows on themselves.
 
 | To do this | Use |
 | --- | --- |
@@ -440,7 +440,15 @@ The F-14A sweeps its wings from 20 to 68 degrees by itself. They start to move a
 
 Put the `.glb` in its own folder under `assets/models/aircraft/`, such as `aircraft/F15C/`, and describe it in `KNOWN_MODELS` in the catalog. A second paint scheme only needs `variant_of`, an ID, names and a description. Moving parts are found by node name, listed in `PARTS` in the aircraft model, and must have their hinge along local X. Draw its damage display in [airframe_icon.gd](../scripts/ui/airframe_icon.gd). Without one it uses the F-35A's. List what the hangar should point out under `features`.
 
-Landing gear is optional, and none of the current models has any. The aircraft model looks for two nodes. `Gear_Down` holds the legs, wheels, wheel wells and open doors, and `Gear_Up` the closed doors. Only one of them shows, and in flight that is always `Gear_Up`. With gear the aircraft stands on its wheels in the hangar, and without it on jacks. Nothing else has to change.
+Every current model has landing gear, but it is optional. The aircraft model looks for two nodes. `Gear_Down` holds the legs, wheels, wheel wells and open doors, and `Gear_Up` the closed doors. Only one of them shows, and in flight that is always `Gear_Up`. With gear the aircraft stands on its wheels in the hangar, and without it on jacks. Keep the bottom of every tyre at the same height and nothing below it, because `wheel_height()` and the shadows under the wheels are measured from there. Nothing else has to change.
+
+The Mobile renderer has no ambient occlusion of its own, so it is baked into the models. Run the [bake script](../assets/models/source/bake_ao.py) on a new or changed model, then let Godot reimport it:
+
+```powershell
+blender -b --factory-startup --python assets/models/source/bake_ao.py -- assets/models/aircraft/F15C/F15C.glb
+```
+
+It needs Blender 5 and takes well under a minute. The script changes the `.glb` itself: painted surfaces get a second texture layout and an occlusion texture, and the gear gets darker vertex colors. Running it again replaces the earlier bake. `OCCLUSION_IN_SUN` in the aircraft model sets how much of it shows in direct light.
 
 ## Reading the flight HUD
 

@@ -5,6 +5,8 @@ shader_type spatial;
 uniform vec3 paint : source_color = vec3(0.3);
 uniform float gloss = 0.3; // Roughness.
 uniform int kind = 0; // 0 floor, 1 ribbed wall, 2 plain steel.
+uniform int wheel_count = 0;
+uniform vec4 wheels[4]; // Where tyres touch the floor: middle and half size, along x and z.
 uniform sampler2D relief : hint_default_white, repeat_enable, filter_linear_mipmap_anisotropic;
 
 varying vec3 at;
@@ -22,6 +24,7 @@ float stripe(float x, float middle, float half_width) {
 
 void fragment() {
 	vec3 color = paint;
+	float open = 1.0; // Less next to a tyre, where no lamp reaches.
 	float rough = gloss;
 	if (kind == 0 && facing.y > 0.5) {
 		vec2 p = at.xz;
@@ -41,6 +44,11 @@ void fragment() {
 		float under = 1.0 - smoothstep(0.5, 1.15, length(p / vec2(5.0, 9.0)));
 		AO = 1.0 - 0.5 * under;
 		AO *= smoothstep(-0.5, 5.0, 21.0 - abs(p.x));
+		for (int i = 0; i < wheel_count; i++) {
+			float gap = length(max(abs(p - wheels[i].xy) - wheels[i].zw, 0.0));
+			open *= 1.0 - 0.9 * exp(-gap * 14.0) - 0.1 * exp(-gap * 3.0);
+		}
+		color *= open;
 	} else if (kind == 1) {
 		float across = abs(facing.x) > 0.5 ? at.z : at.x;
 		float rib = sin(across * 9.0);
@@ -53,5 +61,5 @@ void fragment() {
 	ALBEDO = color;
 	ROUGHNESS = clamp(rough, 0.05, 1.0);
 	METALLIC = kind == 2 ? 0.5 : 0.0;
-	SPECULAR = 0.5;
+	SPECULAR = 0.5 * open;
 }

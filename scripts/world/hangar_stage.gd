@@ -21,6 +21,8 @@ var probe := ReflectionProbe.new()
 ## How dark the picture is, for the cuts. The page draws it under its text.
 var darkness := 1.0
 var _jacks := Node3D.new()
+var _floor: ShaderMaterial
+var _lamps: Array[SpotLight3D] = []
 var _shots: Array[Dictionary] = []
 var _shot := 0
 var _shot_time := 0.0
@@ -49,6 +51,8 @@ func _ready() -> void:
 func on_quality_changed(level: int) -> void:
 	(camera.attributes as CameraAttributesPractical).dof_blur_far_enabled = level > 1
 	_sun.shadow_enabled = level > 0
+	for lamp in _lamps:
+		lamp.shadow_enabled = level > 1 or lamp.position.x > 0.0 # Two sets of shadows do on slower machines.
 
 
 # --- Aircraft ---
@@ -73,11 +77,18 @@ func _park(id: String) -> void:
 	model.shut_down()
 	for child in _jacks.get_children():
 		child.queue_free()
+	var wheels: Array[Vector4] = []
 	if model.has_gear():
 		model.lower_gear(true)
 		model.position.y = -model.wheel_height()
+		for contact in model.wheel_contacts():
+			var middle := contact.get_center()
+			wheels.append(Vector4(middle.x, middle.y, contact.size.x * 0.5, contact.size.y * 0.5))
 	else:
 		_raise_on_jacks(spec)
+	# Without a shadow right at the tyres the aircraft would seem to hover.
+	_floor.set_shader_parameter("wheel_count", mini(wheels.size(), 4))
+	_floor.set_shader_parameter("wheels", wheels)
 	_plan_shots(spec)
 	# The floor mirrors the aircraft, so draw the reflections again.
 	probe.position.y = 5.0 if probe.position.y != 5.0 else 5.01
@@ -230,7 +241,8 @@ func _build_light() -> void:
 	_sun.shadow_enabled = true
 	_sun.shadow_blur = 1.4
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 90.0
+	_sun.directional_shadow_max_distance = 75.0 # Any shorter and it would shine through the far wall.
+	_sun.directional_shadow_split_1 = 0.32 # The aircraft and its shadow fit in the finer half.
 	add_child(_sun)
 	material.set_shader_parameter("sun_direction", _sun.global_basis.z)
 	material.set_shader_parameter("sun_color", Color(1.0, 0.86, 0.7))
@@ -246,8 +258,8 @@ func _build_light() -> void:
 			lamp.spot_range = 24.0
 			lamp.spot_angle = 62.0
 			lamp.spot_attenuation = 0.8
-			lamp.shadow_enabled = row > 0.0 # Two sets of shadows are enough.
 			add_child(lamp)
+			_lamps.append(lamp)
 
 	probe.size = HALL + Vector3(0.5, 0.5, 0.5)
 	probe.position = Vector3(0.0, 5.0, 0.0)
@@ -305,7 +317,8 @@ func _build_hall() -> void:
 	var wall := _surface(Color(0.27, 0.335, 0.36), 0.62, 1)
 	var roof := _steel(Color(0.085, 0.105, 0.115), 0.7)
 	var frame := _steel(Color(0.13, 0.16, 0.175), 0.55)
-	_box(self, Vector3(0, -0.25, 0), Vector3(HALL.x, 0.5, HALL.z), _surface(Color(0.185, 0.20, 0.205), 0.24, 0))
+	_floor = _surface(Color(0.185, 0.20, 0.205), 0.24, 0)
+	_box(self, Vector3(0, -0.25, 0), Vector3(HALL.x, 0.5, HALL.z), _floor)
 	_box(self, Vector3(0, -0.3, -half.z - 200.0), Vector3(900.0, 0.5, 400.0), _surface(Color(0.085, 0.085, 0.08), 0.8, 2))
 	_box(self, Vector3(0, HALL.y + 0.25, 0), Vector3(HALL.x + 1.0, 0.5, HALL.z + 1.0), roof)
 	for side in [-1.0, 1.0]:
