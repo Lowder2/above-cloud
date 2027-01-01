@@ -6,6 +6,7 @@ global uniform sampler2D cloud_weather : repeat_enable, filter_linear;
 global uniform vec3 cloud_drift;
 global uniform vec3 cloud_sun; // Unit vector towards the sun.
 global uniform float cloud_amount; // 0 when the scene has no clouds.
+global uniform vec3 cloud_cover; // Where the weather map starts and finishes a cloud, and how tall they get.
 global uniform vec3 air_sun; // Direct light and sky light compared to full day, for smoke and vapor.
 global uniform vec3 air_sky;
 
@@ -32,8 +33,8 @@ float cloud_base(vec3 point, vec3 offset, out float height) {
 	}
 	vec3 p = point - cloud_drift;
 	vec2 weather = textureLod(cloud_weather, p.xz / CLOUD_WEATHER_TILE, 0.0).rg;
-	float coverage = smoothstep(0.40, 0.86, weather.r) * cloud_amount;
-	height /= mix(0.30, 1.0, weather.g * coverage);
+	float coverage = smoothstep(cloud_cover.x, cloud_cover.y, weather.r) * cloud_amount;
+	height /= mix(0.30, 1.0, weather.g * coverage) * cloud_cover.z;
 	if (coverage <= 0.0 || height >= 1.0) {
 		return 0.0;
 	}

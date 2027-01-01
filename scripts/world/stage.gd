@@ -9,7 +9,7 @@ const ISLAND := preload("res://scripts/world/island.gd")
 @export_group("Flight area")
 ## Beyond this distance from the center, jets are turned back.
 ## See "Stages" in docs/PROJECT_GUIDE.md for what limits the size.
-@export_range(3000.0, 12000.0, 50.0) var radius := 6800.0
+@export_range(3000.0, 50000.0, 50.0) var radius := 6800.0
 @export var ceiling := 4300.0
 @export var spawn := Vector3(0.0, 640.0, 5820.0)
 ## Compass direction the player starts in. 0 is north, along -Z.
@@ -17,22 +17,29 @@ const ISLAND := preload("res://scripts/world/island.gd")
 ## AI pilots head here when they leave the map or have nothing else to do.
 @export var return_point := Vector3(0.0, 950.0, 0.0)
 
+## How far radar reaches and a selected target is held. Pilots look no farther than AI_RADAR
+## in targeting.gd.
+@export var radar_range := 6800.0
+
 @export_group("Terrain")
-## Side of the square that holds all land. Open sea lies beyond it.
+## Side of the square that holds all land.
 @export var terrain_size := 13600.0
-## Cells along each side. Doubling it takes four times as long to load.
-@export_range(64, 512, 8) var resolution := 256
+## Cells along each side: 32 times a power of two.
+@export_range(64, 2048, 32) var resolution := 256
+## Go on with a mirror image of the land beyond the square, so that it has no end.
+@export var mirrored := false
 ## Optional scene of hand-placed objects. StaticBody3D nodes on collision layer 1 are solid
 ## and must stay where they are.
 @export var objects: PackedScene
 
 @export_subgroup("Heightmap")
 ## Used instead of the islands when set. Red is the height, north is up. Import it as "Image".
-## Prefer EXR, since 8-bit files only hold 256 heights. Keep the edges below the sea.
+## Prefer EXR, since 8-bit files only hold 256 heights. Keep the edges below
+## the sea unless the land is mirrored there.
 @export var heightmap: Image
+## Heights in metres at black and white. Use 0 and 1 for an image that holds metres.
 @export var heightmap_low := -65.0
 @export var heightmap_high := 400.0
-
 @export_subgroup("Islands")
 @export var islands: Array[ISLAND] = []
 @export var macro_seed := 1337
@@ -41,10 +48,33 @@ const ISLAND := preload("res://scripts/world/island.gd")
 @export var coast_seed := 404
 
 @export_subgroup("Trees")
-@export var tree_count := 16000
+## Places for a tree in each square kilometre of forest.
+@export var trees := 550.0
 @export var tree_seed := 20261221
-## Trees grow up to this far from the center along X and Z.
-@export var tree_area := 6400.0
+## No tree stands higher than this.
+@export var tree_line := 720.0
+## The forest thins out between these two slopes.
+@export var forest_slope := Vector2(0.30, 0.46)
+@export var broadleaf := false
+
+@export_subgroup("Ground")
+@export var snow_line := 520.0
+@export var snow_blend := 120.0
+## Snow thins out between these two slopes.
+@export var snow_slope := Vector2(0.40, 0.75)
+## Turn off for shores of grass and stone.
+@export var beaches := true
+## Farmland on all low and even ground. All three come from stages/source/bake.py.
+@export var fields: Texture2D
+@export var field_colors: Texture2D
+@export var field_spots: Image
+
+@export_group("Water")
+## Steepness of the waves. Below 0.5 there is no surf, for rivers and lakes.
+@export_range(0.0, 1.6, 0.05) var sea_state := 1.0
+@export var water_color := Color(0.020, 0.105, 0.195)
+## What shows through shallow water.
+@export var bed_color := Color(0.66, 0.60, 0.46)
 
 @export_group("Date and time")
 ## Hours since midnight by the sun, such as 18.5. Below 0 the sun stays at sun_angles instead.
@@ -73,6 +103,14 @@ const ISLAND := preload("res://scripts/world/island.gd")
 @export_range(0.0, 0.002, 0.00001) var fog_density := 0.00019
 @export var probe_position := Vector3(0.0, 1150.0, 400.0)
 @export var probe_size := Vector3(3400.0, 2800.0, 3400.0)
+
+
+## So large that fights start from afar, with radar and pilots to match.
+var wide: bool:
+	get: return radius > 15000.0
+## How far away hostiles are marked in the view.
+var marker_range: float:
+	get: return 15000.0 if wide else 6500.0
 
 
 func spawn_pose() -> Transform3D:

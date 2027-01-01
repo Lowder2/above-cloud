@@ -32,15 +32,20 @@ const HOURS := [
 const MOONLIGHT := Color(0.66, 0.77, 1.0)
 const MOON_ENERGY := 0.85 # Of the light when full. Far brighter than real, so the ground can be read.
 const MOON_SKY := 0.080 # What a full moon adds to the light of the night sky.
+const GLOOM_SUN := 0.55 # Share of the sun and the moon that the worst weather takes away.
+const GLOOM_SKY := 0.42 # The same for the light of the sky.
 ## Eyes get used to the dark. Most of that has to be real light in the scene, because the
 ## Mobile renderer keeps 10 bits per color and raising the exposure would show the steps.
 const NIGHT_EXPOSURE := 1.25
 const NIGHT_AMBIENT := 16.0
+const NIGHT_SATURATION := 0.62 # Eyes hardly see color in the dark.
 
 ## Seconds of world time per second of play. 0 stops the clock, 60 passes an hour each minute.
 var clock_speed := 0.0
 ## Days since noon UTC on January 1, 2000. Use set_time() or set_date().
 var moment := 0.0
+## How much an overcast sky dulls all colors and the sun, from 0 to 1. Call refresh() afterwards.
+var gloom := 0.0
 ## False while the sun stands where the stage's sun_angles put it.
 var follows_clock := false
 var sun := DirectionalLight3D.new()
@@ -65,6 +70,7 @@ var _shown_moon := Vector3.ZERO
 var _palette := {}
 var _exposure := 1.0 # By day.
 var _contrast := 1.0
+var _saturation := 1.0
 
 
 func _init(stage: STAGE, world_environment: Environment, material: ShaderMaterial) -> void:
@@ -73,6 +79,7 @@ func _init(stage: STAGE, world_environment: Environment, material: ShaderMateria
 	sky_material = material
 	_exposure = environment.tonemap_exposure
 	_contrast = environment.adjustment_contrast
+	_saturation = environment.adjustment_saturation
 	add_child(sun)
 	if stage.hour >= 0.0:
 		set_date(stage.date.x, stage.date.y, stage.date.z, stage.hour)
@@ -94,6 +101,12 @@ func set_time(hour: float) -> void:
 func set_date(year: int, month: int, day: int, hour: float) -> void:
 	moment = _to_utc(_midnight(year, month, day) + hour / 24.0)
 	follows_clock = true
+	refresh()
+
+
+## Back to the sun and the colors the stage was made with.
+func stop_following() -> void:
+	follows_clock = false
 	refresh()
 
 
@@ -160,7 +173,7 @@ func _light() -> void:
 	_shown_sun = sun_direction
 	_shown_moon = moon_direction
 	var height := sun_height() if follows_clock else 90.0
-	_palette = _palette_at(height)
+	_palette = _dulled(_palette_at(height))
 
 	# Which body casts the shadows, and how strongly.
 	var by_day := smoothstep(-2.5, 10.0, height)
@@ -169,7 +182,7 @@ func _light() -> void:
 	var night := by_day <= 0.0
 	var toward := moon_direction if night else sun_direction
 	var light: Color = MOONLIGHT if night else _palette.light
-	var strength := by_moon * MOON_ENERGY if night else by_day
+	var strength := (by_moon * MOON_ENERGY if night else by_day) * (1.0 - GLOOM_SUN * gloom)
 	if toward.y < LOWEST:
 		var flat := Vector3(toward.x, 0.0, toward.z).normalized() * sqrt(1.0 - LOWEST * LOWEST)
 		toward = flat + Vector3.UP * LOWEST
@@ -221,6 +234,7 @@ func _paint(height: float, moonlit: float) -> void:
 	environment.ambient_light_sky_contribution = day
 	environment.tonemap_exposure = _exposure * lerpf(NIGHT_EXPOSURE, 1.0, day)
 	environment.adjustment_contrast = lerpf(1.0, _contrast, day)
+	environment.adjustment_saturation = lerpf(NIGHT_SATURATION, _saturation, day)
 	environment.background_energy_multiplier = 1.0
 	if ocean:
 		ocean.set_lighting(colors, direct, ambient, maxf(fill * 0.5, 1.0))
@@ -262,6 +276,21 @@ func _palette_at(height: float) -> Dictionary:
 	# A low sun is red, but its disc stays bright.
 	mixed.disc = _stage.sun_disc_color.lerp(mixed.light, 1.0 - smoothstep(0.0, FULL_DAY, height))
 	return mixed
+
+
+## Bad weather turns the sky gray and dark.
+func _dulled(palette: Dictionary) -> Dictionary:
+	if gloom <= 0.0:
+		return palette
+	for key: String in ["zenith", "horizon", "haze"]:
+		var clear: Color = palette[key].srgb_to_linear()
+		var gray := clear.get_luminance()
+		var dull := clear.lerp(Color(gray * 0.94, gray, gray * 1.07), gloom * 0.85) * (1.0 - GLOOM_SKY * gloom)
+		dull.a = 1.0
+		palette[key] = dull.linear_to_srgb()
+	palette.sky *= 1.0 - GLOOM_SKY * gloom
+	palette.glow = palette.glow.lerp(Color.BLACK, gloom * 0.8)
+	return palette
 
 
 ## One color compared to another, in linear light.

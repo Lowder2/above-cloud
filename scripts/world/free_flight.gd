@@ -4,12 +4,14 @@ extends "res://scripts/world/flight_world.gd"
 const DRONE := preload("res://scripts/world/target_drone.gd")
 const RING := preload("res://scripts/world/ring_gate.gd")
 
+## On wide maps the course is this much longer, measured from where the player starts.
+const WIDE_COURSE := 2.5
+
 var rings: Array[Node3D] = []
 
 
 func _ready() -> void:
-	if hour < 0.0:
-		hour = Settings.free_flight_hour
+	_use_battleground(Settings.battlegrounds.free_flight)
 	super()
 
 
@@ -34,7 +36,8 @@ func _build_route() -> void:
 		Vector3(-1720, 700, -920),
 		Vector3(-540, 900, 640),
 	]
-	for point: Vector3 in route:
+	for spot: Vector3 in route:
+		var point := _stretched(spot)
 		var ring: Node3D = RING.new()
 		ring.set("radius", 27.0)
 		var material := gate_material.duplicate() as ShaderMaterial
@@ -45,6 +48,12 @@ func _build_route() -> void:
 		ring.rotation_degrees.x = randf_range(-16.0, 16.0)
 		rings.append(ring)
 	Global.rings_total = rings.size()
+
+
+func _stretched(spot: Vector3) -> Vector3:
+	if not stage.wide:
+		return spot
+	return Vector3(spot.x * WIDE_COURSE, spot.y, stage.spawn.z + (spot.z - stage.spawn.z) * WIDE_COURSE)
 
 
 func _build_drones() -> void:
@@ -62,7 +71,8 @@ func _build_drones() -> void:
 		Vector3(2300, 900, 1800),
 		Vector3(-2600, 1000, -3000),
 	]
-	for position: Vector3 in placements:
+	for spot: Vector3 in placements:
+		var position := _stretched(spot)
 		var drone: StaticBody3D = DRONE.new()
 		drone.position = Vector3(position.x, maxf(position.y, terrain.sample_height(position.x, position.z) + 160.0), position.z)
 		drone.destroyed.connect(_on_drone_destroyed.bind(drone))

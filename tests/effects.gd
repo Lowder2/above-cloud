@@ -32,7 +32,7 @@ func _ready() -> void:
 			size = Vector2i(int(parts[0]), int(parts[1]))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
 	Settings.fullscreen = false
-	Settings.free_flight_hour = -1.0
+	Settings.battlegrounds.free_flight = {}
 	Settings.selected_aircraft = "f35a"
 	Settings.apply_settings()
 	get_window().borderless = true

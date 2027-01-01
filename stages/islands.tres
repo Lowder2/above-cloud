@@ -1,0 +1,17 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/stage.gd" id="1_stage"]
+[ext_resource type="Image" path="res://stages/islands_height.exr" id="2_height"]
+
+[resource]
+script = ExtResource("1_stage")
+title = "Archipelago"
+radius = 45000.0
+radar_range = 60000.0
+terrain_size = 131072.0
+resolution = 2048
+mirrored = true
+heightmap = ExtResource("2_height")
+heightmap_low = 0.0
+heightmap_high = 1.0
+fog_density = 0.00015

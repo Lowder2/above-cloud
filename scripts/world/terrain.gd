@@ -1,26 +1,29 @@
 extends Node3D
-## Builds the ground of a stage, from its islands or its heightmap. Height sampling is
-## shared by scattering and gameplay so drones/rings sit on real ground.
+## The ground of a stage, from its islands or its heightmap. Everything works from one grid of
+## heights: ground_mesh.gd draws it, scenery.gd plants it, physics collides with it, and the
+## functions here read it for pilots, weapons and placing things.
 
 const STAGE := preload("res://scripts/world/stage.gd")
 const OBSTACLES := preload("res://scripts/world/obstacle_map.gd")
+const GROUND_MESH := preload("res://scripts/world/ground_mesh.gd")
+const SCENERY := preload("res://scripts/world/scenery.gd")
 
-const CHUNKS_PER_AXIS := 8
-const TREE_CHUNKS := 8
-
-const SEABED := -65.0
-## The sea is opaque, so ground this far below the deepest wave trough is never drawn.
-const HIDDEN := -8.0
+const SEABED := -65.0 # As in height_map.gdshaderinc.
+const SPARE_HEIGHT := 25.0 # Islands can rise this much between the corners of the grid.
 
 var stage: STAGE
+var ground: GROUND_MESH
+var scenery: SCENERY
 var _macro := FastNoiseLite.new()
 var _ridge := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 var _coast := FastNoiseLite.new()
 var _obstacles: OBSTACLES # Null when the stage has no solid objects.
-var _map := PackedFloat32Array() # Heights at the mesh corners, for heightmap stages only.
-var _corners := PackedFloat32Array() # The same once the mesh is built, for every stage.
-var _relief: Image
+var _corners := PackedFloat32Array() # Heights at the corners of the grid.
+var _bounds := PackedVector2Array() # Lowest and highest point of every patch of GROUND_MESH.CELLS.
+var _tops := PackedFloat32Array() # Highest point of every patch and those around it.
+var _patches := 0 # Along each side.
+var _heights: ImageTexture
 ## No ground or solid object rises above this height, so higher aircraft can skip terrain checks.
 var summit := 0.0
 
@@ -30,9 +33,12 @@ func _ready() -> void:
 		_load_heightmap()
 	else:
 		_seed_noises()
-	_build()
+		_sample_islands()
+	_measure()
+	_make_solid()
 	if stage.objects:
 		_place_objects()
+	_draw()
 
 
 func _seed_noises() -> void:
@@ -61,12 +67,23 @@ func _seed_noises() -> void:
 	_coast.fractal_octaves = 2
 
 
-## Read the image at the mesh corners, so that everything else can work from those.
+## An image of heights as plain numbers, row by row.
+static func metres(image: Image) -> PackedFloat32Array:
+	if image.get_format() != Image.FORMAT_RF:
+		image = image.duplicate()
+		image.convert(Image.FORMAT_RF)
+	return image.get_data().to_float32_array()
+
+
+## Read the image at the corners of the grid.
 func _load_heightmap() -> void:
 	var image := stage.heightmap
 	var stride := stage.resolution + 1
+	if image.get_width() == stride and stage.heightmap_low == 0.0 and stage.heightmap_high == 1.0:
+		_corners = metres(image)
+		return
 	var limit := image.get_size() - Vector2i.ONE
-	_map.resize(stride * stride)
+	_corners.resize(stride * stride)
 	for zi in stride:
 		for xi in stride:
 			var at := Vector2(xi, zi) / stage.resolution * Vector2(limit)
@@ -76,7 +93,118 @@ func _load_heightmap() -> void:
 			var value := lerpf(
 				lerpf(image.get_pixel(corner.x, corner.y).r, image.get_pixel(next.x, corner.y).r, f.x),
 				lerpf(image.get_pixel(corner.x, next.y).r, image.get_pixel(next.x, next.y).r, f.x), f.y)
-			_map[zi * stride + xi] = lerpf(stage.heightmap_low, stage.heightmap_high, value)
+			_corners[zi * stride + xi] = lerpf(stage.heightmap_low, stage.heightmap_high, value)
+
+
+func _sample_islands() -> void:
+	var stride := stage.resolution + 1
+	var step := stage.terrain_size / stage.resolution
+	var half := stage.terrain_size * 0.5
+	_corners.resize(stride * stride)
+	for zi in stride:
+		for xi in stride:
+			_corners[zi * stride + xi] = _island_height(-half + xi * step, -half + zi * step)
+
+
+## Find the lowest and highest point of every patch, with all threads, since wide maps have
+## four million corners.
+func _measure() -> void:
+	_patches = stage.resolution / GROUND_MESH.CELLS
+	var rows: Array[PackedVector2Array] = []
+	rows.resize(_patches)
+	var task := WorkerThreadPool.add_group_task(func(row: int) -> void: rows[row] = _measure_row(row), _patches, -1, true)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	for row in rows:
+		_bounds.append_array(row)
+	for z in _patches:
+		for x in _patches:
+			var top := -INF
+			for side in 9:
+				var near := Vector2i(clampi(x + side % 3 - 1, 0, _patches - 1), clampi(z + side / 3 - 1, 0, _patches - 1))
+				top = maxf(top, _bounds[near.y * _patches + near.x].y)
+			_tops.append(maxf(top, 0.0) + SPARE_HEIGHT)
+			summit = maxf(summit, _tops[-1])
+
+
+func _measure_row(row: int) -> PackedVector2Array:
+	const CELLS := GROUND_MESH.CELLS
+	var found := PackedVector2Array()
+	var stride := stage.resolution + 1
+	for x in _patches:
+		var low := INF
+		var high := -INF
+		for zi in range(row * CELLS, (row + 1) * CELLS + 1):
+			var from := zi * stride + x * CELLS
+			for height in _corners.slice(from, from + CELLS + 1):
+				if height < low:
+					low = height
+				if height > high:
+					high = height
+		found.append(Vector2(low, high))
+	return found
+
+
+func _make_solid() -> void:
+	var stride := stage.resolution + 1
+	var step := stage.terrain_size / stage.resolution
+	var shape := HeightMapShape3D.new()
+	shape.map_width = stride
+	shape.map_depth = stride
+	shape.map_data = _corners
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.scale = Vector3(step, 1.0, step)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.add_child(collision)
+	add_child(body)
+
+
+func _draw() -> void:
+	var stride := stage.resolution + 1
+	var image := Image.create_from_data(stride, stride, false, Image.FORMAT_RF, _corners.to_byte_array())
+	image.generate_mipmaps()
+	_heights = ImageTexture.create_from_image(image)
+	ground = GROUND_MESH.new()
+	ground.setup(stage.terrain_size, _bounds, stage.mirrored, _ground_material())
+	add_child(ground)
+	scenery = SCENERY.new()
+	scenery.terrain = self
+	add_child(scenery)
+	# Without waiting for the first frame, so the loading screen covers it.
+	ground.follow(stage.spawn)
+	scenery.follow(stage.spawn)
+
+
+## Let a material with height_map.gdshaderinc know the ground.
+func share_heights(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("height_map", _heights)
+	material.set_shader_parameter("height_grid", Vector3(stage.terrain_size, stage.resolution + 1, float(stage.mirrored)))
+
+
+## The same for forest.gdshaderinc.
+func share_forest(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("relief", preload("res://assets/terrain/relief.png"))
+	material.set_shader_parameter("forest_slope", stage.forest_slope)
+	material.set_shader_parameter("tree_line", stage.tree_line)
+
+
+func _ground_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/farmland.gdshader") if stage.fields else preload("res://shaders/terrain.gdshader")
+	share_heights(material)
+	share_forest(material)
+	material.set_shader_parameter("ground_color", preload("res://assets/terrain/ground_color.webp"))
+	material.set_shader_parameter("ground_surface", preload("res://assets/terrain/ground_surface.webp"))
+	for property: String in ["snow_line", "snow_blend", "snow_slope"]:
+		material.set_shader_parameter(property, stage.get(property))
+	material.set_shader_parameter("beach", float(stage.beaches))
+	if stage.fields:
+		material.set_shader_parameter("fields", stage.fields)
+		material.set_shader_parameter("field_marks", stage.fields)
+		material.set_shader_parameter("field_colors", stage.field_colors)
+	return material
 
 
 func _place_objects() -> void:
@@ -104,40 +232,62 @@ func obstacle_ahead(from: Vector3, motion: Vector3) -> float:
 	return _obstacles.top_along(from, motion) if _obstacles else -INF
 
 
+## No ground or solid object within about 2 km rises above this.
+func summit_near(x: float, z: float) -> float:
+	var at := (_within(Vector2(x, z)) / stage.terrain_size * _patches).clampf(0.0, _patches - 1.0)
+	var top := _tops[int(at.y) * _patches + int(at.x)]
+	return maxf(top, _obstacles.summit) if _obstacles else top
+
+
+## The lowest and highest ground in a rectangle, rounded outwards to whole patches.
+func bounds_within(from: Vector2, to: Vector2) -> Vector2:
+	var size := stage.terrain_size / _patches
+	var found := Vector2(SEABED, SEABED)
+	var first := true
+	for z in range(floori(from.y / size + _patches * 0.5), floori(to.y / size + _patches * 0.5) + 1):
+		for x in range(floori(from.x / size + _patches * 0.5), floori(to.x / size + _patches * 0.5) + 1):
+			var patch := Vector2(SEABED, SEABED)
+			if stage.mirrored:
+				patch = _bounds[GROUND_MESH._mirror(z, _patches) * _patches + GROUND_MESH._mirror(x, _patches)]
+			elif x >= 0 and z >= 0 and x < _patches and z < _patches:
+				patch = _bounds[z * _patches + x]
+			found = patch if first else Vector2(minf(found.x, patch.x), maxf(found.y, patch.y))
+			first = false
+	return found
+
+
+## Metres from the northwest corner. Matches land_uv() in height_map.gdshaderinc.
+func _within(at: Vector2) -> Vector2:
+	var side := stage.terrain_size
+	at += Vector2(side, side) * 0.5
+	if stage.mirrored:
+		at.x = side - absf(fposmod(at.x, side * 2.0) - side)
+		at.y = side - absf(fposmod(at.y, side * 2.0) - side)
+	return at
+
+
 ## The ground itself, without objects.
 func sample_height(x: float, z: float) -> float:
-	return _island_height(x, z) if _map.is_empty() else _map_height(x, z)
+	return surface_height(x, z) if stage.heightmap else _island_height(x, z)
 
 
-## The ground exactly as drawn. On islands sample_height() is faster, but up to 2 m off.
+## The ground exactly as it is solid and as it is drawn nearby: two flat triangles per cell.
+## On islands sample_height() is the smooth function behind it, up to 2 m off.
 func surface_height(x: float, z: float) -> float:
-	return _map_height(x, z)
-
-
-## Follows the same two flat triangles per cell as the mesh.
-func _map_height(x: float, z: float) -> float:
-	var at := (Vector2(x, z) / stage.terrain_size + Vector2(0.5, 0.5)) * stage.resolution
-	if at.x < 0.0 or at.y < 0.0 or at.x >= stage.resolution or at.y >= stage.resolution:
+	var resolution := stage.resolution
+	var at := _within(Vector2(x, z)) / stage.terrain_size * resolution
+	if at.x < 0.0 or at.y < 0.0 or at.x > resolution or at.y > resolution:
 		return SEABED
-	var cell := Vector2i(at)
+	var cell := Vector2i(at).min(Vector2i(resolution - 1, resolution - 1))
 	var f := at - Vector2(cell)
-	var east := _corner_height(cell.x + 1, cell.y)
-	var south := _corner_height(cell.x, cell.y + 1)
+	var i := cell.y * (resolution + 1) + cell.x
+	var east := _corners[i + 1]
+	var south := _corners[i + resolution + 1]
 	if f.x + f.y <= 1.0:
-		var near := _corner_height(cell.x, cell.y)
+		var near := _corners[i]
 		return near + (east - near) * f.x + (south - near) * f.y
-	var far := _corner_height(cell.x + 1, cell.y + 1)
+	var far := _corners[i + resolution + 2]
 	return far + (south - far) * (1.0 - f.x) + (east - far) * (1.0 - f.y)
-
-
-func _corner_height(xi: int, zi: int) -> float:
-	if not _corners.is_empty():
-		return _corners[zi * (stage.resolution + 1) + xi]
-	if not _map.is_empty():
-		return _map[zi * (stage.resolution + 1) + xi]
-	var step := stage.terrain_size / stage.resolution
-	var half := stage.terrain_size * 0.5
-	return _island_height(-half + xi * step, -half + zi * step)
 
 
 func _island_height(x: float, z: float) -> float:
@@ -163,232 +313,3 @@ func _island_height(x: float, z: float) -> float:
 	# Smooth seabed drop-off below sea level.
 	height = lerpf(height, SEABED, smoothstep(6.0, -28.0, height) * 0.45)
 	return height
-
-
-## Heights at the corners of the mesh, for the coast in ocean.gdshader.
-func height_texture() -> ImageTexture:
-	var side := stage.resolution + 1
-	return ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_RF, _corners.to_byte_array()))
-
-
-func _build() -> void:
-	var resolution := stage.resolution
-	var step := stage.terrain_size / resolution
-	var half := stage.terrain_size * 0.5
-	var stride := resolution + 1
-	var heights := PackedFloat32Array()
-	heights.resize(stride * stride)
-
-	for zi in stride:
-		for xi in stride:
-			heights[zi * stride + xi] = _corner_height(xi, zi)
-			summit = maxf(summit, heights[zi * stride + xi])
-	summit += 25.0 # Allow for peaks between samples.
-	_corners = heights
-
-	var material := ShaderMaterial.new()
-	material.shader = preload("res://shaders/terrain.gdshader")
-	material.set_shader_parameter("ground_color", preload("res://assets/terrain/ground_color.webp"))
-	material.set_shader_parameter("ground_surface", preload("res://assets/terrain/ground_surface.webp"))
-	material.set_shader_parameter("relief", preload("res://assets/terrain/relief.png"))
-
-	var chunk_res := resolution / CHUNKS_PER_AXIS
-	var collision_faces := PackedVector3Array()
-	collision_faces.resize(resolution * resolution * 6)
-	var face_idx := 0
-
-	# Split terrain into 8x8 chunks so Godot frustum-culls chunks outside camera view
-	# in both the main pass and directional shadow passes.
-	for cz in CHUNKS_PER_AXIS:
-		for cx in CHUNKS_PER_AXIS:
-			var x0 := cx * chunk_res
-			var z0 := cz * chunk_res
-			var c_stride := chunk_res + 1
-			var c_verts := PackedVector3Array()
-			var c_norms := PackedVector3Array()
-			var c_indices := PackedInt32Array()
-			c_verts.resize(c_stride * c_stride)
-			c_norms.resize(c_stride * c_stride)
-
-			for lz in c_stride:
-				var gz := z0 + lz
-				for lx in c_stride:
-					var gx := x0 + lx
-					var ci := lz * c_stride + lx
-					var x := -half + gx * step
-					var z := -half + gz * step
-					var h := heights[gz * stride + gx]
-					c_verts[ci] = Vector3(x, h, z)
-					var h_l := heights[gz * stride + maxi(gx - 1, 0)]
-					var h_r := heights[gz * stride + mini(gx + 1, resolution)]
-					var h_b := heights[maxi(gz - 1, 0) * stride + gx]
-					var h_f := heights[mini(gz + 1, resolution) * stride + gx]
-					c_norms[ci] = Vector3(h_l - h_r, step * 2.0, h_b - h_f).normalized()
-
-			for lz in chunk_res:
-				for lx in chunk_res:
-					var i := lz * c_stride + lx
-					# Clockwise winding when viewed from +Y (Godot 4 front-face convention).
-					var a := i
-					var b := i + 1
-					var c := i + c_stride
-					var d := i + c_stride + 1
-					# The seabed stays solid but is only drawn where it could show.
-					if maxf(maxf(c_verts[a].y, c_verts[b].y), maxf(c_verts[c].y, c_verts[d].y)) > HIDDEN:
-						c_indices.append_array([a, b, c, b, d, c])
-					collision_faces[face_idx] = c_verts[a]
-					collision_faces[face_idx + 1] = c_verts[b]
-					collision_faces[face_idx + 2] = c_verts[c]
-					collision_faces[face_idx + 3] = c_verts[b]
-					collision_faces[face_idx + 4] = c_verts[d]
-					collision_faces[face_idx + 5] = c_verts[c]
-					face_idx += 6
-
-			if c_indices.is_empty():
-				continue
-			var arrays: Array = []
-			arrays.resize(Mesh.ARRAY_MAX)
-			arrays[Mesh.ARRAY_VERTEX] = c_verts
-			arrays[Mesh.ARRAY_NORMAL] = c_norms
-			arrays[Mesh.ARRAY_INDEX] = c_indices
-
-			var mesh := ArrayMesh.new()
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			var visual := MeshInstance3D.new()
-			visual.mesh = mesh
-			visual.material_override = material
-			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			visual.extra_cull_margin = 4.0
-			add_child(visual)
-
-	var body := StaticBody3D.new()
-	body.collision_layer = 1
-	body.collision_mask = 0
-	var collision := CollisionShape3D.new()
-	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(collision_faces)
-	collision.shape = shape
-	body.add_child(collision)
-	add_child(body)
-
-	_scatter_trees()
-
-
-## A share of the forest from 0 to 1. Matches forest_cover() in terrain.gdshader.
-func forest_cover(x: float, z: float, height: float, steep: float) -> float:
-	var cover := smoothstep(9.0, 18.0, height) * (1.0 - smoothstep(0.30, 0.46, steep))
-	if cover <= 0.0:
-		return 0.0
-	return cover * smoothstep(0.46, 0.56, _relief_at(x / 5300.0, z / 5300.0) * 0.6 + _relief_at(z / 1730.0 + 0.3, x / 1730.0 + 0.3) * 0.4)
-
-
-func _relief_at(u: float, v: float) -> float:
-	var size := _relief.get_size()
-	var at := Vector2(u, v) * Vector2(size) - Vector2(0.5, 0.5)
-	var cell := Vector2i(at.floor())
-	var f := at - Vector2(cell)
-	var x0 := posmod(cell.x, size.x)
-	var y0 := posmod(cell.y, size.y)
-	var x1 := (x0 + 1) % size.x
-	var y1 := (y0 + 1) % size.y
-	return lerpf(lerpf(_relief.get_pixel(x0, y0).b, _relief.get_pixel(x1, y0).b, f.x),
-		lerpf(_relief.get_pixel(x0, y1).b, _relief.get_pixel(x1, y1).b, f.x), f.y)
-
-
-func _scatter_trees() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = stage.tree_seed
-	var buckets: Array[Array] = []
-	buckets.resize(TREE_CHUNKS * TREE_CHUNKS)
-	for b in buckets.size():
-		buckets[b] = []
-
-	# Drawing from the cells above the beach wastes no attempts on the sea.
-	var resolution := stage.resolution
-	var step := stage.terrain_size / resolution
-	var half := stage.terrain_size * 0.5
-	var land := PackedInt32Array()
-	for zi in resolution:
-		for xi in resolution:
-			var middle := Vector2(xi + 0.5, zi + 0.5) * step - Vector2(half, half)
-			if _corners[zi * (resolution + 1) + xi] > 7.0 and maxf(absf(middle.x), absf(middle.y)) < stage.tree_area:
-				land.append(zi * resolution + xi)
-	if land.is_empty():
-		return
-	_relief = preload("res://assets/terrain/relief.png").get_image()
-	var bucket_size := stage.terrain_size / TREE_CHUNKS
-	var placed := 0
-	for attempt in stage.tree_count * 8:
-		if placed >= stage.tree_count:
-			break
-		var cell := land[rng.randi_range(0, land.size() - 1)]
-		var x := (cell % resolution + rng.randf()) * step - half
-		var z := (cell / resolution + rng.randf()) * step - half
-		var y := surface_height(x, z)
-		if y < 7.0 or y > 720.0:
-			continue
-		var steep := Vector2(surface_height(x + 12.0, z) - y, surface_height(x, z + 12.0) - y).length() / 12.0
-		# A few stand alone in the meadows.
-		if steep > 0.5 or rng.randf() > maxf(forest_cover(x, z, y, steep), 0.05):
-			continue
-		var size := rng.randf_range(0.8, 1.7)
-		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size, size * rng.randf_range(0.85, 1.25), size))
-		var bx := clampi(int((x + half) / bucket_size), 0, TREE_CHUNKS - 1)
-		var bz := clampi(int((z + half) / bucket_size), 0, TREE_CHUNKS - 1)
-		buckets[bz * TREE_CHUNKS + bx].append(Transform3D(basis, Vector3(x, y - 0.4, z)))
-		placed += 1
-
-	var tree := _tree_mesh()
-	var material := ShaderMaterial.new()
-	material.shader = preload("res://shaders/tree.gdshader")
-	for placements in buckets:
-		if placements.is_empty():
-			continue
-		var trees := MultiMesh.new()
-		trees.transform_format = MultiMesh.TRANSFORM_3D
-		trees.mesh = tree
-		trees.instance_count = placements.size()
-		for i in placements.size():
-			trees.set_instance_transform(i, placements[i])
-		var visual := MultiMeshInstance3D.new()
-		visual.multimesh = trees
-		visual.material_override = material
-		visual.visibility_range_end = 2800.0
-		visual.visibility_range_end_margin = 350.0
-		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(visual)
-
-
-## A trunk under three skirts of branches, in one mesh. Alpha is how open a spot is to the sky.
-static func _tree_mesh() -> ArrayMesh:
-	const SIDES := 7
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	# Bottom radius and height, top radius and height, then the colors there.
-	var parts := [
-		[0.34, 0.0, 0.24, 1.8, Color(0.075, 0.052, 0.034, 0.5), Color(0.055, 0.040, 0.028, 0.3)],
-		[2.05, 1.3, 0.55, 4.5, Color(0.026, 0.043, 0.019, 0.95), Color(0.008, 0.015, 0.007, 0.35)],
-		[1.60, 3.5, 0.35, 6.6, Color(0.029, 0.048, 0.021, 1.0), Color(0.010, 0.018, 0.008, 0.45)],
-		[1.05, 5.7, 0.0, 9.0, Color(0.033, 0.054, 0.023, 1.0), Color(0.040, 0.064, 0.027, 1.0)],
-	]
-	for part: Array in parts:
-		var rise: float = (part[0] - part[2]) / (part[3] - part[1])
-		for side in SIDES:
-			var from := TAU * side / SIDES
-			var to := TAU * (side + 1) / SIDES
-			var corners := [[from, 0], [to, 0], [from, 1], [to, 0], [to, 1], [from, 1]]
-			for corner: Array in corners.slice(0, 3) if part[2] == 0.0 else corners:
-				var out := Vector3(cos(corner[0]), 0.0, sin(corner[0]))
-				vertices.append(out * part[corner[1] * 2] + Vector3.UP * part[corner[1] * 2 + 1])
-				normals.append((out + Vector3.UP * (rise + 0.25)).normalized())
-				colors.append(part[4 + corner[1]])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh

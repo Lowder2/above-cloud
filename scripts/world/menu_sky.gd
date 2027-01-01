@@ -68,6 +68,21 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Show the sky of another place and time over the islands.
+func preview(choice: Dictionary, place: Resource) -> void:
+	stage.latitude = place.latitude
+	stage.longitude = place.longitude
+	if choice.clouds != cloud_cover:
+		set_clouds(choice.clouds)
+	daylight.set_date(BATTLEGROUND.YEAR, choice.month, choice.day, choice.hour)
+
+
+func end_preview() -> void:
+	if daylight.follows_clock:
+		set_clouds("scattered")
+		daylight.stop_following()
+
+
 ## There is no player. Pilots without a target circle the middle of the fight instead.
 func _build_jet() -> void:
 	Global.jet = null

@@ -9,10 +9,13 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Hangar:** choose your aircraft in its own stage, where a camera moves around it and points out its features.
 - **Loading screen** before every flight. It loads in the background and draws each effect once, so the first seconds no longer stutter.
 - **Main menu dogfight:** four AI aces fight over a random part of the islands, and the camera follows one of them from below.
-- Free Flight can start by day, at sunrise, at sunset or at night.
+- **Four maps, each 90 km across,** for Endless Dogfight and Free Flight: an archipelago of about a hundred islands, open ocean, a farmland plain with villages and rivers, and snowy highlands around a long lake. Past the limit the land goes on without an edge in sight.
+- **Long approaches:** in Endless Dogfight enemy squads start 10 to 50 km away and arrive one after another.
+- **The radar zooms** between 6, 20 and 60 km to show the nearest enemy, and markers show enemies up to 15 km away.
+- **Date, time and clouds** of your choice in both modes, from a clear sky to a low deck or a storm. Nine presets set all three, such as Golden Hour, Sea of Clouds, Storm Front and Full Moon.
 - A setting to invert pitch.
-- **Date and time:** a stage or mission can name an hour, a date and a place. The sun, the moon with its phase, the stars and all light follow. Current maps keep their fixed daylight.
-- Forests, about 16,000 trees and rocky outcrops on the islands, and surf and shallows along their coasts.
+- **Date and time:** a stage or mission can name an hour, a date and a place. The sun, the moon with its phase, the stars and all light follow. The campaign keeps its fixed daylight.
+- Forests, trees and rocky outcrops on the islands, and surf and shallows along their coasts.
 - Enemies chasing you fire bursts that streak close past you without hitting.
 - **Turn arrow:** when your selected target is out of view, a green arrow by the nose shows which way to turn.
 - **Missiles on the radar**, in white, whoever fired them.
@@ -38,6 +41,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Explosions** of aircraft and missiles are more than twice as large.
 - The radar takes far less time to draw, which matters most in large battles.
 - The sea and coast take less GPU time than before, and land about the same.
+- Allies return to you when they have nobody to fight on the large maps.
 
 ### Fixed
 

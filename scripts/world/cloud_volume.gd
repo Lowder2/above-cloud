@@ -33,11 +33,15 @@ const QUALITY := [
 	[0.6, 0.85, 120, 6, 18],
 ]
 
+const SCATTERED := Vector3(0.40, 0.86, 1.0)
+
 static var _shape: PackedByteArray
 static var _detail: PackedByteArray
 static var _weather: PackedByteArray
 static var _current: Node3D # The layer that owns the shader globals.
 
+## Where the weather map starts and finishes a cloud, and how tall they get. See set_cover().
+var cover := SCATTERED
 var _textures := {}
 var _drift := Vector3.ZERO
 var _material: ShaderMaterial
@@ -61,7 +65,7 @@ func _ready() -> void:
 	_load_noise()
 	for global: String in _textures:
 		RenderingServer.global_shader_parameter_set(global, _textures[global])
-	RenderingServer.global_shader_parameter_set("cloud_amount", 1.0)
+	set_cover(cover)
 	_current = self
 
 	for i in 2:
@@ -228,6 +232,17 @@ static func _halton(index: int, base: int) -> float:
 	return result
 
 
+## How much of the sky is cloud. The weather map holds every value from 0 to 1 equally often.
+## Clouds begin where it exceeds x and are fullest above y, and z scales how tall they get.
+func set_cover(new_cover: Vector3) -> void:
+	cover = new_cover
+	# Nothing reaches a cloudless sky, so it need not be drawn either.
+	visible = cover.x < 1.0
+	RenderingServer.global_shader_parameter_set("cloud_cover", cover)
+	RenderingServer.global_shader_parameter_set("cloud_amount", 1.0 if visible else 0.0)
+	forget_history()
+
+
 ## Call when the camera jumps, since old frames would smear across the new view.
 func forget_history() -> void:
 	_settled = 0
@@ -262,12 +277,12 @@ func set_quality(level: int) -> void:
 ## Matches cloud_density() in clouds.gdshaderinc.
 func density_at(point: Vector3) -> float:
 	var height := (point.y - BOTTOM) / (TOP - BOTTOM)
-	if height <= 0.0 or height >= 1.0:
+	if height <= 0.0 or height >= 1.0 or cover.x >= 1.0:
 		return 0.0
 	var p := point - _drift
 	var weather := _sample_weather(p.x / WEATHER_TILE, p.z / WEATHER_TILE)
-	var coverage := smoothstep(0.40, 0.86, weather.x)
-	height /= lerpf(0.30, 1.0, weather.y * coverage)
+	var coverage := smoothstep(cover.x, cover.y, weather.x)
+	height /= lerpf(0.30, 1.0, weather.y * coverage) * cover.z
 	if coverage <= 0.0 or height >= 1.0:
 		return 0.0
 	var dome := coverage * (1.0 - height * height) * smoothstep(0.0, 0.07, height)

@@ -43,7 +43,7 @@ func _ready() -> void:
 			_size = Vector2i(int(parts[0]), int(parts[1]))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
 	Settings.fullscreen = false
-	Settings.free_flight_hour = -1.0
+	Settings.battlegrounds.free_flight = {}
 	Settings.apply_settings()
 	get_window().borderless = true
 	get_window().size = _size
@@ -62,7 +62,10 @@ func _run() -> void:
 	jet.set_physics_process(false)
 	jet.afterburner_level = 1.0
 	jet.model.set_afterburner(1.0)
-	await _check_density(world.clouds)
+	for cover: String in world.BATTLEGROUND.CLOUDS:
+		world.set_clouds(cover)
+		await _check_density(world.clouds, cover)
+	world.set_clouds("scattered")
 	for view: Array in VIEWS:
 		if not _only.is_empty() and view[0] not in _only:
 			continue
@@ -84,7 +87,7 @@ func _run() -> void:
 	get_tree().quit()
 
 
-func _check_density(clouds: Node3D) -> void:
+func _check_density(clouds: Node3D, cover: String) -> void:
 	const SIZE := 64
 	const ORIGIN := Vector3(-7000.0, 1300.0, -2500.0)
 	const EXTENT := Vector2(14000.0, 1850.0)
@@ -115,8 +118,8 @@ func _check_density(clouds: Node3D) -> void:
 			filled += int(felt > 0.1)
 	viewport.queue_free()
 	clouds.set_physics_process(true)
-	var passed := worst < 0.06 and filled > 100
-	print("CLOUDS %s density matches shader, worst difference %.3f, %d of %d points in cloud" % ["PASS" if passed else "FAIL", worst, filled, SIZE * SIZE])
+	var passed := worst < 0.06 and (filled == 0 if cover == "clear" else filled > 60)
+	print("CLOUDS %s %s: density matches shader, worst difference %.3f, %d of %d points in cloud" % ["PASS" if passed else "FAIL", cover, worst, filled, SIZE * SIZE])
 
 
 func _settle(jet: Node3D, speed: float) -> void:

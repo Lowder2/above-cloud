@@ -22,7 +22,7 @@ func _check(label: String, success: bool) -> void:
 
 func _run() -> void:
 	_events()
-	Settings.free_flight_hour = -1.0 # Not the hour the player chose.
+	Settings.battlegrounds.free_flight = {} # Not the hour the player chose.
 	world = FLIGHT.instantiate()
 	add_child(world)
 	world.jet.set_physics_process(false)

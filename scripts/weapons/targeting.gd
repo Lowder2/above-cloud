@@ -7,7 +7,6 @@ signal lock_lost()
 
 @export var jet: Node3D
 @export var max_range := 2500.0
-@export var persist_range := 6800.0
 @export var cone_degrees := 20.0
 @export var lock_time := 0.65
 
@@ -15,8 +14,13 @@ signal lock_lost()
 const PLAYER_LOCK_TIME := 0.7
 # Large battles pick from a random sample of this many contacts.
 const MAX_CANDIDATES := 48
+## Pilots pick their opponents within this range, however far the radar of the player reaches.
+const AI_RADAR := 10000.0
+## Contacts up to here are chosen mostly by where the nose points, and farther ones by distance.
+const NEARBY := 6800.0
 
 var tracked: Node3D = null
+var persist_range := NEARBY # How far a target is held. The stage sets it.
 var lock_strength := 0.0
 
 var _scan_timer := 0.0
@@ -28,6 +32,7 @@ var _tone: AudioStreamPlayer
 func _ready() -> void:
 	if jet == null:
 		jet = get_parent() as Node3D
+	persist_range = minf(jet.stage.radar_range, AI_RADAR) if jet.pilot else jet.stage.radar_range
 	if jet.pilot:
 		return
 	_tone = AudioStreamPlayer.new()
@@ -250,7 +255,7 @@ func _best_radar_contact(excluded: Node3D = null) -> Node3D:
 			continue
 		var alignment := forward.dot(to_target.normalized())
 		# Strongly favor whatever the nose is currently pointing at.
-		var score := alignment - (distance / persist_range) * 0.2
+		var score := alignment - minf(distance / NEARBY, 1.0) * 0.2 - maxf(distance - NEARBY, 0.0) / persist_range
 		if score > best_score:
 			best_score = score
 			best = node

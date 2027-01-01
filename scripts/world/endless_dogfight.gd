@@ -9,6 +9,11 @@ const ARRIVALS_PER_TICK := 24 # Spread large waves out so they do not stall a fr
 # Distance from the player to each squad's leader.
 const ENEMY_RANGE := Vector2(2600.0, 4200.0)
 const ALLY_RANGE := Vector2(450.0, 1400.0)
+## On wide maps the first squad arrives from about 10 km and the rest are spread out behind it,
+## so they join the fight one after another.
+const WIDE_RANGE := Vector2(10000.0, 50000.0)
+const WIDE_FIRST := 14000.0 # The farthest the first squad starts.
+const WIDE_SPREAD := 70.0 # Degrees to either side of the nose.
 
 var round_number := 0
 var enemies_remaining := 0
@@ -17,6 +22,11 @@ var _setup: Dictionary
 var _allied_slots: Array[Dictionary]
 var _next_wave_in := 0.0
 var _arrivals: Array[Callable] = []
+
+
+func _ready() -> void:
+	_use_battleground(Settings.battlegrounds.endless)
+	super()
 
 
 func _start_mode() -> void:
@@ -79,13 +89,47 @@ func _spawn_wave() -> void:
 		forward = -origin.normalized()
 	var center := (origin + forward * INGRESS_DISTANCE).limit_length(ingress_limit)
 	_reinforce_allies(origin, forward, center)
-	var poses := _squad_poses(roster.size(), origin, forward, deg_to_rad(60.0), ENEMY_RANGE, player_position)
+	var poses := _distant_poses(roster.size(), origin, player_position) if stage.wide \
+		else _squad_poses(roster.size(), origin, forward, deg_to_rad(60.0), ENEMY_RANGE, player_position)
 	for i in roster.size():
 		_arrive(_spawn_enemy.bind(roster[i].level, roster[i].aircraft, poses[i]), i)
 	jet.targeting.track(get_tree().get_first_node_in_group("targets"))
 	_update_round_status()
 	var contact := "HOSTILE" if enemies_remaining == 1 else "HOSTILES"
-	hud.show_message("ROUND %d\n%d %s INBOUND" % [round_number, enemies_remaining, contact], 3.0)
+	var message := "ROUND %d\n%d %s INBOUND" % [round_number, enemies_remaining, contact]
+	if stage.wide:
+		message += "  //  %d KM" % roundi(poses[0].origin.distance_to(player_position) * 0.001)
+	hud.show_message(message, 3.0)
+
+
+## Squads at growing distances, nearest first, each facing the player.
+func _distant_poses(count: int, origin: Vector2, aim: Vector3) -> Array[Transform3D]:
+	var poses: Array[Transform3D] = []
+	var squads := ceili(count / float(WING_FORMATION.size()))
+	for squad in squads:
+		var distance := randf_range(WIDE_RANGE.x, WIDE_FIRST)
+		if squad > 0:
+			distance = lerpf(WIDE_FIRST, WIDE_RANGE.y, (squad - randf()) / (squads - 1))
+		var height := aim.y + randf_range(-100.0, 900.0)
+		poses.append_array(_wing_poses(_distant_airspace(origin, distance), count - poses.size(), aim, height))
+	return poses
+
+
+## A point on the map this far from the player, ahead if there is room. Near the edge, where
+## little of that circle is left, a squad may come from any side or start somewhat closer.
+func _distant_airspace(origin: Vector2, distance: float) -> Vector2:
+	var limit := stage.radius - 900.0
+	var nose := Vector2(-jet.global_basis.z.x, -jet.global_basis.z.z)
+	var bearing := nose.angle() if nose.length() > 0.01 else -PI * 0.5
+	for attempt in 40:
+		var spread := deg_to_rad(WIDE_SPREAD) if attempt < 16 else PI
+		var point := origin + Vector2.from_angle(bearing + randf_range(-spread, spread)) * distance
+		if point.length() < limit:
+			return point
+		if attempt > 24:
+			distance = maxf(distance * 0.94, WIDE_RANGE.x)
+	# Straight over the middle there is always room.
+	return origin - origin.normalized() * minf(distance, limit)
 
 
 func _on_bandit_lost(_bandit: CharacterBody3D, shot_down: bool) -> void:
