@@ -27,7 +27,7 @@ vec4 spark_corner(vec3 corner, mat3 pose, vec3 center, float burner, vec3 eye, m
 		strength *= smoothstep(0.9925, 0.9992, aligned) * smoothstep(120.0, 450.0, range);
 		size = max(GLINT_RADIUS, pixel * GLINT_PIXELS);
 		if (strength > 0.0) {
-			strength *= mix(0.55, 1.0, cloud_sunlight(point)); // Dimmer under cloud, never gone.
+			strength *= mix(0.55, 1.0, cloud_sunlight(point)) * min(dot(air_sun, vec3(0.333)), 1.0); // Dimmer under cloud, never gone.
 		}
 		point += to_eye * min(9.0, range * 0.5); // Clear of the hull.
 	} else {

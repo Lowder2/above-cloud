@@ -41,16 +41,29 @@ const ISLAND := preload("res://scripts/world/island.gd")
 @export var coast_seed := 404
 
 @export_subgroup("Trees")
-@export var tree_count := 2600
+@export var tree_count := 16000
 @export var tree_seed := 20261221
 ## Trees grow up to this far from the center along X and Z.
 @export var tree_area := 6400.0
 
+@export_group("Date and time")
+## Hours since midnight by the sun, such as 18.5. Below 0 the sun stays at sun_angles instead.
+@export_range(-1.0, 24.0, 0.05) var hour := -1.0
+## Year, month and day.
+@export var date := Vector3i(2026, 6, 21)
+## Where on Earth the stage lies, in degrees. North and east are positive.
+@export_range(-90.0, 90.0) var latitude := 32.0
+@export_range(-180.0, 180.0) var longitude := 135.0
+
 @export_group("Light and air")
+## Colors in this group are those of full daylight. See scripts/world/daylight.gd for the rest.
+## Only used while the stage has no hour.
 @export var sun_angles := Vector3(-43.0, 38.0, 0.0)
 @export var sun_color := Color(1.0, 0.9, 0.76)
 @export var sun_energy := 1.55
 @export var sun_disc_color := Color(1.0, 0.88, 0.72)
+## Sunlit cloud.
+@export var cloud_color := Color(1.0, 0.93, 0.83)
 @export var zenith_color := Color(0.16, 0.34, 0.66)
 @export var horizon_color := Color(0.68, 0.78, 0.88)
 @export var ambient_energy := 0.5

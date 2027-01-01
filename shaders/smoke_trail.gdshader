@@ -107,12 +107,12 @@ void fragment() {
 		float density = smoothstep(0.0, 0.5, 1.0 - dot(p, p) - (1.0 - noise) * erosion);
 		float absorbed = clear * (1.0 - exp(-density * density_scale * stride));
 		float lit = clamp(0.42 + 0.5 * dot(p, sunward) + (noise - 0.5) * 0.9, 0.0, 1.0);
-		color += (SUN * light.x * (lit * 0.72 + forward * 0.35) + SKY * (0.45 + 0.4 * lit)) * absorbed;
+		color += (SUN * air_sun * light.x * (lit * 0.72 + forward * 0.35) + SKY * air_sky * (0.45 + 0.4 * lit)) * absorbed;
 		clear -= absorbed;
 	}
 	float opacity = 1.0 - clear;
 	color = color * albedo + vec3(3.4, 1.15, 0.22) * light.y * opacity;
 	// Scene fog ignores opacity in this blend mode and would draw a halo around every puff.
-	ALBEDO = mix(HAZE * opacity, color, exp(-start * 0.00014));
+	ALBEDO = mix(HAZE * air_sky * opacity, color, exp(-start * 0.00014));
 	ALPHA = opacity;
 }

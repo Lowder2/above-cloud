@@ -17,6 +17,6 @@ void fragment() {
 	float edge = abs(UV.x * 2.0 - 1.0);
 	float core = exp(-edge * edge * 14.0);
 	float sleeve = (1.0 - smoothstep(0.1, 1.0, edge)) * smoothstep(0.25, 0.75, noise);
-	ALBEDO = COLOR.rgb * mix(0.78, 1.0, core);
+	ALBEDO = COLOR.rgb * (air_sun * 0.55 + air_sky * 0.45) * mix(0.78, 1.0, core);
 	ALPHA = clamp(COLOR.a * (core * smoothstep(0.15, 0.7, noise) + sleeve * 0.55), 0.0, 1.0) * veil;
 }

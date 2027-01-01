@@ -17,6 +17,6 @@ void fragment() {
 	// Ragged edges that differ between patches.
 	float angle = atan(uv.y, uv.x);
 	float edge = length(uv) + 0.10 * sin(angle * 3.0 + origin.x * 1.7) + 0.07 * sin(angle * 7.0 + origin.y * 2.3);
-	ALBEDO = COLOR.rgb;
+	ALBEDO = COLOR.rgb * (air_sun * 0.55 + air_sky * 0.45);
 	ALPHA = (1.0 - smoothstep(0.15, 0.95, edge)) * COLOR.a * veil;
 }

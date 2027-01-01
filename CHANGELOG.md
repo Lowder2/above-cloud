@@ -2,6 +2,28 @@
 
 What has changed in Above Cloud, newest first. The game has no numbered releases yet, so changes are grouped by milestone. The numbers link to the pull requests, which have the details.
 
+## Unreleased
+
+### Added
+
+- **Date and time:** a stage or mission can name an hour, a date and a place. The sun, the moon with its phase, the stars and all light follow. Current maps keep their fixed daylight.
+- Forests, about 16,000 trees and rocky outcrops on the islands, and surf and shallows along their coasts.
+
+### Changed
+
+- **New ocean:** darker blue, with waves in four sizes, whitecaps, and a surface that reaches the horizon.
+- **New land:** scanned ground textures replace the plain colors.
+- The sea and coast take less GPU time than before, and land about the same.
+
+### Fixed
+
+- Above the ceiling, a jet flying inverted was pushed higher and a banked one stayed up. Both now sink back.
+- A missile fired steeply at the sea from low down exploded far below the surface.
+- An error in large battles when a jet was lost while waiting for its full model.
+- Changing the volume or quality no longer shrinks a maximized window.
+- Trees no longer float above or sink into slopes.
+- Clouds no longer smear for a moment after a respawn.
+
 ## Campaign: January 1, 2027
 
 ### Added

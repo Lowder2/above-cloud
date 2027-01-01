@@ -49,6 +49,8 @@ func _run() -> void:
 		_archipelago()
 		_fog()
 		await _map_edge()
+		await _ceiling()
+		_scenery()
 	if _wants("strait"):
 		await _load_stage(STRAIT)
 		_strait()
@@ -155,6 +157,50 @@ func _map_edge() -> void:
 	for angle in [-1.0, 1.0, -60.0, 60.0, -120.0, 120.0, 180.0]:
 		await _leave_map(0.0, angle)
 	player.respawn()
+
+
+func _ceiling() -> void:
+	for roll in [0.0, 90.0, 180.0]:
+		player.respawn()
+		player.invulnerable = INF
+		var start: float = world.stage.ceiling + 200.0
+		player.global_transform = Transform3D(Basis(Vector3.BACK, deg_to_rad(roll)), Vector3.UP * start)
+		await _step(300)
+		_check("Above the ceiling at %d deg of bank the nose drops: %.0f m" % [roll, player.position.y - start], player.position.y < start - 20.0)
+	player.respawn()
+
+
+## What is drawn has to agree with what is solid.
+func _scenery() -> void:
+	var terrain: Node3D = world.terrain
+	var side: int = world.stage.resolution + 1
+	var heights: Image = terrain.height_texture().get_image()
+	var step: float = world.stage.terrain_size / world.stage.resolution
+	var half: float = world.stage.terrain_size * 0.5
+	var worst := 0.0
+	for z in range(0, side, 7):
+		for x in range(0, side, 7):
+			worst = maxf(worst, absf(heights.get_pixel(x, z).r - terrain.sample_height(x * step - half, z * step - half)))
+	_check("The coast in the sea follows the ground", heights.get_width() == side and worst < 0.01)
+
+	# Corners of the drawn mesh, to see that nothing above the water was left out.
+	var drawn := {}
+	var trees := 0
+	for child in terrain.get_children():
+		if child is MultiMeshInstance3D:
+			trees += child.multimesh.instance_count
+		elif child is MeshInstance3D:
+			var arrays: Array = child.mesh.surface_get_arrays(0)
+			for index: int in arrays[Mesh.ARRAY_INDEX]:
+				var corner: Vector3 = child.position + arrays[Mesh.ARRAY_VERTEX][index]
+				drawn[Vector2i(roundi((corner.x + half) / step), roundi((corner.z + half) / step))] = true
+	var missing := 0
+	for z in side:
+		for x in side:
+			if heights.get_pixel(x, z).r > -5.0 and not drawn.has(Vector2i(x, z)):
+				missing += 1
+	_check("All land and shallows are drawn, but not the deep seabed: %d of %d corners" % [drawn.size(), side * side], missing == 0 and drawn.size() < side * side * 0.8)
+	_check("Every tree found a place: %d" % trees, trees == world.stage.tree_count)
 
 
 func _leave_map(bearing: float, angle: float) -> void:

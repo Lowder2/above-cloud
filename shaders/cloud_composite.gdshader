@@ -15,6 +15,8 @@ uniform float ray_shade = 0.42; // How much shaded air darkens what is behind it
 uniform vec3 sun_color : source_color = vec3(1.0, 0.93, 0.83);
 uniform vec3 sky_color : source_color = vec3(0.60, 0.71, 0.87);
 uniform vec3 haze_color : source_color = vec3(0.66, 0.77, 0.89);
+uniform vec3 sun_light = vec3(1.0); // Compared to full day.
+uniform vec3 sky_light = vec3(1.0);
 uniform float sun_energy = 0.62;
 uniform float sky_energy = 0.62;
 uniform float haze_density = 0.000034;
@@ -82,17 +84,19 @@ void fragment() {
 		}
 	}
 
-	vec3 color = sun_color * sun_energy * cloud.r + sky_color * sky_energy * cloud.g;
-	color = mix(haze_color * opacity, color, exp(-cloud_distance * haze_density));
+	vec3 color = sun_color * sun_light * sun_energy * cloud.r + sky_color * sky_light * sky_energy * cloud.g;
+	color = mix(haze_color * sky_light * opacity, color, exp(-cloud_distance * haze_density));
 
 	float shade = 1.0;
-	if (surface < 1.0e5) {
-		shade = 1.0 - (1.0 - sunlight(eye + ray * surface)) * shadow_strength * exp(-surface * shadow_haze);
+	float sun_share = dot(sun_light, vec3(0.333));
+	sun_share = min(2.0 * sun_share / (sun_share + dot(sky_light, vec3(0.333)) + 0.0001), 1.0);
+	if (surface < 1.0e5 && sun_share > 0.0) {
+		shade = 1.0 - (1.0 - sunlight(eye + ray * surface)) * shadow_strength * sun_share * exp(-surface * shadow_haze);
 	}
 
 	vec3 rays = vec3(0.0);
 	float clear = 1.0;
-	if (ray_energy > 0.0) {
+	if (ray_energy > 0.0 && sun_share > 0.0) {
 		vec2 air = textureLod(ray_buffer, SCREEN_UV, 0.0).rg;
 		float reach = exp(-cloud_haze_start(eye, ray) * CLOUD_HAZE) - exp(-min(air.g * 1000.0, surface) * CLOUD_HAZE);
 		reach = max(reach, 0.0);
@@ -100,9 +104,9 @@ void fragment() {
 		float cosine = dot(ray, cloud_sun);
 		float phase = 0.03 + 0.36 / pow(1.36 - 1.2 * cosine, 1.5);
 		// The sky and fog already hold the glow of evenly lit air, so only broken light adds much.
-		rays = ray_color * (air.r * (1.0 - 0.85 * air.r) * reach * phase * ray_energy);
+		rays = ray_color * sun_light * (air.r * (1.0 - 0.85 * air.r) * reach * phase * ray_energy);
 		// Lit haze also covers what is behind it. Adding light alone turns blue sky lavender.
-		clear = (1.0 - (1.0 - air.r) * reach * ray_shade) * exp(-rays.r * 0.8);
+		clear = (1.0 - (1.0 - air.r) * reach * ray_shade * sun_share) * exp(-rays.r * 0.8);
 	}
 	ALBEDO = color * share * clear + rays;
 	ALPHA = 1.0 - (1.0 - opacity * share) * shade * clear;
