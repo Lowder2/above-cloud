@@ -2,6 +2,7 @@ extends RefCounted
 ## Draws every combat effect once in front of the camera, hidden by the loading screen. The
 ## first missile or explosion would otherwise stop the game while its shaders are prepared.
 
+const BULLET_HOLES := preload("res://scripts/fx/bullet_holes.gd")
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const SMOKE := preload("res://scripts/fx/smoke_column.gd")
 const SPARK := preload("res://scripts/fx/spark.gd")
@@ -48,6 +49,9 @@ static func run(scene: Node) -> void:
 	holder.add_child(smoke)
 	holder.add_child(SMOKE.new())
 	holder.add_child(SPARK.new())
+	var holes := BULLET_HOLES.new()
+	holder.add_child(holes)
+	holes.add(Transform3D.IDENTITY, Vector3(0.0, 0.0, DISTANCE * 0.5), Vector3.BACK, RandomNumberGenerator.new())
 	holder.add_child(FLARE.new())
 	var missile := MISSILE.instantiate()
 	missile.direction = -camera.global_basis.x

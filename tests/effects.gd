@@ -8,7 +8,7 @@ const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
-const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit", "hud", "hud_gun", "hud_turn", "damage_smoke", "damage_chase", "own_smoke", "own_smoke_turn", "hud_arrow"]
+const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit", "hud", "hud_gun", "hud_turn", "damage_smoke", "damage_chase", "own_smoke", "own_smoke_turn", "hud_arrow", "holes", "holes_chase", "holes_side", "strikes"]
 
 var world: Node3D
 var jet: Node3D
@@ -66,6 +66,7 @@ func _run() -> void:
 		world.battle.set_physics_process(true)
 		jet.model.show()
 		jet.model.clear_trails()
+		jet.model.clear_bullet_holes()
 		jet.model.set_afterburner(0.0)
 		await call("_view_" + view)
 		await RenderingServer.frame_post_draw
@@ -416,6 +417,54 @@ func _view_damage_chase() -> void:
 		prey.global_position -= prey.global_basis.z * jet.speed / 60.0
 		prey.velocity = -prey.global_basis.z * jet.speed
 		prey._update_smoke())
+
+
+## Bullet holes from rounds fired at the player from behind, close up.
+func _view_holes() -> void:
+	_riddle(10)
+	_aside(Vector3(4.5, 3.6, 6.5), Vector3(0.0, 0.0, 1.0))
+	camera.fov = 45.0
+	await _fly(1.0, _aside.bind(Vector3(4.5, 3.6, 6.5), Vector3(0.0, 0.0, 1.0)))
+
+
+## As the player sees them in flight.
+func _view_holes_chase() -> void:
+	_riddle(10)
+	_chase()
+	await _fly(1.0)
+
+
+## On an AI jet, from the side.
+func _view_holes_side() -> void:
+	jet.model.hide()
+	var other: CharacterBody3D = world._spawn_ai(1, "f15c", jet.global_transform, true)
+	other.set_physics_process(false)
+	for i in 8:
+		other.show_hit(Vector3(0.0, 0.0, -2.0), Vector3(-1.0, 0.15, 0.1).normalized())
+	_aside(Vector3(16.0, 5.0, 3.0))
+	camera.fov = 45.0
+	for i in 60:
+		await get_tree().physics_frame
+
+
+## The moment rounds from a pursuer arrive, seen from behind.
+func _view_strikes() -> void:
+	var other: CharacterBody3D = world._spawn_ai(2, "mig21bis", jet.global_transform.translated_local(Vector3(0, 0, 300)), true)
+	other.set_physics_process(false)
+	other.targeting.track(jet)
+	jet.invulnerable = 0.0
+	jet.velocity = -jet.global_basis.z * jet.speed
+	_chase()
+	await _fly(0.9, func() -> void:
+		other.global_position -= other.global_basis.z * jet.speed / 60.0
+		if other.gun._timer <= 0.0:
+			other.gun._fire())
+
+
+func _riddle(count: int) -> void:
+	jet.model.clear_bullet_holes()
+	for i in count:
+		jet.show_hit(Vector3(0.0, 0.0, 6.0), Vector3.FORWARD)
 
 
 ## The arrow to a target behind, and missiles of every side on the radar.

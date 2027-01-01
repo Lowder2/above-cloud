@@ -7,6 +7,7 @@ extends Node3D
 const TRACER := preload("res://scripts/fx/tracer.gd")
 const MISSILE_SCENE := preload("res://scenes/weapons/missile.tscn")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
+const TARGET := preload("res://scripts/weapons/target.gd")
 const ROUND_SPEED := 1500.0
 const DAMAGE := 0.6
 const SCAN_TIME := 0.4
@@ -35,6 +36,7 @@ var _sound: AudioStreamPlayer3D
 class Shell:
 	var prey: Node3D
 	var at: Vector3
+	var course: Vector3
 	var time_left: float
 
 
@@ -138,6 +140,7 @@ func _fire() -> void:
 	shell.at = spot + target.velocity * shell.time_left
 	var error: float = from.distance_to(shell.at) * rules.spread
 	shell.at += Vector3(randfn(0.0, error), randfn(0.0, error), randfn(0.0, error))
+	shell.course = from.direction_to(shell.at)
 	_rounds.append(shell)
 	var camera := get_viewport().get_camera_3d()
 	if camera and camera.global_position.distance_to(from) < TRACER_RANGE:
@@ -156,8 +159,12 @@ func _land_rounds(delta: float) -> void:
 			continue
 		_rounds.remove_at(i)
 		var prey: Variant = shell.prey
-		if is_instance_valid(prey) and prey.current_position().distance_to(shell.at) < prey.hit_radius:
-			prey.take_damage(DAMAGE)
+		if not is_instance_valid(prey):
+			continue
+		var reach := shell.course * TARGET.JET_REACH
+		var struck: Variant = TARGET.strike_point(prey, shell.at - reach, shell.at + reach)
+		if struck != null:
+			TARGET.land_round(prey, DAMAGE, struck * Transform3D(prey.global_basis, prey.current_position()), shell.course)
 
 
 func _launch() -> void:

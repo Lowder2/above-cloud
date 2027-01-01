@@ -116,7 +116,7 @@ func _shoot(from: Vector3, at: Vector3, target: Node3D, group := &"targets") -> 
 # --- Parts ---
 
 func _units() -> void:
-	var needed := ["alive", "dead", "invulnerable", "health", "max_health", "velocity", "hit_radius", "half_length", "is_aircraft", "needs_lock", "short_name"]
+	var needed := ["alive", "dead", "invulnerable", "health", "max_health", "velocity", "is_aircraft", "needs_lock", "short_name"]
 	var calls := ["current_position", "aim_point", "take_damage"]
 	var lost := []
 	world.surface_lost.connect(func(unit): lost.append(unit.kind))
@@ -327,6 +327,7 @@ func _strike() -> void:
 	# A wingman can also guard a building.
 	var home := _place("depot", FIELD, false)
 	var guard := _spawn("f15c", FIELD + Vector3(0, 900, 3000), FIELD + Vector3(0, 900, 0), false)
+	guard.pilot._orbit_radius = 2000.0 # The widest circles are too far out to see the raider in time.
 	guard.pilot.escort(home)
 	await _step(25 * SECOND)
 	var away: float = Vector2(guard.position.x - home.position.x, guard.position.z - home.position.z).length()

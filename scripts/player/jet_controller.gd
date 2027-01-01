@@ -14,7 +14,7 @@ const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
 const FLYBY := preload("res://scripts/fx/flyby.gd")
-const GUN := preload("res://scripts/weapons/gun_system.gd")
+const SPARK := preload("res://scripts/fx/spark.gd")
 const STAGE := preload("res://scripts/world/stage.gd")
 const FLARE_COOLDOWN := 4.0
 const PLAYER_HEALTH := 18
@@ -62,10 +62,8 @@ const KNOCK_DAMPING := 13.0
 # What target.gd asks for, along with health, velocity and the functions below.
 const is_aircraft := true
 const needs_lock := true
-const half_length := 0.0
 var hitbox := PLAYER_HITBOX
-var hit_radius: float:
-	get: return GUN.TARGET_HIT_RADIUS * hitbox
+var hull: Array[AABB] = []
 
 var stage: STAGE # Set by the world before the jet enters the tree.
 var model: Node3D
@@ -223,6 +221,7 @@ func apply_aircraft(aircraft_id: String) -> void:
 		return
 	aircraft_spec = spec
 	_exhaust = AIRCRAFT_CATALOG.exhaust_center(spec)
+	hull = AIRCRAFT_CATALOG.hull_boxes(spec, hitbox)
 
 	if detailed:
 		_mount_model(spec)
@@ -340,6 +339,7 @@ func set_detailed(value: bool) -> void:
 			sound.queue_free()
 	gun.cease_fire()
 	model.clear_trails()
+	model.clear_bullet_holes()
 	model.set_afterburner(0.0)
 	remove_child(model)
 	battle.return_model(aircraft_spec.id, model)
@@ -801,6 +801,14 @@ func take_damage(amount: float, missile_hit := false) -> bool:
 	return true
 
 
+## A bullet hole and sparks where a cannon round struck. The point is in the jet's space.
+func show_hit(at: Vector3, course: Vector3) -> void:
+	var spark := SPARK.new()
+	spark.riding = true
+	spark.position = model.add_bullet_hole(at, course * global_basis)
+	add_child(spark)
+
+
 ## The player hears, sees and feels every hit on their own aircraft.
 func _feel_hit(missile_hit: bool) -> void:
 	var strength := MISSILE_BUFFET if missile_hit else CANNON_BUFFET
@@ -929,6 +937,8 @@ func respawn() -> void:
 
 func repair_and_rearm() -> void:
 	health = max_health
+	if is_instance_valid(model):
+		model.clear_bullet_holes()
 	gun.refill()
 	launcher.refill()
 

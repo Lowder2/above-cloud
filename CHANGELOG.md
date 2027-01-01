@@ -23,6 +23,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - Enemies chasing you fire bursts that streak close past you without hitting.
 - **Turn arrow:** when your selected target is out of view, a green arrow by the nose shows which way to turn.
 - **Missiles on the radar**, in white, whoever fired them.
+- **Bullet holes and sparks** where cannon rounds strike a jet, yours included. A repair removes the holes.
 - **Black smoke** trails from every jet that has lost half its hull or more. Your own stays low in the view, clear of the sights.
 
 ### Changed
@@ -53,6 +54,10 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 ### Fixed
 
+- Cannon rounds only hit a jet when they pass within 1.5 m of its body, wings or tail. Before, anything within 10.5 m of its middle counted. Your aircraft is still a 20% smaller target.
+- Tracers of AI jets now reach the aircraft they hit, and do their damage as they arrive. They used to pass behind a jet that was already going down.
+- A missile no longer damages jets up to 25 m from where it explodes, only those within about 10 m of the blast.
+- AI jets no longer fly straight on upside down. They roll upright as soon as they stop turning.
 - Above the ceiling, a jet flying inverted was pushed higher and a banked one stayed up. Both now sink back.
 - A missile fired steeply at the sea from low down exploded far below the surface.
 - An error in large battles when a jet was lost while waiting for its full model.

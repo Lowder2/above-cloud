@@ -13,6 +13,9 @@ const NOZZLE_Z := 1.8
 const BOOST_TIME := 0.85
 const DAMAGE := 3
 const BLAST_RADIUS := 19.0
+## Jets count from the nearest part of the hull instead. More than the fuse needs, or a
+## missile could explode beside its target without hurting it.
+const JET_BLAST_RADIUS := 8.0
 const MAX_SPEED := 920.0
 const ACCEL := 620.0
 ## No AI jet or ground launcher fires from closer than this, at anyone. It leaves time to
@@ -290,6 +293,6 @@ func _detonate(surface := EXPLOSION.Surface.AIR, struck: Node3D = null) -> void:
 
 func _in_blast(node: Node3D) -> bool:
 	if node.is_aircraft:
-		return node.global_position.distance_to(global_position) < BLAST_RADIUS * hit_scale
+		return TARGET.distance_to_jet(node, global_position) < JET_BLAST_RADIUS * hit_scale
 	# The hull of a wide building starts well outside its middle line.
 	return TARGET.hull_point(node, global_position, global_position).distance_to(global_position) < maxf(BLAST_RADIUS * hit_scale, node.hit_radius)
