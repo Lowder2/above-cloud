@@ -1,12 +1,13 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/enemy_ai.tscn.
-## Add -- --part=airframes, combat, teams, turning, chase, acts, menu or modes to run one part.
+## Add -- --part=airframes, combat, teams, turning, chase, overshoot, melee, acts, menu or modes to run one part.
 ## The preset moves of newer jets have a part each: acts_f14a, acts_f15c, acts_mig29a and acts_typhoon.
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const ICON := preload("res://scripts/ui/airframe_icon.gd")
 const SETUP := preload("res://scripts/world/endless_setup.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
+const STUNTS := preload("res://scripts/ai/stunts.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
 const TRACER := preload("res://scripts/fx/tracer.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
@@ -57,6 +58,10 @@ func _run() -> void:
 		await _free_flight(_pull_to_turn)
 	if _wants("chase"):
 		await _free_flight(_chases)
+	if _wants("overshoot"):
+		await _free_flight(_overshoots)
+	if _wants("melee"):
+		await _free_flight(_melees)
 	if _wants("acts"):
 		await _free_flight(_acts)
 	for id: String in ["f14a", "f15c", "mig29a", "typhoon"]:
@@ -1476,6 +1481,190 @@ func _chase(level: int) -> void:
 	await _step(2)
 
 
+## An enemy close behind a slow player comes in too fast and shoots past.
+func _overshoots() -> void:
+	seed(7007)
+	player.set_physics_process(false)
+	await _overshoot_odds()
+	for level in PILOT.PROFILES:
+		await _overshoot(level, "f35a", 0.0)
+		await _overshoot(level, "f35a", 0.12)
+	await _overshoot(PILOT.Difficulty.PILOT, "a10c", 0.0)
+	for id: String in ["f14a", "f15c", "mig21bis", "mig29a", "typhoon"]:
+		await _overshoot(PILOT.Difficulty.ACE, id, -0.12)
+		await _overshoot(PILOT.Difficulty.DEVIL, id, 0.0)
+		await _overshoot(PILOT.Difficulty.DEVIL, id, 0.12)
+	await _failed_cobra()
+	await _slow_chase()
+	player.set_physics_process(true)
+
+
+## Fly the player by hand for one step, in a steady turn.
+func _cruise(speed: float, turn: float) -> void:
+	player._yaw_vel = turn
+	player.speed = speed
+	player.velocity = -player.basis.z * speed
+	player.position += player.velocity / 60.0
+	player.basis = player.basis.rotated(Vector3.UP, turn / 60.0)
+	await _step(1)
+
+
+func _spawn_behind(level: int, id: String, gap: float, speed: float) -> CharacterBody3D:
+	var enemy := _spawn(level, id)
+	player.health = 100000.0
+	player.position = Vector3(0, 2500, 3000)
+	player.basis = Basis.IDENTITY
+	enemy.global_transform = Transform3D(Basis.IDENTITY, player.position + Vector3(15, 0, gap))
+	enemy.speed = speed
+	enemy.targeting.track(player)
+	enemy.pilot._extend_left = 0.0
+	return enemy
+
+
+func _overshoot_odds() -> void:
+	var enemy := _spawn_behind(PILOT.Difficulty.ACE, "f35a", 450.0, 200.0)
+	enemy.pilot._overshoot_in = INF
+	await _cruise(190.0, 0.0)
+	await _cruise(190.0, 0.0)
+	var count := func(speed: float) -> int:
+		player.velocity = Vector3.FORWARD * speed
+		var tempted := 0
+		for i in 400:
+			enemy.pilot._overshoot_in = 0.0
+			tempted += int(enemy.pilot._tempted_to_overshoot(enemy))
+		return tempted
+	var slow: int = count.call(190.0)
+	_check("Behind a player at 684 km/h it goes for it %d times in 400" % slow, absi(slow - 140) < 40)
+	_check("Never behind one at 790 km/h", count.call(220.0) == 0)
+	enemy.pilot.breaks_off = false
+	_check("Nor when a mission keeps it in the chase", count.call(190.0) == 0)
+	await _clear_fight()
+
+
+func _overshoot(level: int, id: String, turn: float) -> void:
+	var enemy := _spawn_behind(level, id, 450.0, 200.0)
+	await _cruise(165.0, turn)
+	enemy.pilot._begin_act(enemy, PILOT.Act.OVERSHOOT)
+	var nearest := INF
+	var passed := -1.0
+	var burner := 0.0
+	var reared := false
+	var behind := -1.0
+	var fired := false
+	for frame in 60 * 15:
+		await _cruise(165.0, turn)
+		var time := frame / 60.0
+		var offset := enemy.global_position - player.global_position
+		var ahead := offset.dot(-player.basis.z)
+		nearest = minf(nearest, offset.length())
+		if passed < 0.0:
+			fired = fired or enemy.fire_gun or enemy.fire_missile
+			if ahead > 0.0:
+				passed = time
+			continue
+		burner = maxf(burner, enemy.afterburner_level)
+		reared = reared or enemy.aoa > 1.4
+		if behind < 0.0 and ahead < -20.0:
+			behind = time - passed
+		if time > passed + 5.0:
+			break
+	var title := "%s %s %s" % [PILOT.Difficulty.keys()[level], id, "past a turning player" if turn else "past a player"]
+	var close := nearest > 18.0 and nearest < (70.0 if turn else 40.0)
+	if level == PILOT.Difficulty.DEVIL:
+		_check("%s: %d m away after %.1f s, then a cobra and back behind in %.1f s" % [title, nearest, passed, behind], close and passed > 0.0 and reared and behind > 0.0 and not fired)
+	else:
+		_check("%s: %d m away after %.1f s, then off at full throttle" % [title, nearest, passed], close and passed > 0.0 and not reared and behind < 0.0 and not fired and (burner > 0.9 or id == "a10c"))
+	await _clear_fight()
+
+
+## A cobra only works on a chaser who cannot slow down.
+func _failed_cobra() -> void:
+	for speed: float in [95.0, 210.0]:
+		var enemy := _spawn_behind(PILOT.Difficulty.DEVIL, "f35a", -100.0, 230.0)
+		enemy.pilot._overshoot_in = INF
+		await _cruise(speed, 0.0)
+		enemy.pilot.stunts.begin(STUNTS.Move.COBRA)
+		while enemy.pilot.stunts.move != STUNTS.Move.NONE:
+			await _cruise(speed, 0.0)
+		await _cruise(speed, 0.0)
+		var ran: bool = enemy.pilot.act == PILOT.Act.SPRINT
+		var gap := (enemy.global_position - player.global_position).dot(Vector3.FORWARD)
+		if speed < 100.0:
+			for frame in 180:
+				await _cruise(speed, 0.0)
+			_check("A Devil still %d m in front after its cobra runs at full throttle" % gap, ran and enemy.afterburner_level > 0.9 and enemy.speed > 230.0)
+		else:
+			_check("One whose chaser flies past stays in the fight, %d m in front" % gap, not ran)
+		await _clear_fight()
+
+
+func _melees() -> void:
+	player.set_physics_process(false)
+	for level in [PILOT.Difficulty.PILOT, PILOT.Difficulty.VETERAN, PILOT.Difficulty.ACE]:
+		seed(level)
+		await _melee(level)
+
+
+## Eight against eight, among themselves. Counts who slows down and who flies past whom.
+func _melee(level: int) -> void:
+	player.position = Vector3(0, 9000, 9000)
+	player.velocity = Vector3.ZERO
+	player.invulnerable = INF
+	var jets := []
+	for i in 16:
+		var hostile := i % 2 == 0
+		var at := Vector3((i / 2) * 500.0 - 1750.0, 3000, -900.0 if hostile else 900.0)
+		var jet: CharacterBody3D = world._spawn_ai(level, ["f35a", "f15c", "mig29a", "typhoon"][i / 2 % 4], Transform3D(Basis(Vector3.UP, PI if hostile else 0.0), at), hostile)
+		jet.max_health = 5000.0
+		jets.append(jet)
+	var was := {}
+	var slowed := 0
+	var begun := 0
+	var passed := 0
+	var nearest := INF
+	var turned := 0
+	for frame in 60 * 60:
+		await _step(1)
+		for jet in jets:
+			var pilot: RefCounted = jet.pilot
+			var before: Array = was.get(jet, [PILOT.Act.NONE, null])
+			slowed += int(pilot.act == PILOT.Act.SLOW and before[0] != PILOT.Act.SLOW)
+			begun += int(pilot.act == PILOT.Act.OVERSHOOT and before[0] != PILOT.Act.OVERSHOOT)
+			if pilot.act == PILOT.Act.OVERSHOOT:
+				nearest = minf(nearest, jet.global_position.distance_to(pilot._passing.global_position))
+			elif before[0] == PILOT.Act.OVERSHOOT and is_instance_valid(before[1]):
+				var other: CharacterBody3D = before[1]
+				if (jet.global_position - other.global_position).dot(other.velocity) > 0.0:
+					passed += 1
+					turned += int(other.targeting.tracked == jet)
+			was[jet] = [pilot.act, pilot._passing]
+	_check("%s: in a minute of 8 against 8, %d slowed down, %d of %d overshot, %d of those became the target, %d m at the closest" % [PILOT.Difficulty.keys()[level], slowed, passed, begun, turned, nearest],
+		passed >= 1 and turned >= 1 and nearest > 8.0 and jets.all(func(jet): return not jet.dead))
+	for jet in jets:
+		jet.queue_free()
+	await _step(3)
+
+
+## Left to themselves for a minute and a half.
+func _slow_chase() -> void:
+	var total := 0
+	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.ACE, PILOT.Difficulty.DEVIL]:
+		var enemy := _spawn_behind(level, "f35a", 700.0, 200.0)
+		var passes := 0
+		var before := PILOT.Act.NONE
+		var nearest := INF
+		for frame in 60 * 90:
+			await _cruise(185.0, 0.06)
+			if enemy.pilot.act == PILOT.Act.OVERSHOOT:
+				nearest = minf(nearest, enemy.global_position.distance_to(player.global_position))
+				passes += int(before != PILOT.Act.OVERSHOOT)
+			before = enemy.pilot.act
+		_check("%s behind a slow player overshot %d times in 90 s, %d m away at the closest" % [PILOT.Difficulty.keys()[level], passes, nearest if passes else 0], passes < 8 and nearest > 15.0 and not enemy.dead)
+		total += passes
+		await _clear_fight()
+	_check("They do it now and then", total >= 2)
+
+
 func _acts() -> void:
 	seed(1717)
 	player.set_physics_process(false)
@@ -1534,7 +1723,7 @@ func _fly_acts(ids: Array) -> void:
 	for id: String in ids:
 		for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
 			for act: int in PILOT.Act.values():
-				if act != PILOT.Act.NONE:
+				if act not in [PILOT.Act.NONE, PILOT.Act.OVERSHOOT, PILOT.Act.SLOW]:
 					await _fly_act(id, level, act)
 
 

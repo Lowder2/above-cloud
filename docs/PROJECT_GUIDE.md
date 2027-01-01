@@ -77,6 +77,15 @@ Every rank above Novice rolls once for each missile it notices. On a success the
 
 **Breaking off.** An enemy has to leave the chase after one to three attacks, chosen at random each time. A cannon burst or a missile counts as one. It then turns away for 4 to 9 seconds, less for better pilots, or flies a climb, dive or sprint from the list below. Allies keep chasing. Attack runs on surface units end by themselves. A mission can set `breaks_off` to false on a pilot and decide this itself, as Broken Wing does while the ace hunts Heron.
 
+**Overshooting.** A pilot 250 to 750 m behind a jet that flies at 720 km/h or less sometimes comes in too fast on purpose, whether that jet is you or another AI jet. It holds its fire, shoots past about 30 m beside it and ends up in front of its guns.
+
+- **How often:** 35% every six seconds, and 50% in place of another way for an enemy to break off.
+- **Once past,** most pilots light the afterburner and run. A Devil passes more slowly and rears up into a cobra, which puts it back behind in about three seconds.
+- **AI jets help it along.** One with a chaser that close behind sometimes eases off to 540 to 670 km/h for 6 to 10 seconds, and the chaser then goes for it 70% of the time. The jet that was passed turns on the one that passed it. They do not slow down like this for you.
+- **Who does not:** jets that follow orders such as a route, a formation or an escort, bombers, and pilots whose `breaks_off` a mission has turned off.
+
+In a minute of 8 against 8 this happens two to four times among Pilots, Veterans and Aces. Novices rarely get close enough. The `OVERSHOOT` and `SLOW` constants in the pilot script set all of it.
+
 **Near misses.** Enemies chasing you also fire short bursts that streak past you on purpose. These rounds never hit, cost no ammunition and do not count as attacks. The `PAST` constants set how often and from how far.
 
 **Fights between AI jets** last longer because their cannon and missiles do half damage to each other. Damage to you and to ground and naval units is not reduced. See `DUEL_DAMAGE` in [target.gd](../scripts/weapons/target.gd).
@@ -130,11 +139,13 @@ A pilot whose profile has `stunts` turns the [AoA limiter](#aoa-limiter) off in 
 | Cobra | Rears up until it flies belly first, hangs there and drops back onto its course | A chaser within 480 m, or about to overshoot a slower jet |
 | Kulbit | Flips nose over tail once around without leaving its course | The same, and with a chaser within 950 m |
 | J-turn | Rears up, swings around on its tail and comes back the way it came | A chaser 480 to 950 m behind, or a target far behind |
-| Hook | Lies on its side and snaps the nose across the turn, firing once it points at the target | A target to the side, 160 to 750 m away |
+| Hook | Lies on its side and snaps the nose across the turn, firing once it points at the target | A target to the side, 160 to 650 m away |
 
-It needs enough speed and 550 m of room below, and gives up when the ground or a stall comes near. Turning away from the ground always goes first.
+After a cobra the Devil looks back. If its opponent is still behind and will not fly past within a second (`COBRA_PATIENCE`), it lights the afterburner and runs.
 
-In the duels of the [special weapon checks](../tests/specials.gd) a Devil does about 12% more damage to an Ace than it takes, averaged over 13 runs of 24 duels. Single runs differ widely, from 65% to 200%. The reach and length of the hook, `HOOK_RANGE` and `HOOK_TIME`, change this the most.
+A maneuver needs enough speed and 550 m of room below, and gives up when the ground or a stall comes near. Turning away from the ground always goes first.
+
+In the duels of the [special weapon checks](../tests/specials.gd) a Devil does about 16% more damage to an Ace than it takes, averaged over 13 runs of 24 duels. Single runs differ widely, from 65% to 200%. The reach and length of the hook, `HOOK_RANGE` and `HOOK_TIME`, change this the most.
 
 ### Large battles
 
@@ -771,7 +782,7 @@ godot --headless --path . --fixed-fps 60 res://tests/heavies.tscn
 godot --headless --path . --fixed-fps 60 res://tests/specials.tscn
 ```
 
-All but the daylight, grading and graphics checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the battlegrounds, and `spread`, `approach`, `hunt`, `throttle` or `map` for the squadrons, and `rules`, `hull`, `gun`, `attack`, `flee`, `duel`, `bombs`, `squadron`, `boat`, `turrets`, `orders` or `far` for the heavies, and `input`, `limiter`, `path`, `weapons`, `rockets`, `bombs`, `ai`, `attackers`, `stunts`, `chase`, `far` or `ranks` for the special weapons. There `--level=DEVIL` limits `attackers`, `chase` and `ranks` to one skill, and `--seed=7` changes the dice.
+All but the daylight, grading and graphics checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `overshoot`, `melee`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the battlegrounds, and `spread`, `approach`, `hunt`, `throttle` or `map` for the squadrons, and `rules`, `hull`, `gun`, `attack`, `flee`, `duel`, `bombs`, `squadron`, `boat`, `turrets`, `orders` or `far` for the heavies, and `input`, `limiter`, `path`, `weapons`, `rockets`, `bombs`, `ai`, `attackers`, `stunts`, `chase`, `far` or `ranks` for the special weapons. There `--level=DEVIL` limits `attackers`, `chase` and `ranks` to one skill, and `--seed=7` changes the dice.
 
 The [grading checks](../tests/grading.gd) cover looks and auto exposure. Run them without `--headless` as well, which adds what only a graphics card can do: the color table and the light meter. Expect `GRADING RESULT fail=0`. The [graphics checks](../tests/graphics.gd) cover presets, saving, resolutions, the settings page and the advice of the performance check. Without `--headless` they also move the window over all monitors. Expect `GRAPHICS RESULT fail=0`.
 

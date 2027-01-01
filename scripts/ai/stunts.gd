@@ -21,7 +21,7 @@ const BEHIND := 2.1 # Radians off the nose.
 const CLOSE := 480.0 # Where a chaser or a jet ahead is about to be overshot.
 const CLOSING := 12.0 # Metres per second faster than the jet ahead.
 const HOOK_ANGLE := Vector2(0.4, 2.1)
-const HOOK_RANGE := Vector2(160.0, 750.0)
+const HOOK_RANGE := Vector2(160.0, 650.0)
 const TURN_RANGE := Vector2(450.0, 2400.0)
 const SETTLE_TIME := 0.5
 const COBRA_ANGLE := 1.95
@@ -29,7 +29,7 @@ const COBRA_HANG := 0.3
 const J_ANGLE := 1.25
 const J_TIME := 2.8
 const HOOK_ROLL_TIME := 0.9
-const HOOK_TIME := 1.9
+const HOOK_TIME := 1.75
 const HOOK_LIMIT := 1.75 # Radians off the path, where it lets go.
 const LONGEST := 6.0
 const DONE := 0.16 # The nose is back on the path.
@@ -57,7 +57,7 @@ func choose(jet: CharacterBody3D, offset: Vector3, motion: Vector3, prey: Node3D
 	var distance := offset.length()
 	var angle := heading.angle_to(offset)
 	var options: Array[Move] = []
-	if absf(heading.y) < 0.55 and jet.speed > profile.stall_speed + FLIP_SPEED:
+	if absf(heading.y) < 0.55 and jet.speed > flip_speed(jet):
 		var gap := _chaser_gap(jet, prey)
 		if gap < CLOSE:
 			options = [Move.COBRA, Move.KULBIT, Move.KULBIT]
@@ -72,6 +72,15 @@ func choose(jet: CharacterBody3D, offset: Vector3, motion: Vector3, prey: Node3D
 	if options.size() > 1:
 		options.erase(_last)
 	return options.pick_random() if not options.is_empty() else Move.NONE
+
+
+## Whether the jet has the speed for a cobra or a kulbit.
+func can_flip(jet: CharacterBody3D) -> bool:
+	return jet.aircraft_spec.flight_profile.post_stall > 0.0 and jet._limiter_ready and not jet.stalling and jet.speed > flip_speed(jet)
+
+
+func flip_speed(jet: CharacterBody3D) -> float:
+	return jet.aircraft_spec.flight_profile.stall_speed + FLIP_SPEED
 
 
 ## How close the nearest hostile behind is that points at the jet, or INF.

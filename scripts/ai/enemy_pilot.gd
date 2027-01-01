@@ -17,7 +17,8 @@ enum Difficulty { OFF, NOVICE, PILOT, VETERAN, ACE, DEVIL } # From worst to best
 enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW, ORDER, FLEE, STUNT }
 enum Order { FREE, FOLLOW_ROUTE, ATTACK, ESCORT, FORMATION, PATROL }
 ## Preset moves flown for spectacle. They hold fire and never replace a dodge or a pullout.
-enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE }
+## OVERSHOOT and SLOW are not among the random ones, see _tempted_to_overshoot().
+enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE, OVERSHOOT, SLOW }
 
 ## "evade" is the chance to break off and dodge, rolled once for each inbound missile.
 ## "brake" is the chance to slow almost to a stall instead, rolled when the pilot does not dodge.
@@ -98,6 +99,28 @@ const ATTACKS := Vector2i(1, 3)
 const BREAK_TURN := Vector2(1.6, 2.5) # Radians away from the target.
 const BREAK_ACTS: Array[Act] = [Act.CLIMB, Act.DIVE, Act.SPRINT] # Moves that leave a chase.
 const BREAK_ACT_CHANCE := 0.5
+
+## A pilot close behind a slow jet sometimes comes in too fast and shoots past, close beside.
+const OVERSHOOT_SPEEDS := Vector2(60.0, 200.0) # Of the other jet in m/s, up to 720 km/h.
+const OVERSHOOT_RANGE := Vector2(250.0, 750.0)
+const OVERSHOOT_ANGLE := 0.5 # Radians. Both fly about the same way, one behind the other.
+const OVERSHOOT_CHANCE := 0.35
+const OVERSHOOT_LURED_CHANCE := 0.7 # When the one ahead slows down for it.
+const OVERSHOOT_BREAK_CHANCE := 0.5 # In place of another way to break off.
+const OVERSHOOT_GAP := 6.0 # Seconds between two rolls for it.
+const OVERSHOOT_MISS := Vector2(30.0, 7.0) # Metres to the side and above, from middle to middle.
+const OVERSHOOT_CLEAR := Vector2(14.0, 25.0) # Nobody passes before they are this far to the side.
+const OVERSHOOT_CLOSURE := 90.0 # How much faster it is, in m/s.
+const OVERSHOOT_DEVIL_CLOSURE := 40.0 # Less at the end, so that a cobra is enough to drop back again.
+const OVERSHOOT_AHEAD := 45.0
+const OVERSHOOT_LEAD := 0.7 # Seconds.
+const OVERSHOOT_LIMIT := 12.0 # Seconds.
+## And an AI jet with somebody that close behind sometimes slows down, to let it happen.
+const SLOW_CHANCE := 0.5
+const SLOW_GAP := 6.0 # Seconds between two rolls for it.
+const SLOW_SPEED := Vector2(150.0, 185.0)
+const SLOW_TIME := Vector2(6.0, 10.0)
+const COBRA_PATIENCE := 1.0 # Seconds a Devil gives a chaser to fly past after a cobra, or else it runs.
 
 ## Pilots roll until the target is above them and pull, which turns faster than pushing.
 ## Only a target this few radians off the nose is followed by pushing the nose down.
@@ -198,6 +221,10 @@ var _act_left := 0.0
 var _act_heading := Vector3.ZERO
 var _act_side := 1.0
 var _last_act := Act.NONE
+var _overshoot_in := 0.0 # Until the next roll for it.
+var _passing: CharacterBody3D # Whom it overshoots.
+var _slow_in := 0.0
+var _slow_to := 0.0
 var _route: Array[Vector3] = []
 var _route_radius := ROUTE_RADIUS
 var _route_speed := 0.0
@@ -480,6 +507,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_sample_in -= delta
 	_age += delta
 	_act_in -= delta
+	_overshoot_in -= delta
+	_slow_in -= delta
 	_update_order(jet)
 	# The inbound warning works even without an offensive target.
 	var sampling := _sample_in <= 0.0
@@ -524,6 +553,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 			stunting = _begin_stunt(jet)
 	if _attacks_left <= 0 and _burst_left <= 0.0 and not recovering and not stunting and _threats.is_empty():
 		_break_off(jet)
+	if sampling and not recovering and not returning and not stunting and _threats.is_empty() and _tempted_to_overshoot(jet):
+		_begin_act(jet, Act.OVERSHOOT)
 	if recovering:
 		mode = Mode.RECOVER
 		_extend_left = 0.0
@@ -607,9 +638,12 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 				desired_speed = profile.speed_ab + FLAT_OUT
 
 	if mode == Mode.STUNT:
+		var flown := stunts.move
 		stunts.fly(jet, self, _contact + _motion * minf(_age, 1.0) - jet.global_position, delta)
 		if stunts.move == STUNTS.Move.NONE:
 			_stunt_in = _between(_skill.stunts)
+			if flown == STUNTS.Move.COBRA and _still_in_front(jet):
+				_begin_act(jet, Act.SPRINT)
 	else:
 		_steer(jet, direction, desired_speed, profile)
 	if mode == Mode.SHOW:
@@ -654,6 +688,14 @@ func _begin_stunt(jet: CharacterBody3D) -> bool:
 	return true
 
 
+## A cobra is over. Whether the opponent is still behind and will not fly past in a moment.
+func _still_in_front(jet: CharacterBody3D) -> bool:
+	if _age > 1.0:
+		return false
+	var offset := _contact + _motion * _age - jet.global_position
+	return (offset + (_motion - jet.velocity) * COBRA_PATIENCE).dot(jet.velocity) < 0.0
+
+
 func _notice_missiles(jet: CharacterBody3D) -> void:
 	var inbound := {}
 	for missile in jet.inbound:
@@ -671,6 +713,9 @@ func _notice_missiles(jet: CharacterBody3D) -> void:
 ## Leave the chase after the last attack, by turning away or with a preset move.
 func _break_off(jet: CharacterBody3D) -> void:
 	_attacks_left = randi_range(ATTACKS.x, ATTACKS.y)
+	if _can_overshoot(jet) and randf() < OVERSHOOT_BREAK_CHANCE:
+		_begin_act(jet, Act.OVERSHOOT)
+		return
 	var bearing := _flat(_contact - jet.global_position)
 	if not bearing:
 		bearing = _flat(-jet.global_basis.z)
@@ -687,6 +732,120 @@ func _break_off(jet: CharacterBody3D) -> void:
 	_extend_heading = (away + Vector3.UP * randf_range(0.0, 0.35)).normalized()
 
 
+## The jet this one chases from close behind, or null. It may also be the player.
+func _close_ahead(jet: CharacterBody3D) -> CharacterBody3D:
+	var prey: Variant = jet.targeting.tracked
+	if _age > 1.0 or not is_instance_valid(prey) or not prey.is_aircraft or not breaks_off or not _shows_off() or jet.battle.cease_fire:
+		return null
+	# One that flies under orders has to keep going, and a bomber is always slow.
+	if prey.dead or (prey.pilot and not prey.pilot._shows_off()):
+		return null
+	var offset: Vector3 = prey.current_position() - jet.global_position
+	if offset.length() < OVERSHOOT_RANGE.x or offset.length() > OVERSHOOT_RANGE.y:
+		return null
+	if prey.velocity.angle_to(offset) > OVERSHOOT_ANGLE or (-jet.global_basis.z).angle_to(offset) > OVERSHOOT_ANGLE:
+		return null
+	return prey
+
+
+func _is_slow(prey: CharacterBody3D) -> bool:
+	var pace := prey.velocity.length()
+	return pace > OVERSHOOT_SPEEDS.x and pace < OVERSHOOT_SPEEDS.y
+
+
+func _can_overshoot(jet: CharacterBody3D) -> bool:
+	var prey := _close_ahead(jet)
+	return prey != null and _is_slow(prey)
+
+
+## Rolls for it now and then while the jet sits close behind a slow one. An AI pilot ahead that
+## is too fast for it learns of its chaser here, and may slow down.
+func _tempted_to_overshoot(jet: CharacterBody3D) -> bool:
+	if _overshoot_in > 0.0 or _extend_left > 0.0 or act != Act.NONE:
+		return false
+	var prey := _close_ahead(jet)
+	if prey == null:
+		return false
+	if not _is_slow(prey):
+		if prey.pilot and prey.velocity.length() >= OVERSHOOT_SPEEDS.y:
+			prey.pilot._consider_slowing(prey)
+		return false
+	_overshoot_in = OVERSHOOT_GAP
+	return randf() < (OVERSHOOT_LURED_CHANCE if prey.pilot and prey.pilot.act == Act.SLOW else OVERSHOOT_CHANCE)
+
+
+## With a chaser close behind, ease off now and then, so that it may fly past.
+func _consider_slowing(jet: CharacterBody3D) -> void:
+	if _slow_in > 0.0 or not breaks_off or act != Act.NONE or not mode in [Mode.PURSUE, Mode.EXTEND, Mode.SEARCH] or _flees() or _has_shot(jet):
+		return
+	_slow_in = SLOW_GAP
+	if randf() < SLOW_CHANCE:
+		_extend_left = 0.0
+		_begin_act(jet, Act.SLOW)
+
+
+## A chaser has just flown past. Now it is the one to chase.
+func _take_chance(jet: CharacterBody3D, passer: CharacterBody3D) -> void:
+	if act == Act.SLOW:
+		_act_left = 0.0
+	if order == Order.FREE and mode not in [Mode.EVADE, Mode.RECOVER] and may_fight(jet, passer):
+		jet.targeting.track(passer)
+
+
+## Along a line beside the path of the other jet. It uses the true position, to miss for sure.
+func _overshoot_course(jet: CharacterBody3D) -> Vector3:
+	var path := _passing.velocity.normalized()
+	var beside := path.cross(Vector3.UP).normalized() * _act_side * OVERSHOOT_MISS.x + Vector3.UP * OVERSHOOT_MISS.y
+	# Move straight outward from where it is, rather than cross right behind the other.
+	var out: Vector3 = (jet.global_position - _passing.current_position()).slide(path)
+	out.y = clampf(out.y, -OVERSHOOT_MISS.y, OVERSHOOT_MISS.y)
+	if out.length() > OVERSHOOT_MISS.y:
+		beside = out.normalized() * OVERSHOOT_MISS.length()
+	var error: Vector3 = (_passing.current_position() + beside - jet.global_position).slide(path)
+	# Fly where the other turns to, or a curve would carry the jet far outside.
+	var along: Vector3 = (_passing.path_ahead(OVERSHOOT_LEAD) - _passing.path_ahead(OVERSHOOT_LEAD * 0.5)).normalized()
+	return (along * maxf(jet.speed, 100.0) * 1.2 + error).normalized()
+
+
+## Nobody passes before there is room beside the other jet.
+func _overshoot_speed(jet: CharacterBody3D) -> float:
+	var offset: Vector3 = jet.global_position - _passing.current_position()
+	var path := _passing.velocity.normalized()
+	var clear := smoothstep(OVERSHOOT_CLEAR.x, OVERSHOOT_CLEAR.y, offset.slide(path).length())
+	var gap: float = -offset.dot(path)
+	var wanted: float = _passing.speed + OVERSHOOT_CLOSURE * maxf(clear, smoothstep(200.0, 400.0, gap))
+	if stunts:
+		var slow: float = maxf(_passing.speed + OVERSHOOT_DEVIL_CLOSURE, stunts.flip_speed(jet) + 25.0) # Turns cost some.
+		wanted = minf(wanted, lerpf(slow, wanted, smoothstep(80.0, 260.0, gap)))
+	return wanted
+
+
+## Once past, or when the other turns out of the way, most run on full afterburner. A Devil rears
+## up into a cobra instead, and is behind the other again when it ends.
+func _finish_overshoot(jet: CharacterBody3D) -> void:
+	var ahead := 0.0
+	if is_instance_valid(_passing) and not _passing.dead:
+		var offset: Vector3 = jet.global_position - _passing.current_position()
+		ahead = offset.dot(_passing.velocity.normalized())
+		var missed: bool = ahead < 0.0 and (-jet.global_basis.z).angle_to(-offset) > 1.0 and offset.length() > 80.0
+		if ahead < OVERSHOOT_AHEAD and not missed and _act_left > 0.0:
+			if _passing.pilot and _passing.pilot.act == Act.SLOW:
+				_passing.pilot._act_left = maxf(_passing.pilot._act_left, 0.5) # Let it happen.
+			return
+	_attacks_left = randi_range(ATTACKS.x, ATTACKS.y)
+	var overtaken := _passing if ahead > 0.0 else null
+	_passing = null
+	if overtaken and overtaken.pilot:
+		overtaken.pilot._take_chance(overtaken, jet)
+	if stunts and overtaken and stunts.can_flip(jet):
+		act = Act.NONE
+		_act_in = _between(_skill.act_gap)
+		stunts.begin(STUNTS.Move.COBRA)
+		return
+	_begin_act(jet, Act.SPRINT)
+	_act_heading = _flat(-jet.global_basis.z)
+
+
 ## Whether a preset move is under way. Starts the next one when its time comes.
 func _performing(jet: CharacterBody3D, delta: float) -> bool:
 	if act == Act.NONE:
@@ -696,6 +855,10 @@ func _performing(jet: CharacterBody3D, delta: float) -> bool:
 		if choice == Act.NONE:
 			return false
 		_begin_act(jet, choice)
+	elif act == Act.OVERSHOOT:
+		_act_left -= delta
+		_finish_overshoot(jet)
+		return act != Act.NONE
 	elif _act_lead > 0.0:
 		_act_lead -= delta
 	elif act == Act.DIVE and jet.global_basis.z.y < 0.35:
@@ -738,7 +901,16 @@ func _begin_act(jet: CharacterBody3D, choice: Act) -> void:
 			_act_left = BRAKE_LIMIT
 		Act.CRUISE:
 			_act_left = _between(CRUISE_TIME)
-	if choice != Act.BRAKE:
+		Act.OVERSHOOT:
+			_act_left = OVERSHOOT_LIMIT
+			# Pass on the side where the jet already is.
+			_passing = jet.targeting.tracked
+			var beside: float = (jet.global_position - _passing.current_position()).dot(_passing.velocity.cross(Vector3.UP))
+			_act_side = -1.0 if beside < 0.0 else 1.0
+		Act.SLOW:
+			_act_left = _between(SLOW_TIME)
+			_slow_to = maxf(_between(SLOW_SPEED), jet.aircraft_spec.flight_profile.stall_speed + 55.0)
+	if choice not in [Act.BRAKE, Act.OVERSHOOT, Act.SLOW]:
 		_last_act = choice
 
 
@@ -780,6 +952,8 @@ func _act_direction(jet: CharacterBody3D) -> Vector3:
 	if _act_lead > 0.0 or _act_left <= 0.0:
 		return _act_heading
 	match act:
+		Act.OVERSHOOT:
+			return _overshoot_course(jet)
 		Act.CLIMB:
 			return (_act_heading * 0.3 + Vector3.UP).normalized()
 		Act.DIVE:
@@ -801,6 +975,10 @@ func _act_speed(jet: CharacterBody3D, profile: Dictionary) -> float:
 			return profile.speed_max
 		Act.LOW, Act.ROLL:
 			return profile.corner_speed + 90.0
+		Act.OVERSHOOT:
+			return _overshoot_speed(jet)
+		Act.SLOW:
+			return _slow_to
 	return jet.speed
 
 
