@@ -7,6 +7,8 @@ signal shot_changed(title: String, text: String)
 
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
+const COLOR_GRADING := preload("res://scripts/world/color_grading.gd")
+const LOOK := preload("res://looks/hangar.tres")
 const SHADER := preload("res://shaders/hangar.gdshader")
 const HALL := Vector3(44.0, 13.0, 46.0)
 const DOOR := Vector2(30.0, 9.5)
@@ -32,7 +34,7 @@ var _sun := DirectionalLight3D.new()
 
 
 func _ready() -> void:
-	add_to_group("quality")
+	add_to_group("graphics")
 	_build_light()
 	_build_hall()
 	_build_props()
@@ -45,14 +47,15 @@ func _ready() -> void:
 	camera.attributes = lens
 	add_child(camera)
 	camera.current = true
-	on_quality_changed(Settings.quality)
+	on_graphics_changed()
 
 
-func on_quality_changed(level: int) -> void:
-	(camera.attributes as CameraAttributesPractical).dof_blur_far_enabled = level > 1
-	_sun.shadow_enabled = level > 0
+func on_graphics_changed() -> void:
+	var shadows: int = Settings.graphics.shadows
+	(camera.attributes as CameraAttributesPractical).dof_blur_far_enabled = Settings.graphics.blur > 0
+	_sun.shadow_enabled = shadows > 1
 	for lamp in _lamps:
-		lamp.shadow_enabled = level > 1 or lamp.position.x > 0.0 # Two sets of shadows do on slower machines.
+		lamp.shadow_enabled = shadows > 2 or (shadows > 0 and lamp.position.x > 0.0) # Two sets of shadows do on slower machines.
 
 
 # --- Aircraft ---
@@ -233,6 +236,9 @@ func _build_light() -> void:
 	var world := WorldEnvironment.new()
 	world.environment = environment
 	add_child(world)
+	var grading := COLOR_GRADING.new(world)
+	grading.set_look(LOOK)
+	add_child(grading)
 
 	# Low morning sun through the open door.
 	_sun.rotation_degrees = Vector3(-21.0, 158.0, 0.0)

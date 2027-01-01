@@ -321,7 +321,7 @@ To make a new one, duplicate the archipelago, change it, and create a scene whos
 | `clearance_height()` | The ground or the object on top of it | Impacts of distant jets, missiles and wrecks, and squad spawns |
 | `safe_height()` | The same, with objects 50 m wider | Pullouts and low passes |
 
-**Fog** is set for High quality and the other presets scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea mirrors the stage's own sky colors. `cloud_cover` on the root of a scene sets the clouds and, with them, adjusts the haze, the waves and the light.
+**Fog** is set for a High view distance and the other levels of that option scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea mirrors the stage's own sky colors. `cloud_cover` on the root of a scene sets the clouds and, with them, adjusts the haze, the waves and the light.
 
 **Size.** The flight area is a square, and `half_width` is the distance from the center to each side. The largest supported value is 50 km. Above 15 km a stage counts as `wide`, which changes how fights work there:
 
@@ -402,6 +402,37 @@ godot --path . res://scenes/flight/free_flight.tscn -- --hour=18.5
 - **New effects** that are not lit by the engine must multiply daylight by the shader globals `air_sun` and `air_sky`, or they will glow at night. Things that give off light must not.
 - **Bad weather** dulls the sun and the sky by `gloom`, which comes with the clouds.
 - **Not there yet:** lights on aircraft and buildings, and AI pilots that see less at night.
+
+## Looks and exposure
+
+A [look](../scripts/world/look.gd) decides how the finished picture is graded. It names a LUT, which is a table that turns every color into another, and sets how far auto exposure may go. Looks are files in `looks/`, edited in the inspector. **High Noon** is the look of the game: deep blue skies, cool shadows and clean white light.
+
+| To do this | Use |
+| --- | --- |
+| Give a map its own look | `look` in its stage |
+| Give a scene or a mission its own look | `look` on the root of the scene, which goes before the stage |
+| Change it during a mission | `change_look(preload("res://looks/storm.tres"), 4.0)` fades over four seconds |
+| Return to the one it started with | `change_look()` |
+| Do the same outside a mission | `world.set_look(look, seconds)` |
+| Try one, or see none at all | `-- --look=high_noon` or `-- --look=none` on the command line |
+
+A new change may begin while another is still fading. Both the colors and the exposure go on from what is on screen.
+
+**To add a look:**
+
+1. Make the LUT with the [bake script](../assets/luts/source/bake.py), in one of three ways. Each writes a PNG to `assets/luts/` along with its import settings.
+   - Add a function to `LOOKS`, next to `high_noon()`, and run the script with its name.
+   - Run it with a `.cube` file from another program to convert that.
+   - Run it with `neutral` for an unchanged strip. Paste that into a screenshot taken with `--look=none`, grade the whole image in any editor, cut the strip out again and save it under a new name.
+2. Let Godot import it. A strip you saved yourself has to be imported as **Texture3D** with as many horizontal slices as the image is high, and one vertical slice.
+3. Duplicate `looks/high_noon.tres`, and set its `title` and `lut`.
+
+- `strength` mixes the LUT with the original colors. `after_dark` is the share of it that is left at night. High Noon keeps half, so that sunsets stay warm.
+- **Auto exposure** brightens dark views and darkens bright ones, like an eye that gets used to the light. `brighten` and `darken` limit it in stops, and 0 turns it off. `exposure` shifts everything, for a gloomy or a glaring mission.
+- [Color grading](../scripts/world/color_grading.gd) does the work. `COMPENSATION` sets how much of a difference is evened out, and `TO_BRIGHT` and `TO_DARK` how fast. Exposure is measured against an ordinary view at that hour and in that weather, so a night stays dark and a storm gloomy.
+- The [light meter](../scripts/world/light_meter.gd) replaces the auto exposure of the engine, which the Mobile renderer does not have. It measures the 3D view before the HUD is drawn.
+- **The HUD and the menus keep their colors**, because they are drawn after the look.
+- Call `grading.settle()` when the camera jumps, or the picture will take a moment to adapt.
 
 ## Aircraft handling
 
@@ -519,11 +550,29 @@ The game starts in the [boot scene](../scripts/ui/boot.gd), which only raises th
 - **Hangar:** the [stage](../scripts/world/hangar_stage.gd) builds the hall and films the aircraft. `features` in the catalog lists the shots as a part of the aircraft, a title and a text. `_plan_shots()` places the camera for each part from the size of the aircraft, so new models need no camera work.
 - **Loading:** call `Loading.go(path, title, detail, files)` instead of `change_scene_to_file()`. It reads the scene and `files` in the background, then holds the new scene paused while [warm_up.gd](../scripts/fx/warm_up.gd) draws every combat effect once. It lifts when frames take an even time, or after five seconds at the latest. Add new effects to the warm-up, or their first use may stutter. Headless runs skip the screen and change the scene at once.
 
+## Graphics settings
+
+The settings page and the pause menu share one [list of tabs](../scripts/ui/settings_list.gd): Display, Graphics, Game and Controls. Everything applies at once and is saved.
+
+- **Display:** mode, monitor, resolution, render scale, V-Sync, frame rate limit, brightness and the FPS counter. The resolutions are those of `RESOLUTIONS` in [Settings](../scripts/autoload/settings.gd) that fit the monitor and have its shape. Godot does not switch the mode of a monitor, so a lower resolution in fullscreen draws the 3D view smaller and stretches it. The HUD and the menus stay sharp.
+- **Graphics:** the presets Low, Medium, High and Ultra, and nine options that they set. Changing one of them makes the preset **Custom**.
+
+[graphics.gd](../scripts/world/graphics.gd) lists the options, their choices and the presets. To add one:
+
+1. Add it to `OPTIONS`. The page, the presets and the saved file pick it up from there.
+2. Read `Settings.graphics.<id>` where it takes effect, in `on_graphics_changed()` of a node in the `graphics` group. The call also comes while the game is paused.
+
+What the options cost at 1080p on an Intel UHD, where a frame on High takes 17 to 23 ms: clouds about 6 ms, trees 2 to 4 ms and shadows 2 ms. Nearly everything else grows with the number of pixels.
+
+**Performance check.** The [check](../scripts/ui/benchmark.gd) runs before the first menu on a new computer, and from the settings page at any time. It looks at the highlands from two fixed cameras with eight jets in the air and no limit on the frame rate, for about 12 seconds in all. It recommends the highest preset that reaches `GOAL`, 60 FPS, with a quarter to spare. If not even Low does, it also measures Low at half the size and works out the largest render scale that will do. The player can choose any preset from the results.
+
+To see a first start again, rename `user://settings.cfg`.
+
 ## Scene and code map
 
 | Area | Ownership |
 | --- | --- |
-| App and preferences | [Main menu](../scripts/ui/main_menu.gd), [hangar](../scripts/ui/hangar.gd) and [loading screen](../scripts/autoload/loading.gd) lead into a flight. See [Menus, hangar and loading](#menus-hangar-and-loading). [Pause menu](../scripts/ui/pause_menu.gd) handles continuing, restarting, returning to the menu, and editing settings. `Settings` registers input actions at startup and saves preferences to `user://settings.cfg`. Nodes in the `quality` group respond to preset changes. |
+| App and preferences | [Main menu](../scripts/ui/main_menu.gd), [hangar](../scripts/ui/hangar.gd) and [loading screen](../scripts/autoload/loading.gd) lead into a flight. See [Menus, hangar and loading](#menus-hangar-and-loading). [Pause menu](../scripts/ui/pause_menu.gd) handles continuing, restarting, returning to the menu, and editing settings. `Settings` registers input actions at startup and saves preferences to `user://settings.cfg`. See [Graphics settings](#graphics-settings). |
 | Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the [stage](#stages), player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. [Mission world](../scripts/world/mission_world.gd) runs [campaign missions](#campaign-missions). `enemy_lost` reports hostile jets and `aircraft_lost` every AI jet. `_squad_poses()` and `_wing_poses()` place formations for any mode. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. [Campaign](../scripts/autoload/campaign.gd) holds the mission list, checkpoint and saved progress. |
 | Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to every jet and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, swing wings, afterburners, and vapor. |
 | Weapons and targets | [Targeting](../scripts/weapons/targeting.gd) selects and tracks contacts, tests line of sight, and accumulates seeker lock separately from tracking. [Cannon](../scripts/weapons/gun_system.gd) fires along the nose and draws tracers from alternating muzzle markers. Player rounds travel with their tracers, and `predict_impact()` places the HUD reticle. Whether an AI round hits is settled as it is fired, but its tracer follows the target and does the damage on arrival. `strike_point()` in [target](../scripts/weapons/target.gd) decides what a round hits. [Launcher](../scripts/weapons/missile_launcher.gd) owns hardpoints, ammo, cooldown and reload. [Missile](../scripts/weapons/missile.gd) advances each physics tick and checks collision along its travel segment plus target proximity. `aim_point()` and `fuse_radius()` give jets their exhaust and a six-meter fuse, and every other target its center and 15 meters. `PLAYER_HIT_SCALE` and `ENEMY_HIT_SCALE` adjust both, along with the blast, which reaches 8 m from the hull of a jet. [Balloons](../scripts/world/target_drone.gd) are bobbing practice targets with three hit points by default. |
@@ -540,7 +589,7 @@ Each frame is drawn in four steps:
 
 1. The [march](../shaders/cloud_march.gdshader) renders the clouds into a buffer at 34% to 60% of the screen resolution and blends it with the reprojected previous frames. Its noise is only meant to be seen after about 15 frames of blending.
 2. The [shadow map](../shaders/cloud_shadow.gdshader) records how much sun gets through the layer over 22 km around the camera. It updates every sixth frame.
-3. The [god rays](../shaders/cloud_rays.gdshader) follow each view ray through the air at a quarter of the resolution and record how much of it the sun reaches, using the shadow map below the layer and a short march inside it. Low quality skips them.
+3. The [god rays](../shaders/cloud_rays.gdshader) follow each view ray through the air at a quarter of the resolution and record how much of it the sun reaches, using the shadow map below the layer and a short march inside it. The Low preset skips them.
 4. The [composite](../shaders/cloud_composite.gdshader) lays clouds, shadows and god rays over the opaque scene. Aircraft inside the layer get their own short march, so they sink into cloud at the right depth.
 
 Things to know when changing them:
@@ -562,7 +611,7 @@ On an RTX 4060 laptop at 1440p Ultra, whole frames in these views take 3 to 5.6 
 ## Smoke, tracers and vapor
 
 - **[Smoke trails](../scripts/fx/missile_trail.gd)** serve missiles, flares, wrecks and damaged jets, chosen by `kind`. Jets start to smoke at `SMOKE_HEALTH` in the flight controller. The player's own smoke is thinner and fades before it reaches the chase camera. Distant ones do so within `SMOKE_RANGE` of the view, while no more than `MAX_SMOKE` jets are smoking. Each puff is placed once, then the [smoke shader](../shaders/smoke_trail.gdshader) grows, lights and fades it as a small volume.
-- **[Tracers](../shaders/tracer.gdshader)** have a core bright enough to trigger the environment glow, plus a halo of their own, because Low quality turns glow off. They keep a minimum width on screen so distant rounds stay visible.
+- **[Tracers](../shaders/tracer.gdshader)** have a core bright enough to trigger the environment glow, plus a halo of their own, because the Low preset turns glow off. They keep a minimum width on screen so distant rounds stay visible.
 - **[Wing vapor](../shaders/wing_vapor.gdshader)** is a volume over the wings that appears in hard turns. Wingtip trails start at lower G. The `VAPOR` constants in the [flight controller](../scripts/player/jet_controller.gd) set the speeds and G loads. Damp air near cloud makes both appear sooner.
 
 ## Spotting other jets
@@ -614,6 +663,8 @@ godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
 godot --headless --path . --fixed-fps 60 res://tests/large_battle.tscn
 godot --headless --path . --fixed-fps 60 res://tests/stages.tscn
 godot --headless --path . --fixed-fps 60 res://tests/daylight.tscn
+godot --headless --path . --fixed-fps 60 res://tests/grading.tscn
+godot --headless --path . --fixed-fps 60 res://tests/graphics.tscn
 godot --headless --path . --fixed-fps 60 res://tests/missions.tscn
 godot --headless --path . --fixed-fps 60 res://tests/orders.tscn
 godot --headless --path . --fixed-fps 60 res://tests/story.tscn
@@ -623,7 +674,9 @@ godot --headless --path . --fixed-fps 60 res://tests/battlegrounds.tscn
 godot --headless --path . --fixed-fps 60 res://tests/squadrons.tscn
 ```
 
-All but the daylight checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the battlegrounds, and `spread`, `approach`, `hunt`, `throttle` or `map` for the squadrons.
+All but the daylight, grading and graphics checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the battlegrounds, and `spread`, `approach`, `hunt`, `throttle` or `map` for the squadrons.
+
+The [grading checks](../tests/grading.gd) cover looks and auto exposure. Run them without `--headless` as well, which adds what only a graphics card can do: the color table and the light meter. Expect `GRADING RESULT fail=0`. The [graphics checks](../tests/graphics.gd) cover presets, saving, resolutions, the settings page and the advice of the performance check. Without `--headless` they also move the window over all monitors. Expect `GRAPHICS RESULT fail=0`.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

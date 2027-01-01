@@ -3,6 +3,7 @@ extends Resource
 ## Stages are centered on the origin with the sea at height 0. Distances are in metres.
 
 const ISLAND := preload("res://scripts/world/island.gd")
+const LOOK := preload("res://scripts/world/look.gd")
 ## The flight area is divided into this many squares each way: rows A to I from the north, and
 ## columns 1 to 9 from the west. On a 90 km map each side is 10 km long.
 const SECTORS := 9
@@ -90,6 +91,8 @@ const SECTORS := 9
 @export_range(-180.0, 180.0) var longitude := 135.0
 
 @export_group("Light and air")
+## Color grading and auto exposure.
+@export var look: LOOK = preload("res://looks/high_noon.tres")
 ## Colors in this group are those of full daylight. See scripts/world/daylight.gd for the rest.
 ## Only used while the stage has no hour.
 @export var sun_angles := Vector3(-43.0, 38.0, 0.0)
@@ -103,7 +106,7 @@ const SECTORS := 9
 @export var ambient_energy := 0.5
 ## Also colors the haze over the sea, along the horizon and on other jets.
 @export var fog_color := Color(0.60, 0.70, 0.82)
-## At High quality. The other presets scale it.
+## At a High view distance. The other levels scale it.
 @export_range(0.0, 0.002, 0.00001) var fog_density := 0.00019
 @export var probe_position := Vector3(0.0, 1150.0, 400.0)
 @export var probe_size := Vector3(3400.0, 2800.0, 3400.0)

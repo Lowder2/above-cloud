@@ -12,6 +12,7 @@ const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const ICON := preload("res://scripts/ui/airframe_icon.gd")
 const MENU := "res://scenes/ui/main_menu.tscn"
 const HANGAR := "res://scenes/ui/hangar.tscn"
+const BENCHMARK := "res://scenes/ui/benchmark.tscn"
 const WARM_UP := "res://scripts/fx/warm_up.gd" # Loaded later, since it pulls in every effect.
 
 const FADE := 0.22
@@ -113,6 +114,13 @@ func to_menu() -> void:
 
 func to_hangar() -> void:
 	go(HANGAR, "HANGAR", "", CATALOG.model_paths([Settings.selected_aircraft]))
+
+
+## Measure the computer, then go to a page of the main menu.
+func to_benchmark(return_to := "") -> void:
+	Global.sortie = {"page": return_to}
+	go(BENCHMARK, "PERFORMANCE CHECK", "A short flight over the highlands finds the settings that suit this computer.",
+		CATALOG.model_paths(["f15c", "mig29a"]))
 
 
 ## Show the cover without fading in, for the start of the game.

@@ -263,6 +263,15 @@ func _objective(id: String) -> OBJECTIVE:
 	return null
 
 
+# --- Mood ---
+
+## Fade to another color grading and exposure, or back to the mission's own without one. A phase
+## that is entered directly starts with it. Looks do not survive a retry, so every phase that
+## needs one calls this, as with units.
+func change_look(new_look: LOOK = null, seconds := 3.0) -> void:
+	set_look(new_look, 0.0 if _direct else seconds)
+
+
 # --- Units ---
 
 ## Place the player, but only when this phase is entered directly.

@@ -74,12 +74,14 @@ func preview(choice: Dictionary, place: Resource) -> void:
 	stage.longitude = place.longitude
 	if choice.clouds != cloud_cover:
 		set_clouds(choice.clouds)
+	set_look(place.look)
 	daylight.set_date(BATTLEGROUND.YEAR, choice.month, choice.day, choice.hour)
 
 
 func end_preview() -> void:
 	if daylight.follows_clock:
 		set_clouds("scattered")
+		set_look()
 		daylight.stop_following()
 
 

@@ -5,6 +5,7 @@ extends Node
 ## --map=ocean, farmland or highlands tours that map, and --clouds=storm changes the weather.
 ## --presets repeats the views in each of the conditions that the menu offers.
 ## --set=property:value tries another value for a uniform of the ground.
+## --look=none shows the views without color grading and exposure, and --look=high_noon with that look.
 ## --hide=ocean,terrain,trees,clouds,shadows,probes,course leaves parts out, to see what each one costs.
 ## Settings are changed for this run only and never saved.
 
@@ -86,11 +87,12 @@ var _speed := 0.0
 
 
 func _ready() -> void:
+	var preset := -1
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--out="):
 			_out = argument.trim_prefix("--out=")
 		elif argument.begins_with("--quality="):
-			Settings.quality = clampi(int(argument.trim_prefix("--quality=")), 0, 3)
+			preset = int(argument.trim_prefix("--quality="))
 		elif argument.begins_with("--only="):
 			_only = argument.trim_prefix("--only=").split(",")
 		elif argument.begins_with("--hide="):
@@ -107,13 +109,11 @@ func _ready() -> void:
 			var parts := argument.trim_prefix("--size=").split("x")
 			_size = Vector2i(int(parts[0]), int(parts[1]))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
-	Settings.fullscreen = false
 	Settings.battlegrounds.free_flight = {}
-	Settings.apply_settings()
+	Settings.prepare_capture(preset)
 	get_window().borderless = true
 	get_window().size = _size
 	get_window().position = Vector2i.ZERO
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	_run.call_deferred()
 
 
@@ -172,6 +172,7 @@ func _tour(suffix: String) -> void:
 		_speed = view[4] if view.size() > 4 else 0.0
 		_world.jet.global_position = at
 		_world.jet.global_rotation_degrees = Vector3(view[2], view[3], 0.0)
+		_world.grading.settle()
 		for i in 60:
 			await get_tree().physics_frame
 		await _capture(view[0] + suffix)
@@ -196,7 +197,8 @@ func _capture(shot: String) -> void:
 		for viewport in others:
 			passes += RenderingServer.viewport_get_measured_render_time_gpu(viewport)
 	var frame_ms := (Time.get_ticks_usec() - began) / 1000.0 / frames
-	print("SCENERY %-20s scene %.2f ms  passes %.2f ms  frame %.2f ms  draws %d  triangles %d" % [shot, scene / frames, passes / frames, frame_ms,
+	var grading: Node = _world.grading
+	print("SCENERY %-20s light %+.2f  exposure %+.2f  scene %.2f ms  passes %.2f ms  frame %.2f ms  draws %d  triangles %d" % [shot, grading.meter.level, grading.adaptation, scene / frames, passes / frames, frame_ms,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(_out).path_join(shot + ".png"))

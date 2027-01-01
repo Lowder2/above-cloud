@@ -289,17 +289,16 @@ func _progress() -> void:
 	await _step(2)
 	_check("Such a rehearsal does not count as flown", world.state == world.State.COMPLETE and Campaign.completed.is_empty())
 
-	var saved_quality := Settings.quality
-	Settings.quality = 0
+	Settings.graphics = Settings.GRAPHICS.preset(0)
 	get_tree().change_scene_to_file(MENU)
 	await get_tree().scene_changed
 	await _step(2)
 	var menu := get_tree().current_scene
-	var options = menu.pages.settings.find_children("*", "", true, false).filter(func(node): return node.get("quality") is Button)[0]
-	_check("The settings open with the saved quality", options.quality.text == "LOW")
-	Settings.quality = saved_quality
-	Settings._notify_quality()
-	_check("It follows a change of quality", options.quality.text == Settings.QUALITY_NAMES[saved_quality])
+	var preset = menu.pages.settings.list.choices.preset
+	_check("The settings open with the saved preset", preset.text == "LOW")
+	Settings.graphics = Settings.GRAPHICS.preset(2)
+	Settings.notify_graphics()
+	_check("They follow a change of it", preset.text == "HIGH")
 	Campaign.clear_checkpoint()
 	Campaign.complete("shakedown", 1500, 130.0)
 	menu.entries.campaign.pressed.emit()

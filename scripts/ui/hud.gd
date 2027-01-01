@@ -874,6 +874,8 @@ func _draw_score(view: Vector2) -> void:
 		_text(MARGIN + Vector2(0, 50), objective_status, 20, GREEN)
 	else:
 		_draw_objectives()
+	if not Settings.show_fps:
+		return
 	var fps := Engine.get_frames_per_second()
 	var fps_color := GREEN if fps >= 50 else (AMBER if fps >= 30 else RED)
 	_text(Vector2(view.x - MARGIN.x - 100, MARGIN.y + 18), "FPS %d" % fps, 14, fps_color, HORIZONTAL_ALIGNMENT_RIGHT, 100)

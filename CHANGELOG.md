@@ -17,6 +17,11 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Battles all over the map:** one or two allied squadrons start beside you and stay with you. The others start 10 to 50 km away, and about half of the enemy squadrons go after them instead of you.
 - **The radar zooms** between 6, 20 and 60 km to show the nearest enemy, and markers show enemies up to 15 km away.
 - **Date, time and clouds** of your choice in both modes, from a clear sky to a low deck or a storm. Nine presets set all three, such as Golden Hour, Sea of Clouds, Storm Front and Full Moon.
+- **A look of its own:** color grading gives the game the clear, cool light of high noon, with deep blue skies and white clouds. Maps and missions can have other looks and fade between them.
+- **Auto exposure:** the picture adapts to what you look at. Dark sea and forest get a little brighter, and bright clouds and snow show more detail.
+- **Graphics settings:** presets from Low to Ultra, and your own mix of anti-aliasing, texture filtering, shadows, clouds, sun shafts, trees, view distance, glow and depth of field.
+- **Display settings:** monitor, resolution, window or fullscreen, render scale, V-Sync, frame rate limit, brightness and the FPS counter. The list of resolutions comes from your monitor.
+- **Performance check:** measures every preset on your computer and recommends one. It runs on the first start and from the settings page.
 - A setting to invert pitch.
 - **Date and time:** a stage or mission can name an hour, a date and a place. The sun, the moon with its phase, the stars and all light follow. The campaign keeps its fixed daylight.
 - Forests, trees and rocky outcrops on the islands, and surf and shallows along their coasts.

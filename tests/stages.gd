@@ -135,13 +135,15 @@ func _strait() -> void:
 
 
 func _fog() -> void:
-	var usual := Settings.quality
+	var usual := Settings.graphics
 	var densities: Array[float] = []
 	for level in 4:
-		world.on_quality_changed(level)
+		Settings.graphics = Settings.GRAPHICS.preset(level)
+		world.on_graphics_changed()
 		densities.append(world.environment.fog_density)
-	world.on_quality_changed(usual)
-	_check("%s keeps its own fog at every quality" % world.stage.title, is_equal_approx(densities[2], world.stage.fog_density)
+	Settings.graphics = usual
+	world.on_graphics_changed()
+	_check("%s keeps its own fog at every view distance" % world.stage.title, is_equal_approx(densities[2], world.stage.fog_density)
 		and densities[0] > densities[1] and densities[1] > densities[2] and densities[2] > densities[3])
 
 
