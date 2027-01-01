@@ -23,7 +23,7 @@ shape = SubResource("BoxShape3D_hull")
 top_level = true
 fov = 72.0
 near = 0.2
-far = 14000.0
+far = 70000.0
 script = ExtResource("3_cam")
 jet = NodePath("..")
 

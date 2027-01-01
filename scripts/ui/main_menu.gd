@@ -12,6 +12,8 @@ const CAMPAIGN_MENU := preload("res://scripts/ui/campaign_menu.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
+const OCEAN := preload("res://scripts/world/ocean.gd")
+const REFLECTED_LAYER := 1 << 17 # What the jet mirrors. The jet itself is not on it.
 const ALTITUDE := 2750.0 # Level with the taller cloud tops.
 
 var _world: Node3D
@@ -115,38 +117,34 @@ func _build_backdrop() -> void:
 	_sky_material.set_shader_parameter("sun_direction", _sun.global_basis.z.normalized())
 	_sky_material.set_shader_parameter("sun_color", Color(1.0, 0.82, 0.62))
 
-	var ocean := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(22000, 22000)
-	plane.subdivide_width = 110
-	plane.subdivide_depth = 110
-	ocean.mesh = plane
-	var ocean_material := ShaderMaterial.new()
-	ocean_material.shader = preload("res://shaders/ocean.gdshader")
-	ocean_material.set_shader_parameter("sky_tint", Color(0.7, 0.78, 0.88))
-	ocean.material_override = ocean_material
-	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ocean := OCEAN.new()
+	ocean.set_lighting({"sun_direction": _sun.global_basis.z, "sun_color": Color(1.0, 0.82, 0.62)}, Color.WHITE, Color.WHITE)
 	ocean.position.y = -120.0
+	ocean.layers |= REFLECTED_LAYER
 	world.add_child(ocean)
 
 	_clouds = CLOUD_VOLUME.new()
 	world.add_child(_clouds)
 	_clouds.set_lighting(_sun.global_basis.z, Color(1.0, 0.86, 0.70))
+	# A flight at night may have left these dark.
+	for light: String in ["air_sun", "air_sky"]:
+		RenderingServer.global_shader_parameter_set(light, Vector3.ONE)
 
 	_spawn_preview_jet(_selected_id)
 
 	var probe := ReflectionProbe.new()
 	probe.size = Vector3(1700, 900, 1700)
 	probe.position = Vector3(0, ALTITUDE - 70.0, 0)
-	probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+	# Nothing around the jet moves, so one capture of the sky and the sea is enough.
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	probe.intensity = 0.7
 	probe.box_projection = true
-	probe.cull_mask &= ~CLOUD_VOLUME.RENDER_LAYER
+	probe.cull_mask = REFLECTED_LAYER
 	world.add_child(probe)
 
 	_camera = Camera3D.new()
 	_camera.fov = 58.0
-	_camera.far = 24000.0
+	_camera.far = 70000.0
 	_camera.near = 0.5
 	world.add_child(_camera)
 	_camera.current = true

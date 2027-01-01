@@ -271,17 +271,71 @@ To make a new one, duplicate the archipelago, change it, and create a scene whos
 | `clearance_height()` | The ground or the object on top of it | Impacts of distant jets, missiles and wrecks, and squad spawns |
 | `safe_height()` | The same, with objects 50 m wider | Pullouts and low passes |
 
-**Fog** is set for High quality and the other presets scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea's reflection, clouds and ground colors are the same in every stage for now.
+**Fog** is set for High quality and the other presets scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea mirrors the stage's own sky colors. Clouds and ground textures are the same in every stage for now.
 
 **Size.** The largest supported `radius` is 12 km. These limits matter as a stage grows:
 
-- The camera draws 14 km ahead, so farther land appears suddenly at that range.
+- The camera draws 70 km ahead, so nothing appears suddenly. Haze hides most land beyond 15 km.
 - Radar and target markers reach 6 to 6.5 km, and a target is dropped at 6.8 km. On larger maps, bring squadrons in near the player.
 - Distant jets and their missiles can vanish from view once the camera is 20 km from the center on any axis.
-- The ocean covers 9 km around the player, on a stage of any size.
+- The ocean reaches 60 km around the player, on a stage of any size.
 - `resolution` should grow with `terrain_size`. The archipelago has 53 m cells.
 
-The archipelago loads in about 0.45 s on an i7-13620H, the same as before stages existed. A 24 km map at 512 cells takes 1.1 s.
+The archipelago builds in about 0.7 s on an i7-13620H, including 16,000 trees.
+
+## Land and sea
+
+**Ground.** The [terrain shader](../shaders/terrain.gdshader) blends meadow, forest, rock and sand by height and slope. Meadow, rock and sand are aerial scans, and the forest is a generated canopy. A second texture adds gullies and spurs to the lighting that the 53 m mesh is too coarse for. Far away each layer switches to a larger scale, so no pattern repeats in view.
+
+- **Forests** grow where `forest_cover()` says. The shader and [terrain.gd](../scripts/world/terrain.gd) each have a copy, so the trees stand on the forest floor. Change both together.
+- **Cells** more than 8 m under water are solid but not drawn, because the sea is opaque. This saves shading ground nobody sees.
+
+**Sea.** The [ocean shader](../shaders/ocean.gdshader) draws one looping recording of waves at four sizes. A size that has become too small to see turns into roughness, so the sea neither shimmers nor repeats from high up. Its reflection uses the same [sky function](../shaders/sky_color.gdshaderinc) as the skybox. `water_color` sets how deep the blue is and `sea_state` how rough the water is.
+
+Both sets of textures come from bake scripts that need Python, NumPy and Pillow. Let Godot reimport after running one:
+
+```powershell
+python assets/terrain/source/bake.py ground
+python assets/terrain/source/bake.py relief
+python assets/ocean/source/bake.py
+```
+
+The first downloads its scans from Poly Haven when they are missing.
+
+[Scenery check](../tests/scenery.gd) captures fixed views of the sea, the land and the sky and reports GPU time. It needs a graphical renderer. Run it alone when measuring:
+
+```powershell
+godot --path . res://tests/scenery.tscn -- --out=C:/some/folder --quality=3 --size=2560x1440
+```
+
+`--only=sea_low,land_mid` limits the views, `--hours=6.5,12,22` repeats them at other times, and `--hide=ocean` leaves a part out to see its cost.
+
+## Date and time
+
+[Daylight](../scripts/world/daylight.gd) owns the sun, the moon, the sky and the light they give. A stage works in one of two ways:
+
+- **Fixed sun.** `hour` is -1, the default. The sun stays at `sun_angles` with the stage's own colors. Every map does this today.
+- **Clock.** Set `hour`, `date`, `latitude` and `longitude`. The [ephemeris](../scripts/world/ephemeris.gd) then works out where the sun, the moon and the stars really stood, and how full the moon was.
+
+The height of the sun decides the colors. From 24 degrees up they are the stage's own. Below that they blend through the `HOURS` table in the daylight script, down to night. One light casts all shadows: the sun by day, and the moon after dark.
+
+| To do this | Use |
+| --- | --- |
+| Give a mission its own hour on a shared stage | `hour` on the root of its scene |
+| Change the hour while flying | `world.set_time(18.5)` |
+| Change the date as well | `world.daylight.set_date(2026, 12, 24, 22.0)` |
+| Let time pass | `world.daylight.clock_speed = 60.0` for an hour each minute |
+| Ask whether it is dark | `world.daylight.is_night()` or `sun_height()` |
+
+Hours are solar time at the stage's longitude, without time zones. To try one:
+
+```powershell
+godot --path . res://scenes/flight/free_flight.tscn -- --hour=18.5
+```
+
+- **Night is brighter than real**, so the ground can be read. `NIGHT_AMBIENT`, `MOON_ENERGY` and the first rows of `HOURS` set how much. Add light there rather than exposure, because the Mobile renderer has too few steps in the dark and would show bands.
+- **New effects** that are not lit by the engine must multiply daylight by the shader globals `air_sun` and `air_sky`, or they will glow at night. Things that give off light must not.
+- **Not there yet:** a menu to pick the hour, lights on aircraft and buildings, and AI pilots that see less at night.
 
 ## Aircraft handling
 
@@ -374,7 +428,7 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | Run and objectives | [Flight world](../scripts/world/flight_world.gd) builds the [stage](#stages), player, HUD, and pause overlay and handles enemy spawning and losses. [Free Flight](../scripts/world/free_flight.gd) owns the gates and practice targets. [Endless Dogfight](../scripts/world/endless_dogfight.gd) owns squadron placement, round progression, and resupply. [Mission world](../scripts/world/mission_world.gd) runs [campaign missions](#campaign-missions). `enemy_lost` reports hostile jets and `aircraft_lost` every AI jet. `_squad_poses()` and `_wing_poses()` place formations for any mode. [Global](../scripts/autoload/global.gd) stores the active jet references and run counters. [Campaign](../scripts/autoload/campaign.gd) holds the mission list, checkpoint and saved progress. |
 | Flight and camera | [Jet scene](../scenes/player/jet.tscn) wires the [flight controller](../scripts/player/jet_controller.gd), camera, collision hull, gun, launcher, sensor, and hardpoints. The controller applies [aircraft profiles](../scripts/player/aircraft_catalog.gd) to every jet and owns throttle and energy, local-axis attitude, stall recovery, High-G turns, boundary assistance, damage, crash, and respawn. [Camera rig](../scripts/player/camera_rig.gd) owns chase, cockpit, free look, target tracking, camera shake, terrain avoidance, and the crash orbit. [Jet model](../scripts/player/glb_jet_model.gd) loads the airframe and animates control surfaces, swing wings, afterburners, and vapor. |
 | Weapons and targets | [Targeting](../scripts/weapons/targeting.gd) selects and tracks contacts, tests line of sight, and accumulates seeker lock separately from tracking. [Cannon](../scripts/weapons/gun_system.gd) fires along the nose and draws tracers from alternating muzzle markers. Player rounds travel with their tracers, and `predict_impact()` places the HUD reticle. AI rounds hit instantly. [Launcher](../scripts/weapons/missile_launcher.gd) owns hardpoints, ammo, cooldown and reload. [Missile](../scripts/weapons/missile.gd) advances each physics tick and checks collision along its travel segment plus target proximity. `aim_point()` and `fuse_radius()` give jets their exhaust and a six-meter fuse, and every other target its center and 15 meters. `PLAYER_HIT_SCALE` and `ENEMY_HIT_SCALE` adjust both, along with the blast. [Balloons](../scripts/world/target_drone.gd) are bobbing practice targets with three hit points by default. |
-| Terrain and rendering | [Terrain](../scripts/world/terrain.gd) builds a [stage](#stages) from seeded islands or a heightmap, with 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player in grid-sized steps. Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
+| Terrain and rendering | [Terrain](../scripts/world/terrain.gd) builds a [stage](#stages) from seeded islands or a heightmap, with 64 render chunks, a concave collision mesh, and instanced trees. Gates, balloons, and enemy formations reuse its height sampling. [Ocean](../scripts/world/ocean.gd) follows the player out to the horizon, and [daylight](../scripts/world/daylight.gd) lights it all. See [Land and sea](#land-and-sea) and [Date and time](#date-and-time). Both modes and the menu share the [sky shader](../shaders/sky.gdshader) and the [cloud layer](../scripts/world/cloud_volume.gd), whose density also drives light buffeting and speed loss. See [Clouds](#clouds). |
 | Feedback | [HUD](../scripts/ui/hud.gd) draws flight instruments, radar, target markers and lock, weapons, messages, and score. [AudioBank](../scripts/autoload/audio_bank.gd) caches and plays sounds. See [Sound](#sound). [Explosion](../scripts/fx/explosion.gd) and [spark](../scripts/fx/spark.gd) build transient effects. |
 
 ## Clouds
@@ -451,12 +505,13 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. The [Broken Wing checks](../tests/broken_wing.gd) go through every phase and checkpoint of that mission, let an AI pilot win it, and fly the example from the mission guide. Expect `BROKEN WING RESULT fail=0`. Check every log for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, both deployments, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [daylight checks](../tests/daylight.gd) compare the sun and moon with known events, such as the eclipse of April 8, 2024, and follow the light through a whole day. Expect `DAYLIGHT RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. The [Broken Wing checks](../tests/broken_wing.gd) go through every phase and checkpoint of that mission, let an AI pilot win it, and fly the example from the mission guide. Expect `BROKEN WING RESULT fail=0`. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
 godot --headless --path . --fixed-fps 60 res://tests/large_battle.tscn
 godot --headless --path . --fixed-fps 60 res://tests/stages.tscn
+godot --headless --path . --fixed-fps 60 res://tests/daylight.tscn
 godot --headless --path . --fixed-fps 60 res://tests/missions.tscn
 godot --headless --path . --fixed-fps 60 res://tests/orders.tscn
 godot --headless --path . --fixed-fps 60 res://tests/story.tscn
@@ -464,7 +519,7 @@ godot --headless --path . --fixed-fps 60 res://tests/surface.tscn
 godot --headless --path . --fixed-fps 60 res://tests/broken_wing.tscn
 ```
 
-All eight accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, and `phases`, `retries`, `flown` or `guide` for the eighth.
+All but the daylight checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, and `phases`, `retries`, `flown` or `guide` for the eighth.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

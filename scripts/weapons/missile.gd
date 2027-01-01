@@ -221,8 +221,11 @@ func _physics_process(delta: float) -> void:
 		var hit := space.intersect_ray(query)
 		# The sea has no collision body. Rounds would otherwise burst on the seabed.
 		var surface_y: float = hit.position.y if not hit.is_empty() else global_position.y
-		if surface_y <= 0.0 and previous.y > 0.0:
-			global_position = previous.lerp(global_position, previous.y / (previous.y - global_position.y))
+		if surface_y <= 0.0:
+			if previous.y > 0.0:
+				global_position = previous.lerp(global_position, previous.y / (previous.y - global_position.y))
+			else: # It went under before it was armed.
+				global_position.y = 0.0
 			_detonate(EXPLOSION.Surface.WATER)
 		elif not hit.is_empty():
 			global_position = hit.position

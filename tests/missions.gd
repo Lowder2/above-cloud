@@ -258,6 +258,8 @@ func _failures() -> void:
 
 ## The save file, the command line and the menu.
 func _progress() -> void:
+	_erase_save() # The parts before this one finish the drill too.
+	Campaign.load_progress()
 	Campaign.clear_checkpoint()
 	Campaign.complete("drill", 500, 90.0)
 	Campaign.complete("drill", 300, 60.0)

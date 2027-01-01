@@ -6,9 +6,11 @@ const STAGE := preload("res://scripts/world/stage.gd")
 const OBSTACLES := preload("res://scripts/world/obstacle_map.gd")
 
 const CHUNKS_PER_AXIS := 8
-const TREE_CHUNKS := 4
+const TREE_CHUNKS := 8
 
 const SEABED := -65.0
+## The sea is opaque, so ground this far below the deepest wave trough is never drawn.
+const HIDDEN := -8.0
 
 var stage: STAGE
 var _macro := FastNoiseLite.new()
@@ -17,6 +19,8 @@ var _detail := FastNoiseLite.new()
 var _coast := FastNoiseLite.new()
 var _obstacles: OBSTACLES # Null when the stage has no solid objects.
 var _map := PackedFloat32Array() # Heights at the mesh corners, for heightmap stages only.
+var _corners := PackedFloat32Array() # The same once the mesh is built, for every stage.
+var _relief: Image
 ## No ground or solid object rises above this height, so higher aircraft can skip terrain checks.
 var summit := 0.0
 
@@ -127,6 +131,8 @@ func _map_height(x: float, z: float) -> float:
 
 
 func _corner_height(xi: int, zi: int) -> float:
+	if not _corners.is_empty():
+		return _corners[zi * (stage.resolution + 1) + xi]
 	if not _map.is_empty():
 		return _map[zi * (stage.resolution + 1) + xi]
 	var step := stage.terrain_size / stage.resolution
@@ -159,6 +165,12 @@ func _island_height(x: float, z: float) -> float:
 	return height
 
 
+## Heights at the corners of the mesh, for the coast in ocean.gdshader.
+func height_texture() -> ImageTexture:
+	var side := stage.resolution + 1
+	return ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_RF, _corners.to_byte_array()))
+
+
 func _build() -> void:
 	var resolution := stage.resolution
 	var step := stage.terrain_size / resolution
@@ -172,9 +184,13 @@ func _build() -> void:
 			heights[zi * stride + xi] = _corner_height(xi, zi)
 			summit = maxf(summit, heights[zi * stride + xi])
 	summit += 25.0 # Allow for peaks between samples.
+	_corners = heights
 
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/terrain.gdshader")
+	material.set_shader_parameter("ground_color", preload("res://assets/terrain/ground_color.webp"))
+	material.set_shader_parameter("ground_surface", preload("res://assets/terrain/ground_surface.webp"))
+	material.set_shader_parameter("relief", preload("res://assets/terrain/relief.png"))
 
 	var chunk_res := resolution / CHUNKS_PER_AXIS
 	var collision_faces := PackedVector3Array()
@@ -190,12 +206,9 @@ func _build() -> void:
 			var c_stride := chunk_res + 1
 			var c_verts := PackedVector3Array()
 			var c_norms := PackedVector3Array()
-			var c_uvs := PackedVector2Array()
 			var c_indices := PackedInt32Array()
 			c_verts.resize(c_stride * c_stride)
 			c_norms.resize(c_stride * c_stride)
-			c_uvs.resize(c_stride * c_stride)
-			c_indices.resize(chunk_res * chunk_res * 6)
 
 			for lz in c_stride:
 				var gz := z0 + lz
@@ -206,14 +219,12 @@ func _build() -> void:
 					var z := -half + gz * step
 					var h := heights[gz * stride + gx]
 					c_verts[ci] = Vector3(x, h, z)
-					c_uvs[ci] = Vector2(float(gx) / resolution, float(gz) / resolution)
 					var h_l := heights[gz * stride + maxi(gx - 1, 0)]
 					var h_r := heights[gz * stride + mini(gx + 1, resolution)]
 					var h_b := heights[maxi(gz - 1, 0) * stride + gx]
 					var h_f := heights[mini(gz + 1, resolution) * stride + gx]
 					c_norms[ci] = Vector3(h_l - h_r, step * 2.0, h_b - h_f).normalized()
 
-			var ii := 0
 			for lz in chunk_res:
 				for lx in chunk_res:
 					var i := lz * c_stride + lx
@@ -222,26 +233,23 @@ func _build() -> void:
 					var b := i + 1
 					var c := i + c_stride
 					var d := i + c_stride + 1
-					c_indices[ii] = a
-					c_indices[ii + 1] = b
-					c_indices[ii + 2] = c
-					c_indices[ii + 3] = b
-					c_indices[ii + 4] = d
-					c_indices[ii + 5] = c
+					# The seabed stays solid but is only drawn where it could show.
+					if maxf(maxf(c_verts[a].y, c_verts[b].y), maxf(c_verts[c].y, c_verts[d].y)) > HIDDEN:
+						c_indices.append_array([a, b, c, b, d, c])
 					collision_faces[face_idx] = c_verts[a]
 					collision_faces[face_idx + 1] = c_verts[b]
 					collision_faces[face_idx + 2] = c_verts[c]
 					collision_faces[face_idx + 3] = c_verts[b]
 					collision_faces[face_idx + 4] = c_verts[d]
 					collision_faces[face_idx + 5] = c_verts[c]
-					ii += 6
 					face_idx += 6
 
+			if c_indices.is_empty():
+				continue
 			var arrays: Array = []
 			arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX] = c_verts
 			arrays[Mesh.ARRAY_NORMAL] = c_norms
-			arrays[Mesh.ARRAY_TEX_UV] = c_uvs
 			arrays[Mesh.ARRAY_INDEX] = c_indices
 
 			var mesh := ArrayMesh.new()
@@ -266,6 +274,27 @@ func _build() -> void:
 	_scatter_trees()
 
 
+## A share of the forest from 0 to 1. Matches forest_cover() in terrain.gdshader.
+func forest_cover(x: float, z: float, height: float, steep: float) -> float:
+	var cover := smoothstep(9.0, 18.0, height) * (1.0 - smoothstep(0.30, 0.46, steep))
+	if cover <= 0.0:
+		return 0.0
+	return cover * smoothstep(0.46, 0.56, _relief_at(x / 5300.0, z / 5300.0) * 0.6 + _relief_at(z / 1730.0 + 0.3, x / 1730.0 + 0.3) * 0.4)
+
+
+func _relief_at(u: float, v: float) -> float:
+	var size := _relief.get_size()
+	var at := Vector2(u, v) * Vector2(size) - Vector2(0.5, 0.5)
+	var cell := Vector2i(at.floor())
+	var f := at - Vector2(cell)
+	var x0 := posmod(cell.x, size.x)
+	var y0 := posmod(cell.y, size.y)
+	var x1 := (x0 + 1) % size.x
+	var y1 := (y0 + 1) % size.y
+	return lerpf(lerpf(_relief.get_pixel(x0, y0).b, _relief.get_pixel(x1, y0).b, f.x),
+		lerpf(_relief.get_pixel(x0, y1).b, _relief.get_pixel(x1, y1).b, f.x), f.y)
+
+
 func _scatter_trees() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = stage.tree_seed
@@ -274,78 +303,92 @@ func _scatter_trees() -> void:
 	for b in buckets.size():
 		buckets[b] = []
 
+	# Drawing from the cells above the beach wastes no attempts on the sea.
+	var resolution := stage.resolution
+	var step := stage.terrain_size / resolution
 	var half := stage.terrain_size * 0.5
+	var land := PackedInt32Array()
+	for zi in resolution:
+		for xi in resolution:
+			var middle := Vector2(xi + 0.5, zi + 0.5) * step - Vector2(half, half)
+			if _corners[zi * (resolution + 1) + xi] > 7.0 and maxf(absf(middle.x), absf(middle.y)) < stage.tree_area:
+				land.append(zi * resolution + xi)
+	if land.is_empty():
+		return
+	_relief = preload("res://assets/terrain/relief.png").get_image()
 	var bucket_size := stage.terrain_size / TREE_CHUNKS
 	var placed := 0
-	var attempts := 0
-	while placed < stage.tree_count and attempts < 40000:
-		attempts += 1
-		var x := rng.randf_range(-stage.tree_area, stage.tree_area)
-		var z := rng.randf_range(-stage.tree_area, stage.tree_area)
-		var y := sample_height(x, z)
+	for attempt in stage.tree_count * 8:
+		if placed >= stage.tree_count:
+			break
+		var cell := land[rng.randi_range(0, land.size() - 1)]
+		var x := (cell % resolution + rng.randf()) * step - half
+		var z := (cell / resolution + rng.randf()) * step - half
+		var y := surface_height(x, z)
 		if y < 7.0 or y > 720.0:
 			continue
-		var slope := absf(sample_height(x + 12.0, z) - y) + absf(sample_height(x, z + 12.0) - y)
-		if slope > 8.5:
+		var steep := Vector2(surface_height(x + 12.0, z) - y, surface_height(x, z + 12.0) - y).length() / 12.0
+		# A few stand alone in the meadows.
+		if steep > 0.5 or rng.randf() > maxf(forest_cover(x, z, y, steep), 0.05):
 			continue
-		var scale := rng.randf_range(1.1, 2.6)
-		var basis := Basis.IDENTITY.rotated(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale)
+		var size := rng.randf_range(0.8, 1.7)
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size, size * rng.randf_range(0.85, 1.25), size))
 		var bx := clampi(int((x + half) / bucket_size), 0, TREE_CHUNKS - 1)
 		var bz := clampi(int((z + half) / bucket_size), 0, TREE_CHUNKS - 1)
 		buckets[bz * TREE_CHUNKS + bx].append(Transform3D(basis, Vector3(x, y - 0.4, z)))
 		placed += 1
 
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.22
-	trunk_mesh.bottom_radius = 0.4
-	trunk_mesh.height = 3.2
-	var trunk_material := StandardMaterial3D.new()
-	trunk_material.albedo_color = Color(0.20, 0.15, 0.10)
-	trunk_material.roughness = 0.95
-
-	var cone_mesh := CylinderMesh.new()
-	cone_mesh.top_radius = 0.02
-	cone_mesh.bottom_radius = 2.0
-	cone_mesh.height = 7.5
-	cone_mesh.radial_segments = 7
-	var leaf_material := StandardMaterial3D.new()
-	leaf_material.albedo_color = Color(0.12, 0.26, 0.14)
-	leaf_material.roughness = 0.9
-
-	# Build one MultiMesh pair per non-empty bucket with distance culling.
-	for b in buckets.size():
-		var placements: Array = buckets[b]
+	var tree := _tree_mesh()
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/tree.gdshader")
+	for placements in buckets:
 		if placements.is_empty():
 			continue
-
-		var trunk_multimesh := MultiMesh.new()
-		trunk_multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		trunk_multimesh.mesh = trunk_mesh
-		trunk_multimesh.instance_count = placements.size()
+		var trees := MultiMesh.new()
+		trees.transform_format = MultiMesh.TRANSFORM_3D
+		trees.mesh = tree
+		trees.instance_count = placements.size()
 		for i in placements.size():
-			trunk_multimesh.set_instance_transform(i, placements[i])
-		var trunk_visual := MultiMeshInstance3D.new()
-		trunk_visual.multimesh = trunk_multimesh
-		trunk_visual.material_override = trunk_material
-		trunk_visual.visibility_range_end = 2800.0
-		trunk_visual.visibility_range_end_margin = 350.0
-		trunk_visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		trunk_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(trunk_visual)
+			trees.set_instance_transform(i, placements[i])
+		var visual := MultiMeshInstance3D.new()
+		visual.multimesh = trees
+		visual.material_override = material
+		visual.visibility_range_end = 2800.0
+		visual.visibility_range_end_margin = 350.0
+		visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(visual)
 
-		var leaf_multimesh := MultiMesh.new()
-		leaf_multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		leaf_multimesh.mesh = cone_mesh
-		leaf_multimesh.instance_count = placements.size()
-		for i in placements.size():
-			var t: Transform3D = placements[i]
-			t.origin += Vector3(0, 4.4, 0)
-			leaf_multimesh.set_instance_transform(i, t)
-		var leaf_visual := MultiMeshInstance3D.new()
-		leaf_visual.multimesh = leaf_multimesh
-		leaf_visual.material_override = leaf_material
-		leaf_visual.visibility_range_end = 2800.0
-		leaf_visual.visibility_range_end_margin = 350.0
-		leaf_visual.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		leaf_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(leaf_visual)
+
+## A trunk under three skirts of branches, in one mesh. Alpha is how open a spot is to the sky.
+static func _tree_mesh() -> ArrayMesh:
+	const SIDES := 7
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	# Bottom radius and height, top radius and height, then the colors there.
+	var parts := [
+		[0.34, 0.0, 0.24, 1.8, Color(0.075, 0.052, 0.034, 0.5), Color(0.055, 0.040, 0.028, 0.3)],
+		[2.05, 1.3, 0.55, 4.5, Color(0.026, 0.043, 0.019, 0.95), Color(0.008, 0.015, 0.007, 0.35)],
+		[1.60, 3.5, 0.35, 6.6, Color(0.029, 0.048, 0.021, 1.0), Color(0.010, 0.018, 0.008, 0.45)],
+		[1.05, 5.7, 0.0, 9.0, Color(0.033, 0.054, 0.023, 1.0), Color(0.040, 0.064, 0.027, 1.0)],
+	]
+	for part: Array in parts:
+		var rise: float = (part[0] - part[2]) / (part[3] - part[1])
+		for side in SIDES:
+			var from := TAU * side / SIDES
+			var to := TAU * (side + 1) / SIDES
+			var corners := [[from, 0], [to, 0], [from, 1], [to, 0], [to, 1], [from, 1]]
+			for corner: Array in corners.slice(0, 3) if part[2] == 0.0 else corners:
+				var out := Vector3(cos(corner[0]), 0.0, sin(corner[0]))
+				vertices.append(out * part[corner[1] * 2] + Vector3.UP * part[corner[1] * 2 + 1])
+				normals.append((out + Vector3.UP * (rise + 0.25)).normalized())
+				colors.append(part[4 + corner[1]])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh

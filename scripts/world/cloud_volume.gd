@@ -54,6 +54,7 @@ var _settled := 0
 var _last_eye := Vector3.ZERO
 var _last_basis := Basis.IDENTITY
 var _last_slope := Vector2.ONE
+var _lit_from := Vector3.UP
 
 
 func _ready() -> void:
@@ -232,9 +233,16 @@ func forget_history() -> void:
 	_settled = 0
 
 
-func set_lighting(sun_direction: Vector3, sun_color := Color(1.0, 0.93, 0.83)) -> void:
-	RenderingServer.global_shader_parameter_set("cloud_sun", sun_direction.normalized())
+## direct and ambient compare the light to full day. After dark, the light comes from the moon.
+func set_lighting(sun_direction: Vector3, sun_color: Color, direct := Color.WHITE, ambient := Color.WHITE) -> void:
+	var toward := sun_direction.normalized()
+	RenderingServer.global_shader_parameter_set("cloud_sun", toward)
 	_material.set_shader_parameter("sun_color", sun_color)
+	_material.set_shader_parameter("sun_light", Vector3(direct.r, direct.g, direct.b))
+	_material.set_shader_parameter("sky_light", Vector3(ambient.r, ambient.g, ambient.b))
+	if _lit_from.angle_to(toward) > 0.05:
+		forget_history() # Old frames show the light from the other side.
+		_lit_from = toward
 
 
 func set_quality(level: int) -> void:

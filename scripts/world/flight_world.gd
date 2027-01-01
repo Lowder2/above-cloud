@@ -17,20 +17,23 @@ const POSITION_READOUT := preload("res://scripts/ui/position_readout.gd")
 const SURFACE_UNIT := preload("res://scripts/surface/surface_unit.gd")
 const AIR_BATTLE := preload("res://scripts/world/air_battle.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
+const DAYLIGHT := preload("res://scripts/world/daylight.gd")
 
 ## Share of the stage's fog at Low to Ultra quality.
 const FOG_QUALITY := [0.34 / 0.19, 0.25 / 0.19, 1.0, 0.15 / 0.19]
 # Finger-four, leader first. Metres to the side of and behind the leader.
 const WING_FORMATION: Array[Vector2] = [Vector2.ZERO, Vector2(-110, 90), Vector2(110, 90), Vector2(220, 180)]
-const JET_FOG_TINT := 1.22 # Other jets fade into slightly brighter haze than the scenery.
 
 @export var mode_name: String
 @export var stage: STAGE = preload("res://stages/archipelago.tres")
+## Overrides the hour of the stage, so missions can share one. Below 0 the stage decides.
+@export_range(-1.0, 24.0, 0.05) var hour := -1.0
 
 var jet: Node3D
 var hud: CanvasLayer
 var pause_menu: CanvasLayer
 var battle: AIR_BATTLE
+var daylight: DAYLIGHT
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
 var environment: Environment
@@ -64,15 +67,11 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = preload("res://shaders/sky.gdshader")
-	sky_material.set_shader_parameter("zenith_color", stage.zenith_color)
-	sky_material.set_shader_parameter("horizon_color", stage.horizon_color)
-	sky_material.set_shader_parameter("haze_color", stage.fog_color)
 	sky.sky_material = sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = stage.ambient_energy
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
 	environment.tonemap_exposure = 1.02
@@ -81,7 +80,6 @@ func _build_environment() -> void:
 	environment.glow_bloom = 0.08
 	environment.glow_hdr_threshold = 1.05
 	environment.fog_enabled = true
-	environment.fog_light_color = stage.fog_color
 	environment.fog_light_energy = 0.9
 	environment.fog_density = stage.fog_density
 	environment.fog_aerial_perspective = 0.75
@@ -94,10 +92,9 @@ func _build_environment() -> void:
 	world_environment.environment = environment
 	add_child(world_environment)
 
-	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = stage.sun_angles
-	sun.light_color = stage.sun_color
-	sun.light_energy = stage.sun_energy
+	daylight = DAYLIGHT.new(stage, environment, sky_material)
+	add_child(daylight)
+	sun = daylight.sun
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 3200.0
@@ -107,10 +104,6 @@ func _build_environment() -> void:
 	sun.shadow_bias = 0.05
 	sun.shadow_normal_bias = 1.1
 	sun.shadow_opacity = 1.0
-	add_child(sun)
-	# Keep the visible sun disc, cloud lighting and shadows on one direction.
-	sky_material.set_shader_parameter("sun_direction", sun.global_basis.z.normalized())
-	sky_material.set_shader_parameter("sun_color", stage.sun_disc_color)
 
 	probe = ReflectionProbe.new()
 	probe.size = stage.probe_size
@@ -122,6 +115,7 @@ func _build_environment() -> void:
 	probe.origin_offset = Vector3.ZERO
 	probe.cull_mask &= ~CLOUD_VOLUME.RENDER_LAYER
 	add_child(probe)
+	daylight.probes.append(probe)
 
 
 func _build_world() -> void:
@@ -130,12 +124,31 @@ func _build_world() -> void:
 	add_child(terrain)
 
 	ocean = OCEAN.new()
-	ocean.stage = stage
+	ocean.set_shore(terrain.height_texture(), stage.terrain_size)
 	add_child(ocean)
 
 	clouds = CLOUD_VOLUME.new()
 	add_child(clouds)
-	clouds.set_lighting(sun.global_basis.z)
+	daylight.ocean = ocean
+	daylight.clouds = clouds
+	_start_clock()
+
+
+func _start_clock() -> void:
+	var start := hour
+	# To try any hour: godot --path . res://scenes/flight/free_flight.tscn -- --hour=18.5
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--hour="):
+			start = argument.trim_prefix("--hour=").to_float()
+	if start >= 0.0:
+		daylight.set_time(start)
+	else:
+		daylight.refresh()
+
+
+## Move the clock to an hour of the day. The sun, moon, stars and all light follow.
+func set_time(to_hour: float) -> void:
+	daylight.set_time(to_hour)
 
 
 func _build_jet() -> void:
@@ -144,6 +157,7 @@ func _build_jet() -> void:
 	jet.cloud_volume = clouds
 	jet.get_node("ReflectionProbe").cull_mask &= ~CLOUD_VOLUME.RENDER_LAYER
 	add_child(jet)
+	daylight.probes.append(jet.get_node("ReflectionProbe"))
 	jet.spawn_transform = stage.spawn_pose()
 	jet.global_transform = jet.spawn_transform
 	jet.crashed.connect(_on_jet_crashed)
@@ -309,6 +323,7 @@ func _on_jet_respawned() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	Global.jet = jet
 	Global.registry = jet
+	clouds.forget_history() # The view jumps back to the start.
 
 
 func on_quality_changed(level: int) -> void:
@@ -319,5 +334,4 @@ func on_quality_changed(level: int) -> void:
 	if environment:
 		environment.glow_enabled = level > 0
 		environment.fog_density = stage.fog_density * FOG_QUALITY[clampi(level, 0, 3)]
-		var tint := stage.fog_color.srgb_to_linear() * JET_FOG_TINT
-		RenderingServer.global_shader_parameter_set("jet_fog_air", Vector4(tint.r, tint.g, tint.b, environment.fog_density))
+		daylight.refresh_fog()

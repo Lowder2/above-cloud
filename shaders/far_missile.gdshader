@@ -28,6 +28,6 @@ void vertex() {
 
 void fragment() {
 	float motor = 1.0 - smoothstep(0.0, 0.014, COLOR.x);
-	ALBEDO = mix(vec3(0.46, 0.47, 0.49), vec3(4.0, 2.0, 0.7), motor);
+	ALBEDO = mix(vec3(0.46, 0.47, 0.49) * (air_sun * 0.55 + air_sky * 0.45), vec3(4.0, 2.0, 0.7), motor);
 	ALPHA = COLOR.y * mix(0.42 * pow(1.0 - COLOR.x, 1.5), 1.0, motor);
 }

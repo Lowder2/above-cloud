@@ -88,7 +88,7 @@ void fragment() {
 		float density = smoothstep(0.0, 0.55, shape * mix(0.75, 1.15, gust) * (0.35 + 0.85 * level) - (1.0 - noise) * mix(0.75, 0.46, level));
 		float absorbed = clear * (1.0 - exp(-density * 2.5 * stride));
 		float lit = clamp(0.45 + 0.4 * height + (noise - 0.5) * 0.8, 0.0, 1.0);
-		color += (vec3(1.0, 0.95, 0.88) * light.x * lit * glow + vec3(0.36, 0.44, 0.55) * (0.6 + 0.4 * lit)) * absorbed;
+		color += (vec3(1.0, 0.95, 0.88) * air_sun * light.x * lit * glow + vec3(0.36, 0.44, 0.55) * air_sky * (0.6 + 0.4 * lit)) * absorbed;
 		clear -= absorbed;
 	}
 	float shown = light.y * 0.86;

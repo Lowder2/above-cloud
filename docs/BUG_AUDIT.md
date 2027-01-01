@@ -28,7 +28,7 @@
 
 - **Reproduction:** Hold right roll, trigger a sea-level crash, release the control while dead, then wait for automatic respawn. The jet rolled about 12.5° after respawning with no input.
 - **Cause:** [Respawn](../scripts/player/jet_controller.gd#L394) restores the spawn transform and linear velocity but leaves the smoothed pitch, roll, and yaw rates intact. The next physics ticks apply those rates until they decay.
-- **Fix direction:** Reset the attitude rates and command state on respawn. Verify each control axis with input released before recovery.
+- **Fixed:** Respawning now clears the pitch, roll and yaw rates.
 
 ## Verification baseline
 

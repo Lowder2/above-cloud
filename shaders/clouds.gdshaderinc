@@ -6,6 +6,8 @@ global uniform sampler2D cloud_weather : repeat_enable, filter_linear;
 global uniform vec3 cloud_drift;
 global uniform vec3 cloud_sun; // Unit vector towards the sun.
 global uniform float cloud_amount; // 0 when the scene has no clouds.
+global uniform vec3 air_sun; // Direct light and sky light compared to full day, for smoke and vapor.
+global uniform vec3 air_sky;
 
 const float CLOUD_BOTTOM = 1350.0;
 const float CLOUD_TOP = 3100.0;
