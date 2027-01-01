@@ -7,6 +7,8 @@ extends Node3D
 ##   update_trails(body_level, tip_level, exhaust_level, delta)
 ##   clear_trails()
 ##   set_team(team)
+##   add_bullet_hole(at, course)
+##   clear_bullet_holes()
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const AFTERBURNER_SHADER := preload("res://shaders/afterburner.gdshader")
@@ -15,6 +17,9 @@ const WING_VAPOR_SHADER := preload("res://shaders/wing_vapor.gdshader")
 const HULL_SHADER := preload("res://shaders/jet_hull.gdshader")
 const SPARK_SHADER := preload("res://shaders/jet_spark.gdshader")
 const FAR_MESH := preload("res://scripts/world/far_jet_mesh.gd")
+const BULLET_HOLES := preload("res://scripts/fx/bullet_holes.gd")
+const HOLE_SEARCH := 8.0 # Metres before and behind the place a round struck.
+const HOLE_TRIES := 6
 const TRAIL_HISTORY := 0.55
 const OCCLUSION_IN_SUN := 0.4 # How much baked occlusion also dims direct light. Real shadows do the rest.
 # AI jets leave longer, denser wingtip trails. Sampling them less often keeps them cheap.
@@ -72,6 +77,9 @@ var _painted: Array[MeshInstance3D] = []
 var _spark: MeshInstance3D
 static var _hulls := {} # Imported material to its jet_hull counterpart.
 static var _spark_mesh: ArrayMesh
+
+var _holes: Dictionary[MeshInstance3D, BULLET_HOLES] = {} # On each part that has any.
+static var _hole_rng := RandomNumberGenerator.new() # Keeps the show out of the gameplay rolls.
 
 # Vapor & exhaust trails
 class TrailSample:
@@ -217,6 +225,63 @@ func _inspect_nodes(root: Node) -> void:
 		if node is MeshInstance3D:
 			var mi := node as MeshInstance3D
 			_polish_mesh_instance(mi)
+
+
+## Marks the paint near the place a round struck, and returns where. Both are in the aircraft's
+## space. Rounds from straight behind would only mark the nozzles, so they are spread along the
+## airframe and over its upper and lower sides. Others stay on the side they came from.
+func add_bullet_hole(at: Vector3, course: Vector3) -> Vector3:
+	var boxes := CATALOG.hull_boxes(aircraft_spec)
+	for i in HOLE_TRIES:
+		var along := absf(course.z)
+		var spot := at + course * _hole_rng.randf_range(0.0, 10.0) * along
+		spot += Vector3(_hole_rng.randfn(0.0, 1.4) * along, 0.0, _hole_rng.randfn(0.0, 1.5))
+		var nearest := Vector3.INF
+		for box in boxes:
+			var inside := spot.clamp(box.position, box.end)
+			if inside.distance_squared_to(spot) < nearest.distance_squared_to(spot):
+				nearest = inside
+		var side := signf(course.y) if absf(course.y) > 0.2 else (-1.0 if _hole_rng.randf() < 0.7 else 1.0)
+		var into := (course * Vector3(1.0, 1.0, 0.4) + Vector3(0.0, side * along, 0.0)).normalized()
+		var hit := _find_paint(nearest - into * HOLE_SEARCH, nearest + into * HOLE_SEARCH)
+		if hit.is_empty() or hit.normal.dot(into) > -0.35:
+			continue # Too flat, where a hole would stick out over an edge.
+		var part: MeshInstance3D = hit.part
+		if not _holes.has(part):
+			_holes[part] = BULLET_HOLES.new()
+			part.add_child(_holes[part])
+		_holes[part].add(_local_transform_to_self(part).affine_inverse(), hit.position, hit.normal, _hole_rng)
+		return hit.position
+	return at
+
+
+## The first painted surface on a line, in the aircraft's space.
+func _find_paint(from: Vector3, to: Vector3) -> Dictionary:
+	var best := {}
+	var nearest := INF
+	for part in _painted:
+		if _gear_down and _gear_down.is_ancestor_of(part):
+			continue
+		var pose := _local_transform_to_self(part)
+		var into := pose.affine_inverse()
+		if part.mesh.get_aabb().intersects_segment(into * from, into * to) == null:
+			continue
+		var hit := part.mesh.generate_triangle_mesh().intersect_segment(into * from, into * to)
+		if hit.is_empty():
+			continue
+		var place: Vector3 = pose * (hit.position as Vector3)
+		if from.distance_to(place) < nearest:
+			nearest = from.distance_to(place)
+			var normal := (pose.basis.inverse().transposed() * (hit.normal as Vector3)).normalized()
+			if normal.dot(to - from) > 0.0:
+				normal = -normal
+			best = {"part": part, "position": place, "normal": normal}
+	return best
+
+
+func clear_bullet_holes() -> void:
+	for holes: BULLET_HOLES in _holes.values():
+		holes.clear()
 
 
 func has_gear() -> bool:

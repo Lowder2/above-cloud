@@ -1,7 +1,7 @@
 extends Node3D
 ## Cannon with tracers, limited only by its ammunition, which never runs out for AI jets.
-## The player's rounds take time to arrive and the HUD predicts where they land. AI rounds
-## hit at once.
+## The player's rounds take time to arrive and the HUD predicts where they land. Whether an AI
+## round hits is settled as it is fired, but it does its damage when its tracer arrives.
 
 signal ammo_changed(count: int)
 
@@ -12,8 +12,8 @@ const MAX_AMMO := 2400
 const FIRE_INTERVAL := 0.055
 const MAX_RANGE := 3200.0
 const RETICLE_RANGE := 2000.0
-const ROUND_SPEED := 1800.0
-const TARGET_HIT_RADIUS := 10.5 # For jets and balloons.
+const ROUND_SPEED := TRACER.ROUND_SPEED
+const LEAD_RANGE := 1500.0
 const NEAR_MISS_RADIUS := 45.0
 const DAMAGE := 1.0
 const ENEMY_DAMAGE := 0.6
@@ -153,9 +153,18 @@ func far_fire(delta: float) -> void:
 		if not is_instance_valid(target) or target.dead:
 			return
 		var forward: Vector3 = -jet.global_basis.z
-		var offset: Vector3 = TARGET.hull_point(target, jet.global_position, jet.global_position + forward * MAX_RANGE) - jet.global_position
-		if offset.dot(forward) > 0.0 and offset.cross(forward).length() < target.hit_radius:
-			target.take_damage(_damage(target))
+		var from: Vector3 = jet.global_position
+		var offset: Vector3 = target.current_position() - from
+		if offset.dot(forward) <= 0.0:
+			continue
+		var at: Variant = TARGET.strike_point(target, from, from + forward * MAX_RANGE)
+		if at != null:
+			TARGET.land_round(target, _damage(target), _spot_on(target, at), forward)
+
+
+## A point in the target's own space.
+func _spot_on(target: Node3D, at: Vector3) -> Vector3:
+	return at * Transform3D(target.global_basis, target.current_position())
 
 
 ## An AI jet draws a fresh stock after its last round, as every jet does with missiles.
@@ -186,7 +195,7 @@ func predict_impact(target: Node3D) -> Vector3:
 	var distance := from.distance_to(target_pos)
 	for i in 4:
 		var time := distance / ROUND_SPEED
-		lead = target.path_ahead(time) if target.is_aircraft else target.velocity * time
+		lead = TRACER.lead(target, time) - target_pos
 		distance = from.distance_to(target_pos + lead)
 	return from + aim.direction * distance - lead
 
@@ -197,7 +206,7 @@ func _step_rounds(delta: float) -> void:
 	for shot in _rounds:
 		bounds = bounds.expand(shot.from + shot.direction * shot.travelled)
 		bounds = bounds.expand(shot.from + shot.direction * minf(shot.travelled + step, shot.reach))
-	bounds = bounds.grow(TARGET_HIT_RADIUS)
+	bounds = bounds.grow(TARGET.JET_REACH)
 	var targets: Array[Node3D] = []
 	for node in get_tree().get_nodes_in_group(jet.target_group):
 		var area := bounds if node.is_aircraft else bounds.grow(node.hit_radius + node.half_length)
@@ -215,21 +224,20 @@ func _step_rounds(delta: float) -> void:
 			# An earlier round may have destroyed it. Ignore targets behind the gun.
 			if not is_instance_valid(node) or not node.alive:
 				continue
-			var hull := TARGET.hull_point(node, start, end)
-			if (hull - shot.from).dot(shot.direction) <= 0.0:
+			if (TARGET.hull_point(node, start, end) - shot.from).dot(shot.direction) <= 0.0:
 				continue
-			var closest := Geometry3D.get_closest_point_to_segment(hull, start, end)
-			if closest.distance_to(hull) <= node.hit_radius \
-					and (struck == null or closest.distance_squared_to(start) < strike.distance_squared_to(start)):
+			# Jets have yet to move this step, and cover several metres in it.
+			var drift: Vector3 = node.velocity * delta if node.is_aircraft else Vector3.ZERO
+			var at: Variant = TARGET.strike_point(node, start, end - drift)
+			if at != null and (struck == null or start.distance_squared_to(at) < start.distance_squared_to(strike)):
 				struck = node
-				strike = closest
+				strike = at
 		if struck:
 			_rounds.remove_at(i)
 			if is_instance_valid(shot.tracer):
 				shot.tracer.queue_free()
-			struck.take_damage(_damage(struck))
+			TARGET.land_round(struck, _damage(struck), _spot_on(struck, strike), shot.direction)
 			AudioBank.play_ui("hit", 0.08, -9.0)
-			_spawn_spark(strike, Vector3.UP)
 		elif shot.travelled >= shot.reach:
 			_rounds.remove_at(i)
 			if not shot.ground.is_empty():
@@ -258,9 +266,8 @@ func _fire() -> void:
 	var end_pos := from + dir * MAX_RANGE
 
 	# Raycast terrain/world first so rounds don't pass through solid cover.
-	# Aircraft can move before a player round arrives, so only terrain is checked now.
-	var mask: int = jet.weapon_mask if jet.pilot else 1
-	var query := PhysicsRayQueryParameters3D.create(from, end_pos, mask, [jet.get_rid()])
+	# Aircraft have a finer hull than their collision box, and can move before a player round arrives.
+	var query := PhysicsRayQueryParameters3D.create(from, end_pos, 1)
 	var hit := space.intersect_ray(query)
 	var hit_target: Node3D = null
 	if not hit.is_empty():
@@ -268,38 +275,39 @@ func _fire() -> void:
 		if hit.collider.is_in_group(jet.target_group):
 			hit_target = hit.collider
 
-	# Generous arcade gun hitbox check along the firing segment against targets.
 	if jet.pilot and hit_target == null:
 		var best_dist := from.distance_to(end_pos)
 		for node in get_tree().get_nodes_in_group(jet.target_group):
 			if not is_instance_valid(node) or node.get("alive") == false:
 				continue
-			var target_pos := TARGET.hull_point(node, from, end_pos)
 			# The segment's start cap can otherwise count targets behind the gun.
-			if (target_pos - from).dot(forward) <= 0.0:
+			if (TARGET.hull_point(node, from, end_pos) - from).dot(forward) <= 0.0:
 				continue
-			var closest := Geometry3D.get_closest_point_to_segment(target_pos, from, end_pos)
-			if closest.distance_to(target_pos) <= node.hit_radius:
-				var d := from.distance_to(closest)
-				if d < best_dist:
-					best_dist = d
-					hit_target = node
-					end_pos = closest
-
-	if hit_target != null and is_instance_valid(hit_target):
-		hit_target.take_damage(_damage(hit_target))
-		_spawn_spark(end_pos, Vector3.UP)
-	elif jet.pilot and not hit.is_empty():
-		_strike_ground(hit)
-	if jet.pilot:
-		_crack_past_camera(from, end_pos)
+			var at: Variant = TARGET.strike_point(node, from, end_pos)
+			if at != null and from.distance_to(at) < best_dist:
+				best_dist = from.distance_to(at)
+				hit_target = node
+				end_pos = at
 
 	var muzzle := _next_muzzle()
 	var start := muzzle.global_position
+	if jet.pilot and hit_target:
+		var tracer := TRACER.new()
+		get_tree().current_scene.add_child(tracer)
+		var spot := _spot_on(hit_target, end_pos)
+		tracer.chase(start, hit_target, spot, _damage(hit_target), start.distance_to(end_pos) / ROUND_SPEED)
+		_crack_past_camera(from, end_pos)
+		_show_shot(muzzle)
+		return
+	if jet.pilot and not hit.is_empty():
+		_strike_ground(hit)
+	elif jet.pilot:
+		end_pos = _lead_miss(from, dir)
 	var travel := (end_pos - start).normalized()
 	var distance := start.distance_to(end_pos)
 	if jet.pilot:
-		_spawn_tracer(start, travel, distance, clampf(distance / 1150.0, 0.08, 1.8))
+		_crack_past_camera(from, end_pos)
+		_spawn_tracer(start, travel, distance, distance / ROUND_SPEED)
 	else:
 		var shot := Round.new()
 		shot.from = from
@@ -309,6 +317,18 @@ func _fire() -> void:
 		shot.tracer = _spawn_tracer(start, travel, distance, distance / ROUND_SPEED)
 		_rounds.append(shot)
 	_show_shot(muzzle)
+
+
+## AI jets aim at where their target is, not where it will be once a round arrives. A miss is
+## drawn just as far off the target as it was, but at that later place, like the hits are.
+func _lead_miss(from: Vector3, dir: Vector3) -> Vector3:
+	var prey: Variant = jet.targeting.tracked
+	if is_instance_valid(prey) and prey.alive:
+		var distance: float = (prey.current_position() - from).dot(dir)
+		if distance > 0.0 and distance < LEAD_RANGE:
+			var drift: Vector3 = TRACER.lead(prey, distance / ROUND_SPEED) - prey.current_position()
+			dir = (dir * distance + drift).normalized()
+	return from + dir * MAX_RANGE
 
 
 ## A round that streaks close past the player and never hurts. It costs no ammunition.

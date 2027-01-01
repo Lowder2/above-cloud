@@ -76,6 +76,9 @@ const BREAK_ACT_CHANCE := 0.5
 const PUSH_ANGLE := 0.3
 const PULL_UNTIL := 0.12
 const ASTERN := Vector2(2.4, 2.9) # Too far behind to be worth a roll first. Just pull.
+## Outside orders and preset moves, wings are leveled in full below the first turn rate, in
+## radians per second, and not at all above the second. A turn needs its bank.
+const STRAIGHT := Vector2(0.04, 0.15)
 
 ## Harmless bursts past the player while an enemy chases them, for show.
 const PAST_RANGE := Vector2(150.0, 1300.0)
@@ -87,6 +90,7 @@ const MISSILE := preload("res://scripts/weapons/missile.gd")
 const CHASE_RANGE := 2500.0 # Pilots fly flat out to a target farther away than this, where missiles start to lock.
 const CLOSE_IN := 5000.0 # And to a place to circle beyond this.
 const FLAT_OUT := 100.0 # Added to the top speed, so that the throttle stays open even in a dive.
+const ALIGNED := 7.0 # Pilots fire the cannon when it points this close to the middle of the target.
 const LAUNCH_MARGIN := 30.0 # Both jets fly on a little before the missile leaves.
 
 const EDGE_MARGIN := 450.0 # Pilots turn back this far inside the map.
@@ -539,6 +543,9 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		# Ease the throttle to hold a speed, which full power and idle would only bracket.
 		if absf(desired_speed - jet.speed) < ORDER_THROTTLE and not jet.stalling and jet.speed > profile.stall_speed + 55.0:
 			power = _steady_power(jet, desired_speed, profile)
+	elif mode in [Mode.PURSUE, Mode.EXTEND, Mode.SEARCH]:
+		var rates: Vector3 = jet.turn_rates()
+		_level_wings(jet, direction, profile, 1.0 - smoothstep(STRAIGHT.x, STRAIGHT.y, Vector2(rates.x, rates.y).length()))
 	if mode == Mode.PURSUE and _age <= _skill.reaction and not hold_fire and not jet.battle.cease_fire:
 		_engage(jet, delta)
 	else:
@@ -719,12 +726,12 @@ func _act_controls(jet: CharacterBody3D, direction: Vector3, profile: Dictionary
 		_level_wings(jet, direction, profile)
 
 
-## Bring the wings level once the nose is on course.
-func _level_wings(jet: CharacterBody3D, direction: Vector3, profile: Dictionary) -> void:
+## Bring the wings level once the nose is on course, so that nobody flies straight on upside down.
+func _level_wings(jet: CharacterBody3D, direction: Vector3, profile: Dictionary, share := 1.0) -> void:
 	if absf(direction.y) < 0.92 and not _rolling_over:
 		var tilt := atan2(jet.global_basis.x.y, jet.global_basis.y.y)
 		var settled := 1.0 - smoothstep(0.07, 0.45, (-jet.global_basis.z).angle_to(direction))
-		stick.z = clampf(stick.z - tilt * 2.0 / profile.roll_rate * settled, -1.0, 1.0)
+		stick.z = clampf(stick.z - tilt * 2.0 / profile.roll_rate * settled * share, -1.0, 1.0)
 
 
 func _slow_speed(jet: CharacterBody3D) -> float:
@@ -883,7 +890,7 @@ func _engage(jet: CharacterBody3D, delta: float) -> void:
 		_lock_time = 0.0
 
 	var forward := -jet.global_basis.z
-	var aligned := forward.dot(offset) > 0.0 and forward.cross(offset).length() < 12.0
+	var aligned := forward.dot(offset) > 0.0 and forward.cross(offset).length() < ALIGNED
 	if distance < _skill.gun_range and aligned:
 		if _pause_left <= 0.0:
 			_burst_left = _skill.burst

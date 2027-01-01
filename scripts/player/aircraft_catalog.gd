@@ -229,6 +229,8 @@ const TYPHOON_FLIGHT_PROFILE := {
 }
 
 ## "variant_of" copies every detail of another model, for a second paint scheme.
+## "hull" is what cannon rounds can hit, as boxes for the body, wings and tail. Each has half a
+## width, bottom, top, front and rear in the aircraft's space. Swing wings are half swept.
 ## "wing_sweep" turns the wings back by up to angle degrees between two airspeeds in m/s.
 ## "airbrake_angle" raises the rear of the panel. "airbrake_hinge" is its front edge, if the model
 ## pivots elsewhere.
@@ -250,6 +252,10 @@ const KNOWN_MODELS := {
 		"chase_distance": 19.5,
 		"collision_size": Vector3(13.0, 2.6, 18.8),
 		"collision_offset": Vector3(0.0, 0.3, -0.5),
+		"hull": [
+			[0.9, -1.0, 1.3, -10.5, -4.0], [2.5, -1.5, 0.9, -4.0, 8.5], [7.0, -0.3, 0.3, 1.0, 5.5],
+			[4.9, -0.9, -0.1, 5.5, 9.3], [2.2, 0.5, 2.7, 5.5, 9.0],
+		],
 		"muzzle_offsets": [Vector3(-0.72, -0.2, -6.9), Vector3(0.72, -0.2, -6.9)],
 		"hardpoint_offsets": [
 			Vector3(2.6, -0.9, 0.5),
@@ -290,6 +296,10 @@ const KNOWN_MODELS := {
 		"chase_distance": 19.5,
 		"collision_size": Vector3(13.0, 2.7, 19.2),
 		"collision_offset": Vector3(0.0, 0.4, -0.4),
+		"hull": [
+			[0.8, -0.9, 1.1, -10.5, -5.0], [1.8, -1.0, 0.9, -5.0, 8.5], [4.5, -0.2, 0.2, 0.0, 5.0],
+			[6.5, -0.2, 0.2, 2.5, 5.8], [4.2, -0.3, 0.0, 6.0, 9.5], [2.0, 0.5, 3.4, 5.0, 8.8],
+		],
 		"muzzle_offsets": [Vector3(-1.55, 0.25, -3.6), Vector3(1.55, 0.25, -3.6)],
 		"hardpoint_offsets": [
 			Vector3(2.6, -0.6, 1.2),
@@ -328,6 +338,10 @@ const KNOWN_MODELS := {
 		"chase_distance": 16.5,
 		"collision_size": Vector3(10.8, 2.4, 15.8),
 		"collision_offset": Vector3(0.0, 0.2, -0.3),
+		"hull": [
+			[0.7, -0.7, 1.1, -8.5, -4.0], [1.8, -0.9, 1.0, -4.0, 6.0], [3.6, 0.0, 0.3, -0.5, 4.0],
+			[5.3, 0.0, 0.3, 1.2, 4.0], [3.4, -0.2, 0.1, 4.0, 7.8], [2.7, 0.8, 2.4, 4.0, 7.0],
+		],
 		"muzzle_offsets": [Vector3(-0.85, 0.08, -5.4), Vector3(0.85, 0.08, -5.4)],
 		"hardpoint_offsets": [
 			Vector3(2.4, -0.45, 1.0),
@@ -358,6 +372,10 @@ const KNOWN_MODELS := {
 		"chase_distance": 15.5,
 		"collision_size": Vector3(7.4, 2.5, 15.8),
 		"collision_offset": Vector3(0.0, 0.2, -0.5),
+		"hull": [
+			[0.7, -0.8, 1.1, -8.5, 7.5], [2.2, -0.2, 0.0, -1.5, 4.0], [3.6, -0.2, 0.0, 1.5, 4.0],
+			[1.9, -0.3, 0.1, 5.0, 8.0], [0.3, 0.8, 2.3, 3.5, 7.8],
+		],
 		"muzzle_offsets": [Vector3(-0.62, -0.25, -4.2), Vector3(0.62, -0.25, -4.2)],
 		"hardpoint_offsets": [
 			Vector3(1.65, -0.32, 0.9),
@@ -395,6 +413,10 @@ const KNOWN_MODELS := {
 		"chase_distance": 17.5,
 		"collision_size": Vector3(11.4, 2.6, 17.2),
 		"collision_offset": Vector3(0.0, 0.3, -1.1),
+		"hull": [
+			[0.7, -0.5, 1.1, -9.5, -4.0], [1.7, -1.1, 0.9, -4.0, 6.5], [3.5, -0.1, 0.2, -0.5, 5.0],
+			[5.6, -0.2, 0.2, 1.8, 5.2], [3.9, -0.4, -0.1, 5.0, 8.0], [1.9, 0.6, 2.9, 2.5, 6.0],
+		],
 		"muzzle_offsets": [Vector3(-0.9, 0.1, -5.0), Vector3(0.9, 0.1, -5.0)],
 		"hardpoint_offsets": [
 			Vector3(2.7, -0.45, 0.8),
@@ -432,6 +454,10 @@ const KNOWN_MODELS := {
 		"chase_distance": 17.0,
 		"collision_size": Vector3(10.9, 2.8, 15.8),
 		"collision_offset": Vector3(0.0, 0.5, -0.3),
+		"hull": [
+			[0.7, 0.0, 1.2, -8.8, -5.5], [1.2, -0.8, 1.6, -5.5, 6.5], [1.9, 0.5, 0.9, -6.0, -3.8],
+			[3.6, -0.2, 0.2, -0.5, 5.8], [5.5, -0.3, 0.1, 2.0, 5.8], [0.3, 1.0, 3.8, 3.5, 7.5],
+		],
 		"muzzle_offsets": [Vector3(-1.0, 0.1, -4.1), Vector3(1.0, 0.1, -4.1)],
 		"hardpoint_offsets": [
 			Vector3(2.6, -0.45, 1.2),
@@ -515,6 +541,17 @@ static func exhaust_center(spec: Dictionary) -> Vector3:
 	return total / nozzles.size()
 
 
+## The boxes of "hull", with everything scaled around the middle of the aircraft.
+static func hull_boxes(spec: Dictionary, size := 1.0) -> Array[AABB]:
+	var boxes: Array[AABB] = []
+	for row: Array in spec.get("hull", []):
+		boxes.append(AABB(Vector3(-row[0], row[1], row[3]) * size, Vector3(row[0] * 2.0, row[2] - row[1], row[4] - row[3]) * size))
+	if boxes.is_empty(): # A model nobody has measured.
+		var whole: Vector3 = spec.get("collision_size", Vector3(11.5, 2.2, 16.0))
+		boxes.append(AABB((spec.get("collision_offset", Vector3.ZERO) - whole * 0.5) * size, whole * size))
+	return boxes
+
+
 ## How far the wings are swept back at this airspeed, in radians. far_jet.gdshader does the same.
 static func wing_sweep(spec: Dictionary, speed: float) -> float:
 	if not spec.has("wing_sweep"):
@@ -570,6 +607,7 @@ static func _entry_for_file(model_path: String) -> Dictionary:
 		"chase_distance": 16.5,
 		"collision_size": Vector3(11.5, 2.2, 16.0),
 		"collision_offset": Vector3.ZERO,
+		"hull": [],
 		"muzzle_offsets": [Vector3(-0.85, 0.05, -5.4), Vector3(0.85, 0.05, -5.4)],
 		"hardpoint_offsets": [
 			Vector3(2.5, -0.30, 1.0),

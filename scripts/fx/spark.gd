@@ -3,6 +3,8 @@ extends Node3D
 
 static var _shared_material: ShaderMaterial
 
+var riding := false # On a jet, whose airflow blows the sparks back.
+
 
 func _ready() -> void:
 	var particles := GPUParticles3D.new()
@@ -19,6 +21,14 @@ func _ready() -> void:
 	process.initial_velocity_min = 6.0
 	process.initial_velocity_max = 22.0
 	process.gravity = Vector3(0, -18.0, 0)
+	if riding:
+		particles.local_coords = true
+		particles.amount = 14
+		particles.lifetime = 0.3
+		process.direction = Vector3(0.0, 0.3, 1.0)
+		process.spread = 32.0
+		process.initial_velocity_min = 8.0
+		process.initial_velocity_max = 34.0
 	process.scale_min = 0.35
 	process.scale_max = 0.9
 	process.damping_min = 3.0
@@ -27,6 +37,11 @@ func _ready() -> void:
 
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE * 0.6
+	if riding:
+		# Fine sparks beside the camera, and still a flash on a jet some hundred metres away.
+		var viewer := get_viewport().get_camera_3d()
+		var range_to := viewer.global_position.distance_to(global_position) if viewer else 100.0
+		quad.size = Vector2.ONE * clampf(range_to * 0.005, 0.09, 1.1)
 	if _shared_material == null:
 		_shared_material = ShaderMaterial.new()
 		_shared_material.shader = preload("res://shaders/soft_particle.gdshader")
