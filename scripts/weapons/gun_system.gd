@@ -297,14 +297,14 @@ func get_aim_ray() -> Dictionary:
 
 ## Where a round fired now will pass, drawn against the target's present position.
 ## The round hits when this point lies on the target.
-func predict_impact(target: Node3D) -> Vector3:
+func predict_impact(target: Node3D, round_speed := ROUND_SPEED) -> Vector3:
 	var aim := get_aim_ray()
 	var from: Vector3 = aim.origin
 	var target_pos: Vector3 = target.current_position()
 	var lead := Vector3.ZERO
 	var distance := from.distance_to(target_pos)
 	for i in 4:
-		var time := distance / ROUND_SPEED
+		var time := distance / round_speed
 		lead = TRACER.lead(target, time) - target_pos
 		distance = from.distance_to(target_pos + lead)
 	return from + aim.direction * distance - lead

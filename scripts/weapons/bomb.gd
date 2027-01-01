@@ -1,6 +1,6 @@
 extends Node3D
 ## A free-falling bomb. It has no seeker and no air resistance, so a bomber can work out where it
-## lands with fall_time(). It only hurts hostile ground and naval units.
+## lands with fall_time() or impact(). It only hurts hostile ground and naval units.
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
@@ -34,6 +34,20 @@ func _ready() -> void:
 ## Seconds to fall from this height above the ground.
 static func fall_time(height: float, climb := 0.0) -> float:
 	return (climb + sqrt(climb * climb + 2.0 * GRAVITY * maxf(height, 0.0))) / GRAVITY
+
+
+## Where one dropped here and now would land.
+static func impact(terrain: Node3D, from: Vector3, motion: Vector3) -> Vector3:
+	var above := from
+	for step in range(1, 121):
+		var time := step * 0.25
+		var at := from + motion * time + Vector3.DOWN * 0.5 * GRAVITY * time * time
+		var ground: float = maxf(terrain.surface_height(at.x, at.z), 0.0)
+		if at.y <= ground:
+			at = above.lerp(at, clampf((above.y - ground) / maxf(above.y - at.y, 0.01), 0.0, 1.0))
+			return Vector3(at.x, ground, at.z)
+		above = at
+	return above
 
 
 func _physics_process(delta: float) -> void:

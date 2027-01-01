@@ -15,6 +15,7 @@ enum Kind { MISSILE, FLARE, WRECK, DAMAGE, OWN_DAMAGE }
 var source: Node3D
 var nozzle_z := 0.0
 var kind := Kind.MISSILE
+var top_speed := 920.0 # Of a missile. Sets how many puffs there is room for.
 var lifetime := LIFETIME
 ## Where the source last emitted smoke, in world space.
 var head := Vector3.ZERO
@@ -39,7 +40,7 @@ func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_smoke.shader = SMOKE_SHADER
 	_smoke.render_priority = 101
-	var fastest := 920.0
+	var fastest := top_speed
 	match kind:
 		Kind.FLARE:
 			lifetime = 1.5

@@ -133,6 +133,14 @@ func _hull() -> void:
 			jet.take_damage(3, true)
 			hits += 1
 		_check("An AI %s falls to missile %d of the player" % [row[0], hits], hits == row[1])
+	for row: Array in [["a10c", 2.5], ["f35a", 4.0]]:
+		for distant in [false, true]:
+			var jet := _spawn(row[0], Vector3(0, 3000, 0), Vector3(0, 3000, -100))
+			jet.set_physics_process(false)
+			jet.detailed = not distant
+			jet._release_flares()
+			_check("A %s %s can release flares again after %.1f s" % ["distant" if distant else "complete", row[0], jet.flare_cooldown], jet.flare_cooldown == row[1])
+			jet.detailed = true
 	var hits := 0
 	player.invulnerable = 0.0
 	_check("The player's A-10C has %d hull points" % player.max_health, player.aircraft_spec.id == "a10c" and player.max_health == 30)

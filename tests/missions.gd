@@ -36,6 +36,7 @@ func _step(frames: int) -> void:
 
 func _run() -> void:
 	seed(6060)
+	Settings.selected_aircraft = "f35a" # The saved choice would change the fights.
 	get_tree().current_scene = null
 	# Never touch the player's own progress or settings.
 	Settings.config_path = save_file.replace("campaign", "settings")

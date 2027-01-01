@@ -240,7 +240,7 @@ func _combat() -> void:
 	await _missile_exhaust()
 	await _missile_rails()
 	await _countermeasures()
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+	for level in PILOT.PROFILES:
 		await _opening_pass(level)
 		await _gun_pass(level)
 	for id in ["mig21bis", "f35a"]:
@@ -437,7 +437,7 @@ func _countermeasures() -> void:
 	lsb.button_index = JOY_BUTTON_LEFT_STICK
 	lsb.pressed = true
 	_check("LSB releases flares without switching cameras", lsb.is_action("drop_flares") and not lsb.is_action("camera_toggle"))
-	_check("X switches camera", InputMap.action_has_event("camera_toggle", Settings._btn(JOY_BUTTON_X)))
+	_check("Select switches camera", InputMap.action_has_event("camera_toggle", Settings._btn(JOY_BUTTON_BACK)))
 	player.set_physics_process(true)
 	# Rolls 0.734 and 0.946, including the decoy selection on the first success.
 	seed(6)
@@ -499,15 +499,18 @@ func _opening_pass(level: int) -> void:
 			launch_frame = frame
 			break
 	var wait_time := (launch_frame - lock_frame) / 60.0
-	var expected: float = [0.0, 4.5, 1.85, 0.85][level] * 0.7
+	var expected: float = {"NOVICE": 4.5, "PILOT": 1.85, "VETERAN": 1.35, "ACE": 0.85, "DEVIL": 0.81}[name_of_level] * 0.7
 	_check("%s launch %.2fs after lock" % [name_of_level, wait_time], lock_frame >= 0 and absf(wait_time - expected) < 0.05)
 	_check("Warning and real missile", player.missile_inbound() and enemy.targeting.tracked == player)
-	# Isolate missile damage from any follow-up gun burst during the merge.
+	# Isolate missile damage from the gun, which may have fired before the launch too.
 	enemy.gun.set_physics_process(false)
+	for round_left in _rounds_in_flight():
+		round_left.queue_free()
+	var health: float = player.health
 	await _step(155)
 	# These cross more than ten meters from the exhaust, too wide for the fuse.
 	if level != PILOT.Difficulty.NOVICE:
-		_check("Front-quarter crossing shot misses", not player.missile_inbound() and player.health == player.max_health)
+		_check("Front-quarter crossing shot misses", not player.missile_inbound() and player.health == health)
 	await _clear_fight()
 
 
@@ -520,9 +523,9 @@ func _gun_pass(level: int) -> void:
 	enemy.pilot._attacks_left = 3
 	await _step(100)
 	var rounds: int = enemy.gun.max_ammo - enemy.gun.ammo
-	var minimum: int = [0, 1, 5, 8][level]
-	var maximum: int = [0, 2, 7, 12][level]
-	_check("%s fired %d rounds" % [PILOT.Difficulty.keys()[level], rounds], rounds >= minimum and rounds <= maximum)
+	var tier: String = PILOT.Difficulty.keys()[level]
+	var limits: Vector2i = {"NOVICE": Vector2i(1, 2), "PILOT": Vector2i(5, 7), "VETERAN": Vector2i(6, 10), "ACE": Vector2i(8, 12), "DEVIL": Vector2i(8, 14)}[tier]
+	_check("%s fired %d rounds" % [tier, rounds], rounds >= limits.x and rounds <= limits.y)
 	_check("Nose-aligned hits damage only the other jet", player.health < player.max_health and enemy.health == enemy.max_health)
 	await _clear_fight()
 
@@ -1014,7 +1017,7 @@ func _team_targeting() -> void:
 	player.invulnerable = 0.0
 	var start := Vector3(0, 3000, 0)
 	player.position = start + Vector3.RIGHT * 1000
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+	for level in PILOT.PROFILES:
 		var ally := world._spawn_ally(level, "f35a", Transform3D(Basis.IDENTITY, start)) as CharacterBody3D
 		var near_jet := world._spawn_enemy(level, "mig21bis", Transform3D(Basis.IDENTITY, start + Vector3.BACK * 500)) as CharacterBody3D
 		var far_jet := world._spawn_enemy(level, "mig21bis", Transform3D(Basis.IDENTITY, start + Vector3.FORWARD * 2000)) as CharacterBody3D
@@ -1027,7 +1030,7 @@ func _team_targeting() -> void:
 				ally_picks += 1
 			if ally.targeting._find_target() == near_jet:
 				near_picks += 1
-		var expected: int = [0, 800, 500, 200][level]
+		var expected: int = {"NOVICE": 800, "PILOT": 500, "VETERAN": 350, "ACE": 200, "DEVIL": 190}[tier]
 		_check("%s enemy chose ally %d/1000 times" % [tier, ally_picks], absi(ally_picks - expected) < 50)
 		_check("%s ally chose closer enemy %d/1000 times" % [tier, near_picks], absi(near_picks - 800) < 50)
 		player.invulnerable = 1.0
@@ -1236,7 +1239,7 @@ func _hull_fit() -> void:
 
 func _missile_evasion() -> void:
 	seed(909)
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+	for level in PILOT.PROFILES:
 		var enemy := _spawn(level, "mig21bis")
 		enemy.set_physics_process(false)
 		var tier: String = PILOT.Difficulty.keys()[level]
@@ -1249,7 +1252,7 @@ func _missile_evasion() -> void:
 			enemy.pilot._threats.clear()
 			missile.target = null
 			enemy.pilot._notice_missiles(enemy)
-		var expected: int = [0, 0, 200, 320][level]
+		var expected: int = {"NOVICE": 0, "PILOT": 200, "VETERAN": 260, "ACE": 320, "DEVIL": 336}[tier]
 		_check("%s dodged %d of 400 missiles" % [tier, evaded], absi(evaded - expected) <= (0 if expected == 0 else 40))
 		if level == PILOT.Difficulty.NOVICE:
 			enemy.set_physics_process(true)

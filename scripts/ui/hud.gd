@@ -37,6 +37,8 @@ const GUN_RADIUS := 33.0 # Leaves room for the W inside.
 const GUN_KICK := 5.0 # Pixels the gun sight jumps with each round.
 const GUN_KICK_FADE := 0.07
 
+const SWITCH_TIME := 1.4 # Seconds the name of a newly selected weapon shows.
+const SPECIAL_DIAMOND := 23.0 # Around a target of the special weapon.
 const GUARD_BAR := Vector2(220.0, 9.0)
 const GUARD_FLASH := 0.7 # Seconds after a hit.
 
@@ -67,6 +69,7 @@ var _flicker := 0.0
 var _missile_alarm: AudioStreamPlayer
 var _inbound := false
 var _result_time := 0.0
+var _switch_time := 0.0
 var _missile_hit := false
 var _damage_flash := 0.0
 var _gun_kick := Vector2.ZERO
@@ -123,6 +126,7 @@ func _ready() -> void:
 	add_child(_missile_alarm)
 	jet.launcher.missile_result.connect(_show_missile_result)
 	jet.gun.ammo_changed.connect(_kick_gun_sight)
+	jet.weapon_switched.connect(func(): _switch_time = SWITCH_TIME)
 	_last_health = jet.health
 
 
@@ -213,6 +217,7 @@ func _process(delta: float) -> void:
 	message_time = maxf(message_time - delta, 0.0)
 	help_time = maxf(help_time - delta, 0.0)
 	_result_time = maxf(_result_time - delta, 0.0)
+	_switch_time = maxf(_switch_time - delta, 0.0)
 	_damage_flash = maxf(_damage_flash - delta, 0.0)
 	_gun_kick *= exp(-delta / GUN_KICK_FADE)
 	_flicker += delta
@@ -249,6 +254,7 @@ func _draw_hud() -> void:
 		_draw_target(view)
 		_draw_turn_arrow(view)
 		_draw_gun_reticle(view)
+		_draw_special_sight(view)
 		_draw_waypoint(view)
 	_draw_stores(view)
 	_draw_warnings(view)
@@ -357,6 +363,48 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	_text(pipper + Vector2(-36.0, r + 22.0), "GUN", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 72.0)
 
 
+## Diamonds on the targets of the special weapon, the circle to keep one in while a missile
+## needs guiding, where bombs would land, or where rockets would pass a target.
+func _draw_special_sight(view: Vector2) -> void:
+	var special: Node3D = jet.special
+	var rules: Dictionary = special.rules
+	for mark in special.marks:
+		if not is_instance_valid(mark.target) or not _in_view(mark.target.global_position, view):
+			continue
+		var pos := camera.unproject_position(mark.target.global_position)
+		if mark.level >= 1.0:
+			_diamond(pos, SPECIAL_DIAMOND, RED if special.can_fire() else AMBER, 2.2)
+		else:
+			_diamond(pos, lerpf(SPECIAL_DIAMOND * 2.2, SPECIAL_DIAMOND, mark.level), Color(AMBER, 0.35 + 0.4 * mark.level), 1.4)
+	var nose := _nose_point(view)
+	if special.is_guiding() and nose != Vector2.INF:
+		var radius := view.y * 0.5 * tan(deg_to_rad(rules.cone * special.HOLD_CONE)) / tan(deg_to_rad(camera.fov * 0.5))
+		_arc(nose, radius, 0.0, TAU, 72, Color(AMBER, 0.8), 1.8)
+		_text(nose + Vector2(-100.0, radius + 20.0), "HOLD TARGET INSIDE", 13, AMBER, HORIZONTAL_ALIGNMENT_CENTER, 200.0)
+	if not jet.special_selected:
+		return
+	if rules.kind == "bomb":
+		var spot: Vector3 = special.impact_point()
+		if _in_view(spot, view):
+			var pos := camera.unproject_position(spot)
+			var color := GREEN if special.can_fire() else AMBER
+			if nose != Vector2.INF and nose.distance_to(pos) > 40.0:
+				_line(nose + nose.direction_to(pos) * 26.0, pos + pos.direction_to(nose) * 17.0, Color(color, 0.45), 1.3)
+			_arc(pos, 16.0, 0.0, TAU, 32, color, 2.0)
+			canvas.draw_circle(pos, 2.4, color)
+			_text(pos + Vector2(-50.0, 34.0), "BOMB", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 100.0)
+	elif rules.kind == "rocket":
+		var prey := _get_gun_target(rules.range, jet.gun.get_aim_ray().direction)
+		if prey == null:
+			return
+		var at: Vector3 = jet.gun.predict_impact(prey, rules.top_speed)
+		if _in_view(at, view):
+			var pos := camera.unproject_position(at)
+			var color := GREEN if special.can_fire() else AMBER
+			canvas.draw_rect(Rect2(pos - Vector2.ONE * 13.0, Vector2.ONE * 26.0), color, false, 1.8)
+			_text(pos + Vector2(-50.0, 30.0), "RKT", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 100.0)
+
+
 func _draw_ladder(view: Vector2, c: Vector2) -> void:
 	var forward: Vector3 = -jet.global_basis.z
 	var pitch := asin(clampf(forward.y, -1.0, 1.0))
@@ -442,6 +490,8 @@ func _draw_flight_data(view: Vector2) -> void:
 	var g: float = jet.get_g_load()
 	var g_color := RED if g > 7.5 else AMBER if g > 5.0 else GREEN
 	_text(alt + Vector2(0, 40), "%.1f G" % g, 16, g_color, HORIZONTAL_ALIGNMENT_RIGHT, 106)
+	if jet.aoa > 0.05 or jet.limiter_off:
+		_text(alt + Vector2(0, 60), "AOA %d" % rad_to_deg(jet.aoa), 16, AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 106)
 
 
 func _draw_readout(pos: Vector2, label: String, unit: String, value: int, side: int) -> void:
@@ -671,7 +721,9 @@ func _draw_target(view: Vector2) -> void:
 	if not is_instance_valid(tracked) or tracked.get("alive") == false or not _in_view(tracked.global_position, view):
 		return
 	var pos := camera.unproject_position(tracked.global_position)
-	var locked: bool = targeting.lock_strength >= 1.0
+	# This is the lock of the standard missiles. The special weapon has its own diamonds.
+	var lock: float = 0.0 if jet.special_selected else targeting.lock_strength
+	var locked := lock >= 1.0
 	var color := SOFT_RED
 	var size := 28.0 if locked else 32.0
 	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
@@ -686,8 +738,8 @@ func _draw_target(view: Vector2) -> void:
 	_text(label + Vector2(0, 16), _distance_text(distance), 14, color)
 	if locked:
 		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
-	if targeting.lock_strength > 0.0:
-		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * targeting.lock_strength, 40, color, 1.6)
+	if lock > 0.0:
+		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * lock, 40, color, 1.6)
 
 
 func _in_view(point: Vector3, view: Vector2) -> bool:
@@ -751,14 +803,24 @@ func _draw_stores(view: Vector2) -> void:
 	var damage := damage_percent()
 	var damage_color := RED if damage >= 75 else AMBER if damage >= 50 else GREEN
 	var missile_color := GREEN if launcher.can_fire() else AMBER
-	_draw_counter(origin - Vector2(0, 34), "GUN", str(gun.ammo), RED if gun.ammo == 0 else GREEN)
-	_draw_counter(origin, "MSL", str(launcher.ammo), missile_color)
+	var special: Node3D = jet.special
+	# The missile button fires the one in the frame.
+	var chosen := Rect2(origin + Vector2(-12, -26 if jet.special_selected else -60), Vector2(202, 34))
+	canvas.draw_rect(chosen, Color(GREEN, 0.14))
+	canvas.draw_rect(chosen, Color(GREEN, 0.9), false, 1.6)
+	_draw_counter(origin, special.rules.code, str(special.ammo), RED if special.ammo == 0 else GREEN if special.can_fire() else AMBER)
+	if special.ammo > 0 and special.loaded_count() == 0:
+		var bar := Rect2(origin + Vector2(76, -12), Vector2(42, 6))
+		canvas.draw_rect(bar, Color(AMBER, 0.25))
+		canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * special.readiness(), bar.size.y)), AMBER)
+	_draw_counter(origin - Vector2(0, 68), "GUN", str(gun.ammo), RED if gun.ammo == 0 else GREEN)
+	_draw_counter(origin - Vector2(0, 34), "MSL", str(launcher.ammo), missile_color)
 	var cooling := not is_zero_approx(jet.flare_cooldown)
 	var status := "%.1fs" % (ceilf(jet.flare_cooldown * 10.0) / 10.0) if cooling else "READY"
 	_draw_counter(origin + Vector2(0, 34), "FLR", status, AMBER if cooling else GREEN)
 	_draw_counter(origin + Vector2(0, 68), "DMG", "%d%%" % damage, damage_color)
 	if not launcher.can_fire():
-		_text(origin + Vector2(70, 0), "RLD", 16, AMBER)
+		_text(origin + Vector2(70, -34), "RLD", 16, AMBER)
 
 	var nose := origin + Vector2(88, 94)
 	_draw_airframe(nose, damage)
@@ -836,6 +898,13 @@ func _draw_warnings(view: Vector2) -> void:
 		canvas.draw_rect(box, Color(INK, alpha * 0.92))
 		canvas.draw_rect(Rect2(box.position, Vector2(4, box.size.y)), color)
 		_text(pos - Vector2(95, 0), "MISSILE HIT" if _missile_hit else "MISSILE MISSED", 18, color, HORIZONTAL_ALIGNMENT_CENTER, 190)
+	if jet.limiter_off:
+		_text(Vector2(c.x - 250.0, view.y * 0.5 + 176.0), "AOA LIMITER OFF", 17, Color(AMBER, flashing), HORIZONTAL_ALIGNMENT_CENTER, 500.0)
+	if _switch_time > 0.0:
+		var weapon: String = jet.special.rules.name if jet.special_selected else "STANDARD MISSILES"
+		_text(Vector2(c.x - 250.0, view.y * 0.5 + 200.0), weapon, 17, Color(GREEN, minf(_switch_time * 3.0, 1.0)), HORIZONTAL_ALIGNMENT_CENTER, 500.0)
+	elif jet.special.refusal:
+		_text(Vector2(c.x - 250.0, view.y * 0.5 + 200.0), "%s  %s" % [jet.special.rules.code, jet.special.refusal], 17, AMBER, HORIZONTAL_ALIGNMENT_CENTER, 500.0)
 	if area_time < INF:
 		_draw_area_warning(view, flashing)
 	elif jet.out_of_bounds:
@@ -935,13 +1004,14 @@ func _draw_help(view: Vector2) -> void:
 	if help_time <= 0.0:
 		return
 	var alpha := clampf(help_time * 0.6, 0.0, 1.0)
-	var panel := Rect2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE - 180, RADAR_SIZE, 138)
+	var panel := Rect2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE - 200, RADAR_SIZE, 158)
 	canvas.draw_rect(panel, Color(0.01, 0.05, 0.04, 0.55 * alpha))
 	canvas.draw_rect(panel, Color(0.4, 0.9, 0.6, 0.3 * alpha), false, 1.0)
 	var lines := [
 		"W/S  PITCH      A/D  ROLL",
 		"Q/E  RUDDER     SHIFT  THROTTLE",
-		"SPACE  MISSILE  RMB/F  CANNON",
+		"SPACE  MISSILE  X  SWITCH MISSILE",
+		"RMB/F  CANNON  V  AOA LIMITER OFF",
 		"G / LSB  FLARES    N / RSB  MAP",
 		"C  CAMERA   M  MOUSE FLIGHT",
 		"R  RESPAWN  ESC  PAUSE & SETTINGS" if jet.respawns else "ESC  PAUSE & SETTINGS",

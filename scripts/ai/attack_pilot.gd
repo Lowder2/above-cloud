@@ -3,6 +3,9 @@ extends "res://scripts/ai/enemy_pilot.gd"
 ## first: while there is one in reach, this pilot fights nothing else and runs from fighters that
 ## come close. Without one it dogfights like everybody else, as well as the aircraft allows.
 ##
+## On its way over a target it also drops its bombs, as soon as they would land there. They are the
+## only special weapon that an AI jet uses.
+##
 ## Orders work as for other pilots. During an attack on a surface unit it also runs from fighters.
 
 const GROUND_REACH := 8000.0 # Hostile surface units this close are attacked.
@@ -13,8 +16,10 @@ const SAFE_SHARE := 1.5 # Of the range at which a fighter is noticed, where it i
 const CHASE_ANGLE := 0.45 # A fighter with its nose this close to the aircraft is after it.
 const BREAK_RANGE := 950.0 # Closer than this, running straight would only make an easy target.
 const JINK_TIME := 2.1
+const BOMB_RANGE := 1600.0 # Of the target along the ground, to start watching where bombs would land.
+const BOMB_MARGIN := 24.0 # How close to the target that has to be.
 
-## What the three skills do differently while there are ground targets.
+## What the skills do differently while there are ground targets.
 ##
 ## notice      How close a fighter comes before the pilot runs from it, in metres.
 ## flee, calm  Seconds to run, and how long the pilot attacks again before running once more.
@@ -23,18 +28,28 @@ const JINK_TIME := 2.1
 ## low         Whether it hides close to the ground while running.
 ## hunts       Looks for guns and launchers first, which makes the rest safe.
 ## gun_range, burst and gun_pause replace those of a dogfight. This gun is made for it.
+## bomb_gap    Seconds between two bomb runs at least.
+## bomb_error  How far the bombs stray to either side, in metres.
 const ATTACK_PROFILES := {
 	Difficulty.NOVICE: {
 		"notice": 1500.0, "flee": 11.0, "calm": 6.0, "jink": 0.5, "low": false, "hunts": false,
-		"gun_range": 900.0, "burst": 0.45, "gun_pause": 2.2,
+		"gun_range": 900.0, "burst": 0.45, "gun_pause": 2.2, "bomb_gap": 26.0, "bomb_error": 34.0,
 	},
 	Difficulty.PILOT: {
 		"notice": 2000.0, "flee": 7.0, "calm": 11.0, "jink": 0.95, "low": true, "hunts": false,
-		"gun_range": 1300.0, "burst": 0.8, "gun_pause": 0.9,
+		"gun_range": 1300.0, "burst": 0.8, "gun_pause": 0.9, "bomb_gap": 18.0, "bomb_error": 20.0,
+	},
+	Difficulty.VETERAN: {
+		"notice": 2150.0, "flee": 5.8, "calm": 13.5, "jink": 1.1, "low": true, "hunts": true,
+		"gun_range": 1450.0, "burst": 1.0, "gun_pause": 0.7, "bomb_gap": 15.0, "bomb_error": 15.0,
 	},
 	Difficulty.ACE: {
 		"notice": 2300.0, "flee": 4.5, "calm": 16.0, "jink": 1.25, "low": true, "hunts": true,
-		"gun_range": 1600.0, "burst": 1.2, "gun_pause": 0.5,
+		"gun_range": 1600.0, "burst": 1.2, "gun_pause": 0.5, "bomb_gap": 12.0, "bomb_error": 11.0,
+	},
+	Difficulty.DEVIL: {
+		"notice": 2415.0, "flee": 4.3, "calm": 16.8, "jink": 1.3, "low": true, "hunts": true,
+		"gun_range": 1680.0, "burst": 1.26, "gun_pause": 0.475, "bomb_gap": 11.4, "bomb_error": 10.0,
 	},
 }
 
@@ -49,6 +64,7 @@ var _flee_left := 0.0
 var _calm_left := 0.0
 var _jink_in := 0.0
 var _jink_side := 1.0
+var _bombs_in := 0.0
 
 
 func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
@@ -63,6 +79,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_flee_left -= delta
 	_calm_left -= delta
 	_jink_in -= delta
+	_bombs_in -= delta
 	if _look_in <= 0.0:
 		_look_in = LOOK_TIME
 		if order == Order.FREE:
@@ -76,6 +93,23 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		act = Act.NONE
 		_act_left = 0.0
 	super(jet, delta)
+	if striking and jet.special and _bombs_in <= 0.0 and not hold_fire and not jet.battle.cease_fire and _over_target(jet):
+		fire_special = true
+		_bombs_in = _rules.bomb_gap
+		jet.special.scatter = _rules.bomb_error
+
+
+## Whether the middle one of the bombs, dropped from here, would land on the target.
+func _over_target(jet: CharacterBody3D) -> bool:
+	var prey := _surface_prey()
+	if prey == null or not jet.special.can_fire() or _flat_distance(jet, prey) > BOMB_RANGE:
+		return false
+	var at: Vector3 = jet.special.impact_point()
+	var along := _flat(jet.velocity)
+	var rules: Dictionary = jet.special.rules
+	at += along * jet.speed * rules.interval * (rules.salvo - 1) * 0.5
+	var fall := at.distance_to(jet.global_position) / maxf(jet.speed, 1.0)
+	return Vector2(at.x - prey.global_position.x - prey.velocity.x * fall, at.z - prey.global_position.z - prey.velocity.z * fall).length() < BOMB_MARGIN
 
 
 func own_target(jet: CharacterBody3D) -> Node3D:

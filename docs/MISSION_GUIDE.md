@@ -137,7 +137,7 @@ add_surface("depot", "depot", BASE, 0.0, false)
 add_squadron(4, Skill.PILOT, "b29", BASE + Vector3(0, 1500, 5000), BASE)
 ```
 
-Bombers keep the height they start at, and four from one `add_squadron()` fly and drop together. An `attack()` order makes either of them go for one unit first. An A-10C runs from fighters while it has ground targets, so send an escort. [Ground attackers and bombers](PROJECT_GUIDE.md#ground-attackers-and-bombers) has the details.
+Bombers keep the height they start at, and four from one `add_squadron()` fly and drop together. An `attack()` order makes either of them go for one unit first. An A-10C drops bombs as well, and runs from fighters while it has ground targets, so send an escort. [Ground attackers and bombers](PROJECT_GUIDE.md#ground-attackers-and-bombers) has the details.
 
 ## Set the difficulty
 

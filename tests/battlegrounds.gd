@@ -43,6 +43,7 @@ func _run() -> void:
 	tree.root.add_child(self)
 	Settings.config_path = "user://battlegrounds_test_%d.cfg" % OS.get_process_id()
 	seed(77)
+	Settings.selected_aircraft = "f35a" # The saved choice would change the fights.
 	if _wants("choices"):
 		_choices()
 		_presets()
@@ -76,6 +77,7 @@ func _choices() -> void:
 	_check("Every preset is a valid choice and recognizes itself", range(GROUND.PRESETS.size()).all(func(i):
 		var choice := GROUND.normalize(GROUND.PRESETS[i])
 		return choice.hour == GROUND.PRESETS[i].hour and choice.clouds == GROUND.PRESETS[i].clouds and GROUND.preset_of(choice) == i))
+	Settings.battlegrounds.free_flight = GROUND.DEFAULTS.duplicate() # Whatever the player has saved.
 	Settings.battlegrounds.endless = mine
 	Settings._save_settings()
 	Settings.battlegrounds.endless = {}

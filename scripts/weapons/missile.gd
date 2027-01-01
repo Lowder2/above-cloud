@@ -50,6 +50,12 @@ var air_turn_rate := AI_TURN_RATE
 var flare_chance := AI_FLARE_CHANCE
 var hit_scale := 1.0 # Set before entering the tree.
 var from_ai_jet := false # See damage_to() in target.gd.
+## What the special weapons change, see SPECIAL in the aircraft catalog.
+var damage: float = DAMAGE
+var max_speed := MAX_SPEED
+var accel := ACCEL
+var tenacious := false
+var guide: Node3D # It only steers while this one still points at the target. See special_weapon.gd.
 var direction := Vector3.FORWARD
 var speed := 340.0
 var life := 9.0
@@ -136,6 +142,7 @@ func _build_body() -> void:
 	_trail = TRAIL.new()
 	_trail.source = self
 	_trail.nozzle_z = NOZZLE_Z
+	_trail.top_speed = max_speed
 	get_tree().current_scene.add_child(_trail)
 
 
@@ -186,8 +193,8 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# Ace Combat missile profile: strong rail kick, rapid rocket boost up to ~Mach 2.7.
-	var boost := ACCEL * (1.25 if _flight_time < BOOST_TIME else 0.7)
-	speed = minf(speed + boost * delta, MAX_SPEED)
+	var boost := accel * (1.25 if _flight_time < BOOST_TIME else 0.7)
+	speed = minf(speed + boost * delta, max_speed)
 
 	var previous := global_position
 	var chased: Node3D # Still fuses this tick if the seeker drops it while passing.
@@ -202,7 +209,9 @@ func _physics_process(delta: float) -> void:
 		var turn_rate := air_turn_rate if air_target else SURFACE_TURN_RATE
 		var max_turn := turn_rate * turn_gain * delta
 		var angle := direction.angle_to(desired)
-		if air_target and angle > PI * 0.5:
+		if guide and not (is_instance_valid(guide) and guide.points_at(target)):
+			pass # It flies straight on until the nose is back on the target.
+		elif air_target and angle > PI * 0.5 and not tenacious:
 			target = null
 		elif angle > 0.0001:
 			direction = direction.slerp(desired, clampf(max_turn / angle, 0.0, 1.0)).normalized()
@@ -274,7 +283,7 @@ func _detonate(surface := EXPLOSION.Surface.AIR, struck: Node3D = null) -> void:
 	var shot_down := false
 	for node in get_tree().get_nodes_in_group(target_group):
 		if is_instance_valid(node) and (node == struck or _in_blast(node)):
-			if node.take_damage(TARGET.damage_to(node, DAMAGE, from_ai_jet), true):
+			if node.take_damage(TARGET.damage_to(node, damage, from_ai_jet), true):
 				hit = true
 				if node.needs_lock and node.dead:
 					shot_down = true
