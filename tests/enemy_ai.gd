@@ -103,6 +103,23 @@ func _airframes() -> void:
 				for part in world.hud._filled_region(shape, icon.height, damage):
 					drawable = drawable and not Geometry2D.triangulate_polygon(part).is_empty()
 		_check("%s has a damage display that always draws" % id, drawable)
+		var model: Node3D = player.model
+		var shaded: bool = not model._painted.is_empty()
+		for part: MeshInstance3D in model._painted:
+			for surface in part.mesh.get_surface_count():
+				var paint := part.mesh.surface_get_material(surface) as StandardMaterial3D
+				if model._is_paint(paint):
+					shaded = shaded and paint.ao_enabled and paint.ao_on_uv2 and part.mesh.surface_get_arrays(surface)[Mesh.ARRAY_TEX_UV2] != null
+		_check("%s has baked occlusion on all its paint" % id, shaded)
+		_check("%s has landing gear and flies with it closed away" % id, model.has_gear() and model._gear_up != null and not model._gear_down.visible and model._gear_up.visible)
+		if model.has_gear():
+			var legs: Array = model.wheel_contacts()
+			var nose_legs := legs.filter(func(contact): return absf(contact.get_center().x) < 0.1)
+			_check("%s stands on a nose leg and two main legs" % id, legs.size() == 3 and nose_legs.size() == 1 and legs.all(func(contact): return contact == nose_legs[0] or contact.position.y > nose_legs[0].end.y))
+			var distant: Array = world.battle.FAR_MESH.build(spec).surface_get_arrays(0)
+			var far: PackedVector3Array = distant[Mesh.ARRAY_VERTEX]
+			_check("%s is light enough to draw in hundreds" % id, distant[Mesh.ARRAY_INDEX].size() / 3 < 5500)
+			_check("%s shows no wheels when drawn far away" % id, Array(far).all(func(vertex): return vertex.y > model.wheel_height() - model._model_root.position.y + 0.2))
 	for id: String in ["f14a_sundown", "f15c_redline", "mig29a_splinter", "typhoon_kestrel"]:
 		var painted := CATALOG.get_by_id(id)
 		var plain := CATALOG.get_by_id(id.get_slice("_", 0))
@@ -1645,22 +1662,12 @@ func _hangar(hangar: Control) -> void:
 	_check("Each type remembers its paint scheme", Settings.selected_aircraft == "f14a_sundown")
 
 
-## A stand-in for the gear, in case the models have none.
 func _landing_gear() -> void:
 	var model: Node3D = player.model
-	var legs := MeshInstance3D.new()
-	legs.name = "Gear_Down"
-	legs.mesh = BoxMesh.new()
-	legs.position.y = -2.0
-	var doors := Node3D.new()
-	doors.name = "Gear_Up"
-	model._model_root.add_child(legs)
-	model._model_root.add_child(doors)
-	model._inspect_nodes(model._model_root)
-	model.lower_gear(false)
-	_check("In flight only the closed gear doors show", model.has_gear() and not legs.visible and doors.visible)
 	model.lower_gear(true)
-	_check("On the ground the wheels show and carry the jet", legs.visible and not doors.visible and is_equal_approx(model.wheel_height(), model._model_root.position.y - 2.5))
+	_check("Lowering the gear swaps the closed doors for the wheels", model._gear_down.visible and not model._gear_up.visible)
+	model.lower_gear(false)
+	_check("Raising it swaps them back", not model._gear_down.visible and model._gear_up.visible)
 
 
 func _levels(wave: int) -> Array:

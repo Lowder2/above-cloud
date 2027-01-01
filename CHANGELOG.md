@@ -7,6 +7,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 ### Added
 
 - **Hangar:** choose your aircraft in its own stage, where a camera moves around it and points out its features.
+- **Landing gear** on every aircraft. They stand on their own wheels in the hangar and fly with the gear closed away.
 - **Loading screen** before every flight. It loads in the background and draws each effect once, so the first seconds no longer stutter.
 - **Main menu dogfight:** four AI aces fight over a random part of the islands, and the camera follows one of them from below.
 - **Four maps, each 90 km across,** for Endless Dogfight and Free Flight: an archipelago of about a hundred islands, open ocean, a farmland plain with villages and rivers, and snowy highlands around a long lake. Past the limit the land goes on without an edge in sight.
@@ -26,6 +27,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 ### Changed
 
+- **Aircraft have depth:** fins and wings cast shadows on the airframe in flight, and creases, intakes and wheel wells are darker. In the hangar all four lamps cast shadows.
 - **New menus:** Campaign, Endless Dogfight and Free Flight have a page each, and all menus, the pause screen and the mission report share one style.
 - **Cleaner sights:** a small W shows where your nose points, in place of the circle in the center. Enemies have thin green boxes and your selected target soft red brackets.
 - The gun sight is larger and jumps with every round.

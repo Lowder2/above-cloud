@@ -26,6 +26,9 @@ const FOG_QUALITY := [0.34 / 0.19, 0.25 / 0.19, 1.0, 0.15 / 0.19]
 # Finger-four, leader first. Metres to the side of and behind the leader.
 const WING_FORMATION: Array[Vector2] = [Vector2.ZERO, Vector2(-110, 90), Vector2(110, 90), Vector2(220, 180)]
 
+## Where the shadow maps hand over, in metres. The first is for jets near the camera: it has to be
+## short, or a fin is too small in it to cast a shadow on the wing.
+const SHADOW_STEPS := Vector3(70.0, 280.0, 1000.0)
 const SPAWN_MARGIN := 900.0 # Jets start at least this far inside the map.
 
 @export var mode_name: String
@@ -125,7 +128,6 @@ func _build_environment() -> void:
 	sun = daylight.sun
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 3200.0
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_fade_start = 0.9
 	sun.shadow_blur = 1.2
@@ -380,7 +382,11 @@ func on_quality_changed(level: int) -> void:
 	if clouds:
 		clouds.set_quality(level)
 	if sun:
-		sun.directional_shadow_max_distance = [1200.0, 1800.0, 2600.0, 3200.0][clampi(level, 0, 3)]
+		var reach: float = [1200.0, 1800.0, 2600.0, 3200.0][clampi(level, 0, 3)]
+		sun.directional_shadow_max_distance = reach
+		sun.directional_shadow_split_1 = SHADOW_STEPS.x / reach
+		sun.directional_shadow_split_2 = SHADOW_STEPS.y / reach
+		sun.directional_shadow_split_3 = SHADOW_STEPS.z / reach
 	if environment:
 		environment.glow_enabled = level > 0
 		_set_fog(level)

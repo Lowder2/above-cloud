@@ -1,9 +1,9 @@
 extends RefCounted
-## Merges an imported aircraft into one light mesh for distant drawing. It uses the
-## LODs Godot already generated on import, so any model in the catalog works.
+## Merges an imported aircraft into one light mesh for distant drawing. Any model in the
+## catalog works.
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
-const MAX_ERROR := 1.3 # Metres of LOD deviation. Under two pixels from 1 km away.
+const MAX_ERROR := 0.9 # Metres of deviation. Hardly more than a pixel from 1 km away.
 const SKIPPED := ["cockpit", "chase_target"]
 
 
@@ -32,8 +32,8 @@ static func build(spec: Dictionary) -> ArrayMesh:
 		if parent == root:
 			pose = root.transform * pose
 		for surface in part.mesh.get_surface_count():
-			var source := part.mesh.surface_get_arrays(surface)
-			var lod := _lod_indices(part.mesh, surface, source)
+			var source := _simplify(part.mesh.surface_get_arrays(surface))
+			var lod: PackedInt32Array = source[Mesh.ARRAY_INDEX]
 			var material := part.mesh.surface_get_material(surface) as StandardMaterial3D
 			if material != null and material.albedo_texture != null and lod.size() > most_triangles:
 				most_triangles = lod.size()
@@ -121,17 +121,19 @@ static func _wing_side(part: Node) -> float:
 	return 0.0
 
 
-static func _lod_indices(mesh: Mesh, surface: int, source: Array) -> PackedInt32Array:
-	var data := RenderingServer.mesh_get_surface(mesh.get_rid(), surface)
-	var best: PackedByteArray
-	for lod: Dictionary in data.get("lods", []):
-		if lod.edge_length <= MAX_ERROR:
-			best = lod.index_data
-	if best.is_empty():
-		return source[Mesh.ARRAY_INDEX]
-	if data.vertex_count > 65536:
-		return best.to_int32_array()
-	var indices := PackedInt32Array()
-	for i in best.size() / 2:
-		indices.append(best.decode_u16(i * 2))
-	return indices
+## The coarsest version within MAX_ERROR. The LODs made on import keep every seam of the
+## occlusion layout, which is not drawn here, so without it a jet takes half the triangles.
+static func _simplify(source: Array) -> Array:
+	source[Mesh.ARRAY_TEX_UV2] = null
+	source[Mesh.ARRAY_TANGENT] = null
+	var welder := SurfaceTool.new()
+	welder.create_from_arrays(source)
+	welder.index()
+	source = welder.commit_to_arrays()
+	var mesh := ImporterMesh.new()
+	mesh.add_surface(Mesh.PRIMITIVE_TRIANGLES, source)
+	mesh.generate_lods(60.0, 25.0, [])
+	for level in mesh.get_surface_lod_count(0):
+		if mesh.get_surface_lod_size(0, level) <= MAX_ERROR:
+			source[Mesh.ARRAY_INDEX] = mesh.get_surface_lod_indices(0, level)
+	return source
