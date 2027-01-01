@@ -385,26 +385,26 @@ func _countermeasures() -> void:
 	enemy.launcher._launch()
 	await _step(2)
 	var salvo := get_tree().get_nodes_in_group("missiles")
-	var rsb := InputEventJoypadButton.new()
-	rsb.button_index = JOY_BUTTON_RIGHT_STICK
-	rsb.pressed = true
-	_check("RSB releases flares without switching cameras", rsb.is_action("drop_flares") and not rsb.is_action("camera_toggle"))
+	var lsb := InputEventJoypadButton.new()
+	lsb.button_index = JOY_BUTTON_LEFT_STICK
+	lsb.pressed = true
+	_check("LSB releases flares without switching cameras", lsb.is_action("drop_flares") and not lsb.is_action("camera_toggle"))
 	_check("X switches camera", InputMap.action_has_event("camera_toggle", Settings._btn(JOY_BUTTON_X)))
 	player.set_physics_process(true)
 	# Rolls 0.734 and 0.946, including the decoy selection on the first success.
 	seed(6)
-	Input.parse_input_event(rsb)
+	Input.parse_input_event(lsb)
 	Input.flush_buffered_events()
 	await _step(2)
-	_check("One RSB press starts a four-second cooldown", absf(player.flare_cooldown - 4.0) < 0.04 and player.camera_rig.mode == 0)
+	_check("One LSB press starts a four-second cooldown", absf(player.flare_cooldown - 4.0) < 0.04 and player.camera_rig.mode == 0)
 	var decoy: Node3D = salvo[0].target
 	_check("90% diversion rolls independently for each inbound", salvo[1].flare_chance == 0.9 and decoy is FLARE and salvo[1].target == player)
 	_check("Remaining threat keeps alarm active", player.missile_inbound() and world.hud._missile_alarm.playing)
 	var start: Vector3 = salvo[0].direction
 	await _step(25)
 	_check("Diverted missile steers away while failed roll stays locked", salvo[0].direction.angle_to(start) > 0.01 and salvo[1].target == player)
-	rsb.pressed = false
-	Input.parse_input_event(rsb)
+	lsb.pressed = false
+	Input.parse_input_event(lsb)
 	Input.flush_buffered_events()
 	await _step(1)
 	Input.action_press("drop_flares")
@@ -1734,7 +1734,7 @@ func _wave_progression() -> void:
 	var safe_ingress := true
 	for bandit in get_tree().get_nodes_in_group("targets"):
 		var offset: Vector3 = player.position - bandit.position
-		safe_ingress = safe_ingress and Vector2(bandit.position.x, bandit.position.z).length() < world.stage.radius and bandit.position.y < world.stage.ceiling and (-bandit.basis.z).dot(offset.normalized()) > 0.97
+		safe_ingress = safe_ingress and world.stage.edge_distance(Vector2(bandit.position.x, bandit.position.z)) > 0.0 and bandit.position.y < world.stage.ceiling and (-bandit.basis.z).dot(offset.normalized()) > 0.97
 	_check("Edge-of-map waves arrive in bounds and face the player", safe_ingress)
 
 	_check("Wave size increases by one after each five completions", world._wave_roster(5).size() == 4 and world._wave_roster(6).size() == 5 and _levels(11).size() == 6)
@@ -1808,7 +1808,7 @@ func _squad_spawns() -> void:
 			var lead := poses[i - i % 4]
 			var slot: Vector2 = world.WING_FORMATION[i % 4]
 			formed = formed and is_equal_approx(pose.origin.y, lead.origin.y) and pose.basis.is_equal_approx(lead.basis) and absf(pose.origin.distance_to(lead.origin) - slot.length()) < 0.1
-			in_bounds = in_bounds and Vector2(pose.origin.x, pose.origin.z).length() < world.stage.radius - 450.0 and pose.origin.y < world.stage.ceiling - 300.0
+			in_bounds = in_bounds and world.stage.edge_distance(Vector2(pose.origin.x, pose.origin.z)) > 450.0 and pose.origin.y < world.stage.ceiling - 300.0
 			clear = clear and pose.origin.y > world.terrain.sample_height(pose.origin.x, pose.origin.z) + 300.0 and pose.origin.distance_to(player.position) > 2300.0
 			if i % 4 == 0:
 				for other in range(0, i, 4):

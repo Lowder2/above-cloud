@@ -12,7 +12,7 @@ Choose **Endless Dogfight** in the main menu. The two lists control AI jets only
 - **Progressive** enemy flights start at Novice. Pilot enters the mix in round 11 and Ace in round 31. Named skill choices stay fixed. To repeat the same matchup, choose a named skill for each flight and turn off enemy growth.
 - **Choose Aircraft** saves the setup for restarts and later sessions and opens the hangar. **Reset Defaults** restores the original matchup in the editor. **Back**, Esc or gamepad B returns to the main menu and discards changes.
 
-Both sides arrive in four-jet wing formations at random positions and heights. Leftover jets form a smaller squad, and models and skills are mixed within enemy squads. The first enemy squad starts 10 to 14 km away, usually ahead of you. The others are spread out behind it, up to 50 km away, so they join the fight one after another. Allies start much closer and return to you when they have nobody to fight. `WIDE_RANGE` and `WIDE_FIRST` in [endless dogfight](../scripts/world/endless_dogfight.gd) set the distances. On a stage with a `radius` of 15 km or less, enemies start 2.6–4.2 km away.
+Both sides arrive in four-jet wing formations at random positions and heights. Leftover jets form a smaller squad, and models and skills are mixed within enemy squads. The first enemy squad starts 10 to 14 km away, usually ahead of you. The others are spread out behind it, up to 50 km away, so they join the fight one after another. One allied squad starts beside you, or two if there are four or more. The other allied squads start anywhere on the map 10 to 50 km from you. `WIDE_RANGE`, `WIDE_FIRST` and `GUARDS` in [endless dogfight](../scripts/world/endless_dogfight.gd) set this. On a stage with a `half_width` of 15 km or less, enemies start 2.6–4.2 km away, allies start close to you, and nobody flies as a [squadron](#squadrons).
 
 Surviving allies carry over between rounds. Each lost ally returns in the same aircraft with the same skill at the next wave. Friendly fire is disabled.
 
@@ -26,7 +26,7 @@ Completing rounds 20, 40, 60, and each subsequent multiple of 20 while alive res
 
 One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name and range. It does not show the hull, but any jet with half of it or less trails black smoke. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Missiles chase the engine exhaust, not the middle of the aircraft, and must pass close to it to explode: about four meters for enemy missiles against you, six for allied ones and eight for yours. A hard turn drags many of them past your tail. Flying straight does not. The alarm stops when the last missile loses track or detonates.
 
-Press **RSB** (click the right stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each AI missile already tracking your jet has an independent **90% chance** to chase a flare instead. Your own missiles fall for a flare only **10%** of the time, whatever the target. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
+Press **LSB** (click the left stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each AI missile already tracking your jet has an independent **90% chance** to chase a flare instead. Your own missiles fall for a flare only **10%** of the time, whatever the target. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
 
 Every jet can release flares once every **four seconds**, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown. Novices never dodge or release flares.
 
@@ -40,6 +40,22 @@ When cannon or missile damage destroys an aircraft, the [burning wreck](../scrip
 
 The kill counts and radar releases the aircraft at the moment of defeat. The wreck cannot fire, take damage, damage other aircraft, or award more points. The player camera follows the wreck until it explodes or you respawn. Automatic respawn takes 3.4 seconds. You can respawn early while the old wreck continues falling.
 
+### Squadrons
+
+On wide maps, each squad of up to four is a [squadron](../scripts/ai/squadron.gd) with a leader and wingmen, on both sides:
+
+- **In formation** it flies to its goal without looking for targets or showing off. The slowest jet leads on afterburner, a little below its top speed, so that the others can keep their places. It slows down while someone is more than 900 m behind.
+- **It breaks formation** about 2 km from any hostile, or when a missile comes for one of its jets. Everyone then fights on their own, as described below. Two squadrons that meet head-on are soon too close for the 1500 m minimum range of AI missiles, so the first pass is mostly a matter for the cannon.
+- **It forms up again** after three seconds without a hostile within 5 km, and looks for its next goal.
+
+| Squadron | Goal |
+| --- | --- |
+| Enemy | The first and every other one come for you. The rest go after the nearest allied squadron away from you, and for you once none is left |
+| Allied, beside you | Circles you at 1.5–2.5 km, and meets enemies that come within 10 km of you |
+| Allied, elsewhere | The nearest enemy squadron, above all one that is coming for it, but rather not one that others are after already |
+
+Enemies only go elsewhere if you have allies to spare, which takes more than four of them. Survivors keep their squadron in the next round, and replacements arrive in new ones. The constants at the top of the script set all distances. Campaign missions do not use squadrons. They direct each jet with [orders](#orders-for-ai-jets).
+
 ### Pilot behavior
 
 | AI skill | Pursuit and breakaway | Dodges a missile | Extra time holding full lock, 30% less against you | Cannon bursts |
@@ -51,6 +67,8 @@ The kill counts and radar releases the aircraft at the moment of defeat. The wre
 Allied and enemy aircraft share the [pilot profiles](../scripts/ai/enemy_pilot.gd). They supply stick, throttle, brake and trigger inputs to the same jet scene as the player. Each jet uses its aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker range, cooldowns and reload. Only their ammunition is unlimited. Pilot and Ace estimate pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity.
 
 Pilot and Ace roll once for each missile they notice. On a success they stop chasing and turn across its path until it loses track or detonates. Dodging beats most shots from the side or head-on. A missile from behind is only shaken by a hard turn that starts early enough.
+
+**Throttle.** Pilots fly flat out on afterburner toward any target farther than 2.5 km away, where missiles start to lock, whether it is you or an AI jet (`CHASE_RANGE`). Closer in, they match its speed to stay behind it, and brake for tight turns.
 
 **Turning.** Pilots roll until their target is above them and then pull, because [pushing the nose down](#aircraft-handling) is slower. They only push toward something less than 17 degrees off the nose, or while rolling upright to get away from the ground. `PUSH_ANGLE` sets the limit.
 
@@ -108,7 +126,7 @@ Endless Dogfight and Free Flight take place on a map, at a date and time, and un
 | **Farmland** | A plain of fields, hedges, woods, villages and lakes, with three rivers and wooded hills up to 340 m |
 | **Highlands** | Snowy mountains up to 1900 m, a lake that runs through the whole map, and winding valleys to hide in |
 
-Each map is 90 km across. Land or sea goes on past that limit without an end, so you never see an edge.
+Each map is a square of 90 by 90 km. Land or sea goes on past that limit without an end, so you never see an edge.
 
 A preset fills in the date, the time and the clouds together, and every value can still be changed. The sky behind the menu shows the result. Low decks start you above the clouds.
 
@@ -169,6 +187,7 @@ A new jet fights on its own. To direct it, call one of these on its `pilot`:
 | `attack(target)` | Fights only this jet or surface unit until it is lost |
 | `escort(unit)` | Flies beside the unit, or circles above a [surface unit](#ground-and-naval-units). Fights hostile jets within 2.5 km of it, and returns when they are gone or 3.5 km away |
 | `hold_formation(leader, offset)` | Holds a position without fighting. X is right, Y up and Z behind |
+| `patrol(unit)` | Flies to a unit from any distance without fighting, flat out or at a given pace. Circles a friend, and goes straight for a hostile |
 | `go_free()` | Fights on its own again |
 
 ```gdscript
@@ -289,7 +308,7 @@ To make a new one, duplicate the archipelago, change it, and create a scene whos
 **Terrain** comes from one of two sources:
 
 - **Islands.** A list of centers, radii and peaks shaped by seeded noise. The height is a smooth function that the mesh follows to within 2 m.
-- **A heightmap image.** Red is the height between `heightmap_low` and `heightmap_high`, and north is up. Select **Image** as the import type and prefer EXR, since 8-bit files only hold 256 heights. Heights match the mesh exactly. Keep the edges below the sea, or turn on `mirrored`: the land then goes on as its own mirror image, without a seam or an end. Leave about 20 km between the `radius` and the edge, so nobody gets to see the same hill twice.
+- **A heightmap image.** Red is the height between `heightmap_low` and `heightmap_high`, and north is up. Select **Image** as the import type and prefer EXR, since 8-bit files only hold 256 heights. Heights match the mesh exactly. Keep the edges below the sea, or turn on `mirrored`: the land then goes on as its own mirror image, without a seam or an end. Leave about 20 km between the `half_width` and the edge of the land, so nobody gets to see the same hill twice.
 
 **Objects** come from an optional scene. Every `StaticBody3D` on collision layer 1 is solid and must stay where it is. An [obstacle map](../scripts/world/obstacle_map.gd) records the outline and top of each collision shape for code that cannot use physics:
 
@@ -304,7 +323,7 @@ To make a new one, duplicate the archipelago, change it, and create a scene whos
 
 **Fog** is set for High quality and the other presets scale it. The same color and density reach the scenery, the sea, the horizon and other jets. The sea mirrors the stage's own sky colors. `cloud_cover` on the root of a scene sets the clouds and, with them, adjusts the haze, the waves and the light.
 
-**Size.** The largest supported `radius` is 50 km. Above 15 km a stage counts as `wide`, which changes how fights work there:
+**Size.** The flight area is a square, and `half_width` is the distance from the center to each side. The largest supported value is 50 km. Above 15 km a stage counts as `wide`, which changes how fights work there:
 
 - Enemies start [10 to 50 km away](#endless-dogfight), and the gates of Free Flight stand 2.5 times farther apart.
 - `radar_range` is how far you can hold a target. The wide maps use 60 km. The radar zooms by itself, and target markers reach 15 km instead of 6.5 km.
@@ -437,6 +456,14 @@ The small **W** shows where the nose points, with the pitch ladder and horizon a
 
 **DMG** starts at 0% and reaches 100% at destruction. Red fills your aircraft's silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. Your cannon hits cost one point, those of an enemy 0.6, and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
 
+### Area map
+
+Click the right stick or press **N** to open a [large map](../scripts/ui/area_map.gd) in the middle of the view, and again to close it. North is up. It shows the whole flight area with its limit in amber, whatever the range of the radar: you in white, hostiles in red, allies in cyan, practice balloons in amber, and a white circle around your selected target. A number beside a mark says how many jets fly there together.
+
+The area is divided into nine by nine squares, **A1** in the northwest to **I9** in the southeast: letters run from north to south, numbers from west to east. On a 90 km map each side is 10 km long. Your own square is slightly brighter, and **AREA** over the right corner of the radar always names it, with the map closed too. `sector()` in [stage.gd](../scripts/world/stage.gd) gives the name of the square at any point, for radio lines or objectives, as in `stage.sector(unit("convoy").global_position)`.
+
+The game goes on while the map is open. It covers the sights, so speed and altitude move to its sides, and warnings appear on top of it. It closes when you are shot down or a cutscene begins. The [shader](../shaders/area_map.gdshader) draws the ground from the height map of the stage, so a new map needs no picture for it.
+
 ### Taking hits
 
 Every hit on your jet tilts the view, rocks the visible aircraft and rumbles the gamepad, if that was the last device you used. A cannon round gives a short, sharp jolt. A missile knocks the airframe a few degrees off, and the shaking dies away in about a second. Your flight path and aim are not disturbed. The `BUFFET` and `KNOCK` constants in the [flight controller](../scripts/player/jet_controller.gd) set the strength and settling time, and `HIT_TILT` in the [camera rig](../scripts/player/camera_rig.gd) sets how far the view tilts.
@@ -465,7 +492,8 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | Yaw left / right | Q / E | LB / RB |
 | Throttle / airbrake | Shift / Ctrl | RT / LT |
 | Cannon / missile | F or right click / Space or left click | A / B |
-| Release flares | G | RSB / R3 (click right stick) |
+| Release flares | G | LSB / L3 (click left stick) |
+| Show or hide the area map | N | RSB / R3 (click right stick) |
 | Chase or cockpit camera | C | X |
 | Select target / track it with the camera | Tab tap / hold | Y tap / hold |
 | Free look | | Right stick |
@@ -566,12 +594,12 @@ Engine, weapon and impact sounds are WAV files in `assets/audio/`, built by a [s
 - Flight integration and weapon updates run in physics ticks. Gate scoring samples the jet in the gate's local aperture during the world's frame update. The visual ocean sits at sea level and the jet controller handles the low-altitude crash.
 - Collision bits are `1` for terrain, `2` for the player and allies, `4` for missiles, and `8` for balloons and enemy jets. Surface units use `1` plus the bit of their side, so they are solid. All jets collide with terrain. Player and allied weapons query `targets` with mask `9`. Enemy weapons query `friendlies` with mask `3`. AI pilots only select aircraft, unless ordered to attack a surface unit.
 - Target acquisition, target persistence, and full lock are different states. A target can remain tracked out of the seeker cone. Inspect both the launcher and sensor when changing lock behavior, and both the camera and cannon when changing aiming.
-- Past the stage's `radius`, `_homing_turn()` in the flight controller steers every jet back at up to 20 degrees per second, on top of the pilot's own input. AI pilots turn back 450 m earlier by themselves.
+- Outside the square set by the stage's `half_width`, `_homing_turn()` in the flight controller steers every jet back at up to 20 degrees per second, on top of the pilot's own input. AI pilots turn back 450 m earlier by themselves.
 - Score and objective progress are in-memory run data. User settings persist across sessions.
 
 ## Verification
 
-Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, the main menu and its backdrop, the hangar, the way into both modes, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [daylight checks](../tests/daylight.gd) compare the sun and moon with known events, such as the eclipse of April 8, 2024, and follow the light through a whole day. Expect `DAYLIGHT RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. The [Broken Wing checks](../tests/broken_wing.gd) go through every phase and checkpoint of that mission, let an AI pilot win it, and fly the example from the mission guide. Expect `BROKEN WING RESULT fail=0`. The [battleground checks](../tests/battlegrounds.gd) cover the choices and presets, the way through the menus and back, the ground and borders of each map, where enemies start, and a dogfight over each in which no Pilot or Ace may fly into the ground. Expect `BATTLEGROUNDS RESULT fail=0`. Check every log for `SCRIPT ERROR`.
+Run the [enemy flight and mode checks](../tests/enemy_ai.gd) directly after import. They cover every aircraft and its moving parts, the main menu and its backdrop, the hangar, the way into both modes, mixed and solo rosters, squad formations, balance warnings, saved settings, allied replacements, AI combat behavior, preset moves, flare diversion and cooldown, shootdown timing and impacts, combat sounds, squadron progression, and the round-20 resupply. The scene exits with a nonzero status for failed checks. Expect `ENEMY AI RESULT fail=0`. The [large battle checks](../tests/large_battle.gd) cover 1000 jets, switching between complete and distant aircraft, and wave changes. Expect `LARGE BATTLE RESULT fail=0`. The [stage checks](../tests/stages.gd) cover both terrain sources, fog, solid objects and the edge of the map. Expect `STAGES RESULT fail=0`. The [daylight checks](../tests/daylight.gd) compare the sun and moon with known events, such as the eclipse of April 8, 2024, and follow the light through a whole day. Expect `DAYLIGHT RESULT fail=0`. The [mission checks](../tests/missions.gd) cover phases, triggers, objectives, every failure, retries, saved progress and the mission menu. Expect `MISSIONS RESULT fail=0`. The [order checks](../tests/orders.gd) fly every order with all six airframes, complete and distant. They cover high ground, a tower, a missile dodge on a route, the hunter limit and story aircraft. Expect `ORDERS RESULT fail=0`, and one logged error for a route point off the map and one for an empty route. The [story checks](../tests/story.gd) cover the radio, cutscenes, pausing and unusual endings, and compare the whole world after watching and after skipping. Expect `STORY RESULT fail=0`. The [surface checks](../tests/surface.gd) cover ground and naval units, attack runs by every airframe and skill, air defenses, a battle with distant jets, and Live Fire. Expect `SURFACE RESULT fail=0`, and one logged error each for a tank at sea and a boat on land. The [Broken Wing checks](../tests/broken_wing.gd) go through every phase and checkpoint of that mission, let an AI pilot win it, and fly the example from the mission guide. Expect `BROKEN WING RESULT fail=0`. The [battleground checks](../tests/battlegrounds.gd) cover the choices and presets, the way through the menus and back, the ground and borders of each map, where enemies start, and a dogfight over each in which no Pilot or Ace may fly into the ground. Expect `BATTLEGROUNDS RESULT fail=0`. The [squadron checks](../tests/squadrons.gd) cover where both sides start, how well formations hold, when they break and form up again, battles away from the player, full throttle toward a target, and the area map. Expect `SQUADRONS RESULT fail=0`. Check every log for `SCRIPT ERROR`.
 
 ```powershell
 godot --headless --path . --fixed-fps 60 res://tests/enemy_ai.tscn
@@ -584,9 +612,10 @@ godot --headless --path . --fixed-fps 60 res://tests/story.tscn
 godot --headless --path . --fixed-fps 60 res://tests/surface.tscn
 godot --headless --path . --fixed-fps 60 res://tests/broken_wing.tscn
 godot --headless --path . --fixed-fps 60 res://tests/battlegrounds.tscn
+godot --headless --path . --fixed-fps 60 res://tests/squadrons.tscn
 ```
 
-All but the daylight checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, and `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the last.
+All but the daylight checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the battlegrounds, and `spread`, `approach`, `hunt`, `throttle` or `map` for the squadrons.
 
 Import a fresh copy first if it has no Godot cache. In that copy, temporarily add `Smoke="*res://tests/smoke.gd"` under `[autoload]` in `project.godot`, then run:
 

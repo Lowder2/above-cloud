@@ -55,7 +55,7 @@ func _register_actions() -> void:
 	# Left Stick: pitch (pull down = climb, push up = dive) & roll
 	# LB/RB (L1/R1): yaw left / right
 	# LT/RT (L2/R2): analog airbrake / throttle & afterburner
-	# A: cannon, B: missile, RSB/R3: flares, X: camera view, Y: target camera
+	# A: cannon, B: missile, LSB/L3: flares, RSB/R3: area map, X: camera view, Y: target camera
 	var bindings := {
 		"ui_accept": [_btn(JOY_BUTTON_A)],
 		"ui_cancel": [_btn(JOY_BUTTON_B)],
@@ -69,7 +69,8 @@ func _register_actions() -> void:
 		"throttle_down": [_key(KEY_CTRL), _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)],
 		"fire_missile": [_mouse(MOUSE_BUTTON_LEFT), _key(KEY_SPACE), _btn(JOY_BUTTON_B)],
 		"fire_gun": [_mouse(MOUSE_BUTTON_RIGHT), _key(KEY_F), _btn(JOY_BUTTON_A)],
-		"drop_flares": [_key(KEY_G), _btn(JOY_BUTTON_RIGHT_STICK)],
+		"drop_flares": [_key(KEY_G), _btn(JOY_BUTTON_LEFT_STICK)],
+		"area_map": [_key(KEY_N), _btn(JOY_BUTTON_RIGHT_STICK)],
 		"camera_toggle": [_key(KEY_C), _btn(JOY_BUTTON_X)],
 		"target_cam": [_btn(JOY_BUTTON_Y), _key(KEY_TAB)],
 		"look_left": [_axis(JOY_AXIS_RIGHT_X, -1.0)],

@@ -182,7 +182,7 @@ func _map(map: String) -> void:
 	var land := 0
 	var deepest := INF
 	for i in 400:
-		var at: Vector2 = Vector2.from_angle(i * 2.4) * stage.radius * sqrt(i / 400.0)
+		var at: Vector2 = Vector2.from_angle(i * 2.4) * stage.half_width * sqrt(i / 400.0)
 		var height: float = terrain.sample_height(at.x, at.y)
 		land += int(height > 0.0)
 		deepest = minf(deepest, height)
@@ -216,11 +216,16 @@ func _covers() -> void:
 		_check("%s covers %d%% of the sky" % [cover, filled / 4.0], filled / 400.0 >= limits[cover][0] and filled / 400.0 <= limits[cover][1])
 
 
+## Points that fill the whole square from -1 to 1, corners included.
+func _spread(i: int) -> Vector2:
+	return Vector2(fmod(i * 0.754878, 1.0), fmod(i * 0.569840, 1.0)) * 2.0 - Vector2.ONE
+
+
 ## The land has to go on without a gap or an end, as solid as it looks.
 func _surroundings() -> void:
 	var terrain: Node3D = world.terrain
 	var half: float = world.stage.terrain_size * 0.5
-	_check("There are 20 km of land past the limit of %d km" % (world.stage.radius * 0.001), half - world.stage.radius > 20000.0)
+	_check("There are 20 km of land past the limit of %d km" % (world.stage.half_width * 0.001), half - world.stage.half_width > 20000.0)
 	var mirrored := true
 	for i in 200:
 		var aside := (i / 199.0 - 0.5) * half * 2.0
@@ -231,7 +236,7 @@ func _surroundings() -> void:
 	var gap := 0.0
 	var near := -INF
 	for i in 1500:
-		var at: Vector2 = Vector2.from_angle(i * 2.4) * world.stage.radius * sqrt(i / 1500.0)
+		var at: Vector2 = _spread(i) * world.stage.half_width
 		var height: float = terrain.sample_height(at.x, at.y)
 		var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, 4000, at.y), Vector3(at.x, -200, at.y), 1))
 		gap = maxf(gap, absf(hit.position.y - height) if hit else INF)
@@ -277,15 +282,17 @@ func _arrivals() -> void:
 	var outside := 0
 	var low := INF
 	for i in 60:
-		var spot: Vector2 = Vector2.from_angle(i * 2.4) * (world.stage.radius - 500.0) * sqrt(i / 60.0)
+		var spot: Vector2 = _spread(i) * (world.stage.half_width - 500.0)
 		world.jet.global_transform = Transform3D(Basis(Vector3.UP, i * 1.7), Vector3(spot.x, 2500, spot.y))
-		var poses: Array[Transform3D] = world._distant_poses(60, spot, world.jet.global_position)
+		var poses: Array[Transform3D] = []
+		for start: Vector2 in world._distant_spots(15, spot):
+			poses.append_array(world._distant_wing(start, 4, world.jet.global_position))
 		first = maxf(first, poses[0].origin.distance_to(world.jet.global_position))
 		for pose in poses:
 			var at := Vector2(pose.origin.x, pose.origin.z)
 			nearest = minf(nearest, at.distance_to(spot))
 			farthest = maxf(farthest, at.distance_to(spot))
-			outside += int(at.length() > world.stage.radius)
+			outside += int(world.stage.edge_distance(at) < 0.0)
 			low = minf(low, pose.origin.y - world.terrain.clearance_height(at.x, at.y))
 	world.jet.global_transform = here
 	_check("Enemies start %.1f to %.1f km away, the first within %.1f km" % [nearest * 0.001, farthest * 0.001, first * 0.001],

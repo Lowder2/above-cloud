@@ -26,6 +26,8 @@ const FOG_QUALITY := [0.34 / 0.19, 0.25 / 0.19, 1.0, 0.15 / 0.19]
 # Finger-four, leader first. Metres to the side of and behind the leader.
 const WING_FORMATION: Array[Vector2] = [Vector2.ZERO, Vector2(-110, 90), Vector2(110, 90), Vector2(220, 180)]
 
+const SPAWN_MARGIN := 900.0 # Jets start at least this far inside the map.
+
 @export var mode_name: String
 @export var stage: STAGE = HOME_STAGE
 ## Overrides the hour of the stage, so missions can share one. Below 0 the stage decides.
@@ -296,12 +298,11 @@ func _squad_poses(count: int, origin: Vector2, forward: Vector2, spread: float, 
 func _open_airspace(leaders: Array[Vector2], origin: Vector2, forward: Vector2, spread: float, distance: Vector2) -> Vector2:
 	# Try several random points and keep the one farthest from other squads.
 	# This always finds a spot, so squadron size needs no cap.
-	var limit := stage.radius - 900.0
-	var best := (origin + forward * distance.y).limit_length(limit)
+	var best := stage.within(origin + forward * distance.y, SPAWN_MARGIN)
 	var best_gap := -1.0
 	for attempt in 24 if leaders.size() < 32 else 8:
 		var bearing := forward.rotated(randf_range(-spread, spread))
-		var point: Vector2 = (origin + bearing * randf_range(distance.x, distance.y)).limit_length(limit)
+		var point: Vector2 = stage.within(origin + bearing * randf_range(distance.x, distance.y), SPAWN_MARGIN)
 		if point.distance_to(origin) < distance.x:
 			continue
 		var gap := INF

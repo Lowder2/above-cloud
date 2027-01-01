@@ -3,13 +3,17 @@ extends Resource
 ## Stages are centered on the origin with the sea at height 0. Distances are in metres.
 
 const ISLAND := preload("res://scripts/world/island.gd")
+## The flight area is divided into this many squares each way: rows A to I from the north, and
+## columns 1 to 9 from the west. On a 90 km map each side is 10 km long.
+const SECTORS := 9
 
 @export var title := ""
 
 @export_group("Flight area")
-## Beyond this distance from the center, jets are turned back.
+## The area is a square, and its edges lie this far north, south, east and west of the center.
+## Jets that cross them are turned back.
 ## See "Stages" in docs/PROJECT_GUIDE.md for what limits the size.
-@export_range(3000.0, 50000.0, 50.0) var radius := 6800.0
+@export_range(3000.0, 50000.0, 50.0) var half_width := 6800.0
 @export var ceiling := 4300.0
 @export var spawn := Vector3(0.0, 640.0, 5820.0)
 ## Compass direction the player starts in. 0 is north, along -Z.
@@ -107,10 +111,38 @@ const ISLAND := preload("res://scripts/world/island.gd")
 
 ## So large that fights start from afar, with radar and pilots to match.
 var wide: bool:
-	get: return radius > 15000.0
+	get: return half_width > 15000.0
 ## How far away hostiles are marked in the view.
 var marker_range: float:
 	get: return 15000.0 if wide else 6500.0
+
+
+## Metres to the nearest edge of the flight area, seen from above. Negative outside.
+func edge_distance(at: Vector2) -> float:
+	return half_width - maxf(absf(at.x), absf(at.y))
+
+
+## The nearest point that keeps a distance from the edges.
+func within(at: Vector2, margin: float) -> Vector2:
+	var limit := Vector2.ONE * (half_width - margin)
+	return at.clamp(-limit, limit)
+
+
+func sector_size() -> float:
+	return half_width * 2.0 / SECTORS
+
+
+## Column and row of the square that holds a place, counted from 0 in the northwest.
+func sector_cell(at: Vector3) -> Vector2i:
+	return Vector2i(((Vector2(at.x, at.z) + Vector2.ONE * half_width) / sector_size()).floor())
+
+
+## The name of that square, such as "B3", or nothing outside the grid.
+func sector(at: Vector3) -> String:
+	var cell := sector_cell(at)
+	if not Rect2i(0, 0, SECTORS, SECTORS).has_point(cell):
+		return ""
+	return "%s%d" % [char(65 + cell.y), cell.x + 1]
 
 
 func spawn_pose() -> Transform3D:

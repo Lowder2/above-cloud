@@ -185,17 +185,17 @@ func _hidden_entry() -> Vector3:
 	var ahead := -camera.global_basis.z
 	var back := -ahead.slide(Vector3.UP).normalized()
 	var best := Vector3.ZERO
-	var best_reach := INF
+	var least := INF
 	for attempt in 16:
 		var at := camera.position + back.rotated(Vector3.UP, randf_range(-1.0, 1.0)) * randf_range(ENTRY_RANGE.x, ENTRY_RANGE.y)
 		at.y = clampf(FIGHT_HEIGHT + randf_range(-100.0, 200.0), terrain.clearance_height(at.x, at.z) + 360.0, CEILING - 350.0)
-		var reach := Vector2(at.x, at.z).length()
-		if ahead.angle_to(at - camera.position) > ENTRY_ANGLE and reach < best_reach:
+		var outside := -stage.edge_distance(Vector2(at.x, at.z))
+		if ahead.angle_to(at - camera.position) > ENTRY_ANGLE and outside < least:
 			best = at
-			best_reach = reach
-			if reach < stage.radius - 900.0:
+			least = outside
+			if outside < -900.0:
 				break
-	return best if best_reach < INF else camera.position + back * ENTRY_RANGE.y + Vector3.UP * 200.0
+	return best if least < INF else camera.position + back * ENTRY_RANGE.y + Vector3.UP * 200.0
 
 
 func aces() -> Array[CharacterBody3D]:
