@@ -1,18 +1,18 @@
-extends "res://scripts/ui/menu_panel.gd"
-## Edit a private copy until Deploy. One row represents a flight of identical jets.
+extends "res://scripts/ui/menu_page.gd"
+## Edit a private copy until the player moves on to the hangar. One row represents a flight of identical jets.
 
-signal cancelled
-signal deployed(setup: Dictionary)
+signal closed
+signal chosen(sortie: Dictionary)
 
 const SETUP := preload("res://scripts/world/endless_setup.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
+const SCENE := "res://scenes/flight/endless_dogfight.tscn"
 const HEAVY_BATTLE := 1000  # AI jets. See "Large battles" in the project guide.
 const HOLD_DELAY := 0.4
 
 var _draft: Dictionary
 var _models := {}
 var _teams := {}
-var _player: Label
 var _growth: CheckBox
 var _summary: Label
 var _balance: Label
@@ -28,53 +28,45 @@ func _ready() -> void:
 	hide()
 	for model in CATALOG.get_all():
 		_models[model.id] = model.name
-	var column := _build_frame()
+	var column := _build_page("ENDLESS DOGFIGHT", "Set up both sides, then choose your aircraft.")
 
-	var header := _line(column)
-	var titles := VBoxContainer.new()
-	header.add_child(titles)
-	_label(titles, "FLIGHT SETUP   //   2 OF 2", 15, ORANGE)
-	_label(titles, "ENDLESS DOGFIGHT", 36)
-	_player = _label(header, "", 18, CYAN)
-	_player.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_player.size_flags_horizontal = SIZE_EXPAND_FILL
-	_player.clip_text = true
+	var teams := _line(column, 24)
+	teams.size_flags_vertical = SIZE_EXPAND_FILL
+	_build_team(teams, "allies", "ALLIES", STYLE.CYAN)
+	_build_team(teams, "enemies", "ENEMIES", STYLE.RED)
 
-	var teams := _line(column, 22)
-	_build_team(teams, "allies", "ALLIED AI", CYAN)
-	_build_team(teams, "enemies", "ENEMY AI", RED)
-
-	var rules := _line(column, 22)
+	var rules := _line(column, 30)
 	_growth = CheckBox.new()
 	_growth.text = "Add 1 enemy every 5 rounds"
 	_growth.toggled.connect(func(enabled: bool):
 		_draft.grow = enabled
 		_update_summary())
 	rules.add_child(_growth)
-	_label(rules, "Progressive skill starts at Novice and adds Pilot at round 11 and Ace at round 31.", 16, MUTED)
-	var advice := _line(column)
-	_balance = _label(advice, "", 18)
-	_performance = _label(advice, "OVER %d JETS MAY RUN SLOWLY" % HEAVY_BATTLE, 16, AMBER)
-	_performance.size_flags_horizontal = SIZE_EXPAND_FILL
-	_performance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	column.add_child(HSeparator.new())
+	_label(rules, "Progressive skill starts at Novice, adds Pilots from round 11 and Aces from round 31.", &"Caption")
+	var advice := _line(column, 30)
+	_summary = _label(advice, "")
+	_balance = _label(advice, "")
+	_performance = _label(advice, "More than %d jets may run slowly." % HEAVY_BATTLE, &"", STYLE.AMBER)
 
-	var actions := _line(column, 14)
-	_button(actions, "CANCEL", func(): cancelled.emit(), 128)
-	_button(actions, "RESET DEFAULTS", func(): _load_setup(SETUP.DEFAULTS), 182)
-	_summary = _label(actions, "", 18)
-	_summary.size_flags_horizontal = SIZE_EXPAND_FILL
-	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_deploy = _button(actions, "DEPLOY", func(): deployed.emit(_draft.duplicate(true)), 216)
-	_make_primary(_deploy)
+	_button(back_actions, "BACK", closed.emit, 150)
+	_button(back_actions, "RESET DEFAULTS", func(): _load_setup(SETUP.DEFAULTS))
+	_deploy = _button(next_actions, "CHOOSE AIRCRAFT", _continue, 320, &"Primary")
 
 
-func open(player_id: String) -> void:
-	_player_id = player_id
-	_player.text = "YOU   /   " + _models[player_id]
+func open() -> void:
+	_player_id = CATALOG.get_by_id(Settings.selected_aircraft).id
 	show()
 	_load_setup(Settings.endless_setup)
-	_deploy.call_deferred("grab_focus")
+	_deploy.grab_focus.call_deferred()
+
+
+func _continue() -> void:
+	Settings.endless_setup = _draft.duplicate(true)
+	Settings._save_settings()
+	var aircraft := []
+	for flight: Dictionary in _draft.allies + _draft.enemies:
+		aircraft.append(flight.aircraft)
+	chosen.emit({"scene": SCENE, "title": "ENDLESS DOGFIGHT", "detail": _summary.text, "aircraft": aircraft})
 
 
 func _load_setup(setup: Dictionary) -> void:
@@ -85,35 +77,23 @@ func _load_setup(setup: Dictionary) -> void:
 
 
 func _build_team(parent: Control, side: String, title: String, accent: Color) -> void:
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(594, 374)
-	var style := _box(Color("0c2026"), accent, 18, 18)
-	style.set_border_width_all(0)
-	style.border_width_top = 3
-	panel.add_theme_stylebox_override("panel", style)
-	parent.add_child(panel)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	panel.add_child(column)
+	var column := _panel(parent)
+	column.get_parent().size_flags_horizontal = SIZE_EXPAND_FILL
 	var header := _line(column)
-	_label(header, title, 22, accent)
-	var tally := _label(header, "", 17, accent)
-	tally.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tally.size_flags_horizontal = SIZE_EXPAND_FILL
+	_label(header, title, &"Heading", accent).size_flags_horizontal = SIZE_EXPAND_FILL
+	var tally := _label(header, "", &"Heading", accent)
 	var labels := _line(column)
-	_label(labels, "COUNT", 14, MUTED).custom_minimum_size.x = 120
-	_label(labels, "AIRCRAFT", 14, MUTED).custom_minimum_size.x = 228
-	_label(labels, "PILOT SKILL", 14, MUTED)
+	_label(labels, "Count", &"Caption").custom_minimum_size.x = 168
+	_label(labels, "Aircraft", &"Caption").size_flags_horizontal = SIZE_EXPAND_FILL
+	_label(labels, "Pilot skill", &"Caption").custom_minimum_size.x = 232
 	var scroll := ScrollContainer.new()
 	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	column.add_child(scroll)
-	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 10)
-	scroll.add_child(rows)
-	var add := _button(column, "+   ADD FLIGHT", _add_flight.bind(side), 0)
-	add.add_theme_color_override("font_color", accent)
+	var rows := _stack(scroll, 10)
+	rows.size_flags_horizontal = SIZE_EXPAND_FILL
+	var add := _button(column, "ADD FLIGHT", _add_flight.bind(side))
 	_teams[side] = {"rows": rows, "add": add, "tally": tally}
 
 
@@ -140,7 +120,7 @@ func _rebuild(side: String, focus_index := -1) -> void:
 	_teams[side].controls = []
 	var hostile := side == "enemies"
 	if flights.is_empty():
-		_label(rows, "Flying solo. Add a flight for support.", 16, MUTED)
+		_label(rows, "Flying solo. Add a flight for support.", &"Caption")
 		if focus_index >= 0:
 			_teams[side].add.call_deferred("grab_focus")
 	for i in flights.size():
@@ -150,9 +130,10 @@ func _rebuild(side: String, focus_index := -1) -> void:
 		var minus := _repeat_button(quantity, "-", _adjust.bind(side, i, -1))
 		var number := _count_field(quantity, side, i)
 		var plus := _repeat_button(quantity, "+", _adjust.bind(side, i, 1))
-		var aircraft := _choice(row, _models, flight, "aircraft", 228)
-		var skill := _choice(row, SETUP.skills(hostile), flight, "skill", 146)
-		var remove := _button(row, "×", _remove_flight.bind(side, i), 38)
+		var aircraft := _choice(row, _models, flight, "aircraft", 0)
+		aircraft.size_flags_horizontal = SIZE_EXPAND_FILL
+		var skill := _choice(row, SETUP.skills(hostile), flight, "skill", 170)
+		var remove := _button(row, "×", _remove_flight.bind(side, i), 46)
 		remove.tooltip_text = "Remove flight"
 		remove.disabled = hostile and flights.size() == 1
 		_teams[side].controls.append({
@@ -178,16 +159,13 @@ func _adjust(side: String, index: int, delta: int) -> void:
 
 func _count_field(parent: Control, side: String, index: int) -> LineEdit:
 	var field := LineEdit.new()
-	field.custom_minimum_size = Vector2(56, 42)
+	field.custom_minimum_size = Vector2(64, 42)
 	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	field.max_length = 5
 	field.select_all_on_focus = true
 	field.context_menu_enabled = false
 	field.tooltip_text = "Type a number of jets"
-	field.add_theme_font_size_override("font_size", 17)
 	field.add_theme_constant_override("minimum_character_width", 0)
-	field.add_theme_stylebox_override("normal", _box(Color.TRANSPARENT, Color.TRANSPARENT, 2))
-	field.add_theme_stylebox_override("focus", _box(FIELD, Color("ffcc88"), 2))
 	field.text_changed.connect(func(text: String):
 		if text.to_int() > 0:
 			_draft[side][index].count = text.to_int()
@@ -200,7 +178,7 @@ func _count_field(parent: Control, side: String, index: int) -> LineEdit:
 
 ## Repeats faster the longer it is held, so large flights are quick to set up.
 func _repeat_button(parent: Control, title: String, step: Callable) -> Button:
-	var button := _button(parent, title, step, 32)
+	var button := _button(parent, title, step, 46)
 	button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	button.button_down.connect(func():
 		_held = button
@@ -223,7 +201,7 @@ func _refresh_counts(side: String) -> void:
 	var team: Dictionary = _teams[side]
 	var flights: Array = _draft[side]
 	var count := SETUP.total(flights)
-	team.tally.text = "%d JET%s" % [count, "" if count == 1 else "S"]
+	team.tally.text = "%d" % count
 	for i in flights.size():
 		var controls: Dictionary = team.controls[i]
 		if not controls.number.has_focus():
@@ -235,28 +213,28 @@ func _refresh_counts(side: String) -> void:
 func _update_summary() -> void:
 	var allies := SETUP.total(_draft.allies)
 	var enemies := SETUP.total(_draft.enemies)
-	var when := "ROUND 1" if _draft.grow else "EVERY ROUND"
-	var friendly := "YOU" if allies == 0 else "YOU + %d %s" % [allies, "ALLY" if allies == 1 else "ALLIES"]
-	var hostile := "%d %s" % [enemies, "ENEMY" if enemies == 1 else "ENEMIES"]
-	_summary.text = "%s     /     %s     vs     %s" % [when, friendly, hostile]
+	var when := "Round 1" if _draft.grow else "Every round"
+	var friendly := "you" if allies == 0 else "you and %d %s" % [allies, "ally" if allies == 1 else "allies"]
+	var hostile := "%d %s" % [enemies, "enemy" if enemies == 1 else "enemies"]
+	_summary.text = "%s: %s against %s." % [when, friendly, hostile]
 	_performance.visible = allies + enemies > HEAVY_BATTLE
 	_update_balance()
 
 
 func _update_balance() -> void:
-	# Advice only. Any matchup can deploy.
+	# Advice only. Any matchup can be flown.
 	var ratio := SETUP.balance(_draft, _player_id)
-	var verdict := "BALANCED MATCHUP   /   Both sides are close in strength."
-	var tint := CYAN
+	var verdict := "Both sides are close in strength."
+	var tint := STYLE.CYAN
 	if ratio >= 3.0:
-		verdict = "WARNING: SEVERELY OUTMATCHED   /   Enemies are about %.1fx stronger. Expect to be overwhelmed." % ratio
-		tint = RED
+		verdict = "Severely outmatched. Enemies are about %.1fx stronger." % ratio
+		tint = STYLE.RED
 	elif ratio >= 1.5:
-		verdict = "WARNING: OUTMATCHED   /   Enemies are about %.1fx stronger. Expect a hard fight." % ratio
-		tint = AMBER
+		verdict = "Outmatched. Enemies are about %.1fx stronger." % ratio
+		tint = STYLE.AMBER
 	elif ratio <= 0.5:
-		verdict = "WARNING: ONE-SIDED   /   Your side is about %.1fx stronger. Expect little challenge." % (1.0 / ratio)
-		tint = AMBER
+		verdict = "One-sided. Your side is about %.1fx stronger." % (1.0 / ratio)
+		tint = STYLE.AMBER
 	_balance.text = verdict
 	_balance.add_theme_color_override("font_color", tint)
 
@@ -274,5 +252,6 @@ func _choice(parent: Control, choices: Dictionary, flight: Dictionary, key: Stri
 	button.item_selected.connect(func(index: int):
 		flight[key] = button.get_item_metadata(index)
 		_update_balance())
-	_style_button(parent, button, width)
+	button.custom_minimum_size.x = width
+	parent.add_child(button)
 	return button

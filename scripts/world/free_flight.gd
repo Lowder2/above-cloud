@@ -7,6 +7,12 @@ const RING := preload("res://scripts/world/ring_gate.gd")
 var rings: Array[Node3D] = []
 
 
+func _ready() -> void:
+	if hour < 0.0:
+		hour = Settings.free_flight_hour
+	super()
+
+
 func _start_mode() -> void:
 	_build_route()
 	_build_drones()

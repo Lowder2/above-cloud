@@ -1,6 +1,6 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/enemy_ai.tscn.
-## Add -- --part=airframes, combat, teams, acts or modes to run one part.
+## Add -- --part=airframes, combat, teams, acts, menu or modes to run one part.
 ## The preset moves of newer jets have a part each: acts_f14a, acts_f15c, acts_mig29a and acts_typhoon.
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
@@ -41,6 +41,8 @@ func _step(frames: int) -> void:
 func _run() -> void:
 	var original_aircraft := Settings.selected_aircraft
 	var original_setup := Settings.endless_setup
+	var original_hour := Settings.free_flight_hour
+	Settings.free_flight_hour = -1.0
 	Settings.selected_aircraft = "f35a"
 	Settings.endless_setup = SETUP.normalize({})
 	if _wants("airframes"):
@@ -54,6 +56,9 @@ func _run() -> void:
 	for id: String in ["f14a", "f15c", "mig29a", "typhoon"]:
 		if _wants("acts_" + id):
 			await _free_flight(_twin_acts.bind(id))
+	if _wants("menu"):
+		get_tree().current_scene = null
+		await _backdrop()
 	if _wants("modes"):
 		# Keep the runner under the root while the deployment buttons replace the active scene.
 		get_tree().current_scene = null
@@ -61,6 +66,7 @@ func _run() -> void:
 		await _custom_deployment()
 		Settings.selected_aircraft = original_aircraft
 		Settings.endless_setup = original_setup
+		Settings.free_flight_hour = original_hour
 		Settings._save_settings()
 	print("ENEMY AI RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
@@ -102,6 +108,7 @@ func _airframes() -> void:
 		var plain := CATALOG.get_by_id(id.get_slice("_", 0))
 		_check("%s differs from its base only in paint" % id, painted.model_path != plain.model_path
 			and painted.flight_profile == plain.flight_profile and painted.collision_size == plain.collision_size and painted.role == plain.role)
+	_landing_gear()
 	_moving_parts()
 	await _swing_wings()
 	player.apply_aircraft("f35a")
@@ -1203,16 +1210,12 @@ func _deployment() -> void:
 	await get_tree().scene_changed
 	await _step(2)
 	var menu := get_tree().current_scene
-	menu._deploy_button.pressed.emit()
+	_check("The menu lists every way to fly and starts on the campaign", menu.entries.keys() == ["campaign", "endless", "free_flight", "hangar", "settings", "quit"] and menu.entries.campaign.has_focus())
+	_check("Four different aces dogfight behind it", menu.sky.aces().size() == 4 and Global.menu_aces.map(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir()).all(func(folder): return Global.menu_aces.filter(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir() == folder).size() == 1))
+	menu.entries.endless.pressed.emit()
 	await _step(2)
-	_check("Hangar offers three flight modes and defaults to Free Flight", menu._mode_selector.item_count == 3 and menu._mode_selector.get_item_text(menu._mode_selector.selected) == "FREE FLIGHT")
-	menu._hangar_buttons["mig21bis_field"].pressed.emit()
-	menu._mode_selector.select(1)
-	menu._mode_selector.item_selected.emit(1)
-	menu._hangar_deploy_button.pressed.emit()
-	await _step(2)
-	var editor = menu._endless_menu
-	_check("Endless opens setup with Deploy focused", editor.visible and editor._deploy.has_focus() and not menu._hangar_panel.visible)
+	var editor = menu.pages.endless
+	_check("Endless opens its setup with the way on focused", editor.visible and editor._deploy.has_focus() and not menu._front.visible)
 	var allies: Dictionary = editor._teams.allies
 	for i in 20:
 		allies.add.pressed.emit()
@@ -1222,12 +1225,19 @@ func _deployment() -> void:
 	allies.controls.back().remove.pressed.emit()
 	await _step(3)
 	_check("Removing a flight updates the roster", SETUP.total(editor._draft.allies) == 20)
-	editor.cancelled.emit()
+	editor.closed.emit()
 	await _step(2)
-	_check("Cancel restores hangar without saving edits", menu._hangar_deploy_button.has_focus() and not editor.visible and Settings.endless_setup.allies.size() == 1)
-	menu._hangar_deploy_button.pressed.emit()
+	_check("Back returns to the menu without saving edits", menu.entries.endless.has_focus() and not editor.visible and Settings.endless_setup.allies.size() == 1)
+	menu.entries.endless.pressed.emit()
 	await _step(2)
 	editor._deploy.pressed.emit()
+	await get_tree().scene_changed
+	await _step(2)
+	var hangar := get_tree().current_scene
+	_check("The hangar follows, ready for take-off", hangar.go_button.text == "TAKE OFF" and hangar.go_button.has_focus())
+	await _hangar(hangar)
+	hangar.choose("mig21bis_field")
+	hangar.go_button.pressed.emit()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	player = world.jet
@@ -1244,11 +1254,18 @@ func _deployment() -> void:
 	await get_tree().scene_changed
 	await _step(2)
 	menu = get_tree().current_scene
-	menu._deploy_button.pressed.emit()
+	menu.entries.free_flight.pressed.emit()
 	await _step(2)
-	menu._hangar_deploy_button.pressed.emit()
+	var page = menu.pages.free_flight
+	page.times[2].pressed.emit()
+	var chosen_hour: float = page.TIMES[2][1]
+	page.next_button.pressed.emit()
+	await get_tree().scene_changed
+	await _step(2)
+	get_tree().current_scene.go_button.pressed.emit()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
+	_check("Free Flight starts at the chosen time of day", is_equal_approx(world.daylight.hour(), chosen_hour))
 	var practice_targets := get_tree().get_nodes_in_group("targets")
 	_check("Free Flight has no wingman", get_tree().get_nodes_in_group("allies").is_empty())
 	_check("Free Flight deployment after dogfight brings back only solo practice", world.mode_name == "Free Flight" and world.hud.objective_status == "GATES 0/9" and practice_targets.size() == 12 and practice_targets.all(func(target): return target is StaticBody3D))
@@ -1257,6 +1274,99 @@ func _deployment() -> void:
 	balloon.take_damage(balloon.max_health, true)
 	var replacement: Node3D = world.jet.targeting.tracked
 	_check("Destroying a practice balloon selects another immediately", replacement is StaticBody3D and replacement != balloon and replacement.alive)
+
+
+## Real AI jets fight while the camera follows one of them from below.
+func _backdrop() -> void:
+	get_tree().change_scene_to_file(MENU)
+	await get_tree().scene_changed
+	var sky: Node3D = get_tree().current_scene.sky
+	_check("The followed jet has a target from the start", sky.prey_of(sky.focus) != null)
+	_check("All four are ordinary Aces, two on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.difficulty == PILOT.Difficulty.ACE and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
+		and sky.aces().filter(func(ace): return ace.is_enemy).size() == 2 and not sky.battle.cease_fire)
+	var seen := await _film(sky, 30.0)
+	_check("It keeps a target and shoots at it", seen.engaged > 0.8 and seen.shots > 0)
+	_check("The camera stays below it with the jet in the picture", seen.framed > 0.99)
+	_check("No cloud covers it", seen.clouded < 0.02)
+	_check("The camera never cuts", seen.turn < 3.0 and seen.step < 60.0)
+	while sky._is_lost() or sky._glide < 1.0:
+		await _step(1)
+	var lost: CharacterBody3D = sky.focus
+	lost.take_damage(lost.max_health)
+	seen = await _film(sky, 14.0)
+	_check("After the followed jet is shot down the camera glides to another", is_instance_valid(sky.focus) and not sky.focus.dead and seen.turn < 3.0 and seen.step < 60.0)
+	_check("Replacements arrive out of sight", seen.entered > 0 and seen.entered_in_view == 0)
+	# Leaving while a replacement is due must not cause an error.
+	sky.focus.take_damage(sky.focus.max_health)
+	await _step(4)
+	get_tree().current_scene.queue_free()
+	get_tree().current_scene = null
+	await _step(4)
+
+
+func _film(sky: Node3D, seconds: float) -> Dictionary:
+	var known: Array = sky.aces().map(func(ace): return ace.get_instance_id())
+	var camera: Camera3D = sky.camera
+	var pose := camera.global_transform
+	var seen := {"shots": 0, "turn": 0.0, "step": 0.0, "entered": 0, "entered_in_view": 0}
+	var engaged := 0
+	var framed := 0
+	var clouded := 0
+	var settled := 0
+	for tick in roundi(seconds * 60.0):
+		await _step(1)
+		seen.turn = maxf(seen.turn, pose.basis.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) * 60.0)
+		seen.step = maxf(seen.step, pose.origin.distance_to(camera.global_position))
+		pose = camera.global_transform
+		for ace in sky.aces():
+			if not known.has(ace.get_instance_id()):
+				known.append(ace.get_instance_id())
+				seen.entered += 1
+				seen.entered_in_view += 1 if camera.is_position_in_frustum(ace.global_position) else 0
+		if sky._is_lost() or sky._glide < 1.0:
+			continue
+		var at: Vector3 = sky.focus.global_position
+		settled += 1
+		engaged += 1 if sky.prey_of(sky.focus) else 0
+		framed += 1 if camera.is_position_in_frustum(at) and camera.global_position.y < at.y else 0
+		clouded += 1 if sky.clouds.density_at(at) > 0.05 else 0
+		seen.shots += 1 if sky.focus.fire_gun or sky.focus.fire_missile else 0
+	seen.engaged = engaged / maxf(settled, 1.0)
+	seen.framed = framed / maxf(settled, 1.0)
+	seen.clouded = clouded / maxf(settled, 1.0)
+	return seen
+
+
+func _hangar(hangar: Control) -> void:
+	_check("It lists every type once", hangar.type_buttons.size() == CATALOG.by_type().size())
+	var complete := true
+	for spec: Dictionary in CATALOG.get_all():
+		hangar.choose(spec.id)
+		await _step(1)
+		complete = complete and Settings.selected_aircraft == spec.id and hangar.paint_buttons[spec.id].button_pressed and hangar.type_buttons[spec.model_path.get_base_dir()].button_pressed and not spec.features.is_empty()
+	_check("Every aircraft and paint scheme can be shown and is saved at once", complete)
+	hangar.choose("f14a_sundown")
+	hangar._confirm(CATALOG.get_by_id("f35a").model_path.get_base_dir())
+	hangar._confirm(CATALOG.get_by_id("f14a").model_path.get_base_dir())
+	_check("Each type remembers its paint scheme", Settings.selected_aircraft == "f14a_sundown")
+
+
+## A stand-in for the gear, in case the models have none.
+func _landing_gear() -> void:
+	var model: Node3D = player.model
+	var legs := MeshInstance3D.new()
+	legs.name = "Gear_Down"
+	legs.mesh = BoxMesh.new()
+	legs.position.y = -2.0
+	var doors := Node3D.new()
+	doors.name = "Gear_Up"
+	model._model_root.add_child(legs)
+	model._model_root.add_child(doors)
+	model._inspect_nodes(model._model_root)
+	model.lower_gear(false)
+	_check("In flight only the closed gear doors show", model.has_gear() and not legs.visible and doors.visible)
+	model.lower_gear(true)
+	_check("On the ground the wheels show and carry the jet", legs.visible and not doors.visible and is_equal_approx(model.wheel_height(), model._model_root.position.y - 2.5))
 
 
 func _levels(wave: int) -> Array:
@@ -1426,11 +1536,9 @@ func _custom_deployment() -> void:
 	world.get_node("PauseMenu")._to_menu()
 	await get_tree().scene_changed
 	var menu := get_tree().current_scene
-	menu._open_hangar()
-	menu._mode_selector.select(1)
-	menu._hangar_deploy_button.pressed.emit()
+	menu.open_page("endless")
 	await _step(2)
-	var editor = menu._endless_menu
+	var editor = menu.pages.endless
 	var blue: Dictionary = editor._teams.allies
 	var red: Dictionary = editor._teams.enemies
 	_check("All registered aircraft and active pilot profiles are offered",
@@ -1440,13 +1548,13 @@ func _custom_deployment() -> void:
 	_check("Small battles show no performance note", not editor._performance.visible)
 	for i in 36:
 		red.controls[0].plus.pressed.emit()
-	_check("Lopsided matchups warn but can still deploy", editor._balance.text.contains("SEVERELY OUTMATCHED") and not editor._deploy.disabled)
+	_check("Lopsided matchups warn but can still deploy", editor._balance.text.begins_with("Severely outmatched") and not editor._deploy.disabled)
 	red.controls[0].number.text_changed.emit("1200")
 	_check("Typed counts apply and huge battles show a performance note", SETUP.total(editor._draft.enemies) == 1200 and editor._performance.visible)
 	red.controls[0].number.text_changed.emit("4")
-	_check("Warning clears with the default matchup", editor._balance.text.begins_with("BALANCED"))
+	_check("Warning clears with the default matchup", editor._balance.text.contains("close in strength"))
 	_choose(red.controls[0].skill, "ACE")
-	_check("Changing skill updates the warning", editor._balance.text.contains("OUTMATCHED"))
+	_check("Changing skill updates the warning", editor._balance.text.containsn("outmatched"))
 	_check("Final enemy flight cannot be deleted", red.controls[0].remove.disabled)
 	blue.controls[0].remove.pressed.emit()
 	await _step(2)
@@ -1464,6 +1572,9 @@ func _custom_deployment() -> void:
 	editor._growth.button_pressed = false
 	await _step(3)
 	editor._deploy.pressed.emit()
+	await get_tree().scene_changed
+	await _step(2)
+	get_tree().current_scene.go_button.pressed.emit()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	var bandits := get_tree().get_nodes_in_group("targets")

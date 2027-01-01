@@ -293,29 +293,36 @@ func _progress() -> void:
 	await get_tree().scene_changed
 	await _step(2)
 	var menu := get_tree().current_scene
-	_check("The menu opens with the saved quality", menu._quality_button.text == "QUALITY: LOW")
+	var options = menu.pages.settings.find_children("*", "", true, false).filter(func(node): return node.get("quality") is Button)[0]
+	_check("The settings open with the saved quality", options.quality.text == "LOW")
 	Settings.quality = saved_quality
 	Settings._notify_quality()
-	_check("It follows a change of quality", menu._quality_button.text == "QUALITY: %s" % Settings.QUALITY_NAMES[saved_quality])
+	_check("It follows a change of quality", options.quality.text == Settings.QUALITY_NAMES[saved_quality])
 	Campaign.clear_checkpoint()
 	Campaign.complete("shakedown", 1500, 130.0)
-	menu._open_hangar()
-	menu._mode_selector.select(2)
-	menu._mode_selector.item_selected.emit(2)
-	_check("The hangar offers the campaign", menu._hangar_deploy_button.text == "SELECT MISSION  >")
-	menu._hangar_deploy_button.pressed.emit()
+	menu.entries.campaign.pressed.emit()
 	await _step(2)
-	var list = menu._campaign_menu
-	_check("It opens a list of missions", list.visible and not menu._hangar_panel.visible and list.buttons.size() == Campaign.missions.size() and list.buttons[0].has_focus())
-	_check("The list shows what is done", list.find_children("*", "Label", true, false).any(func(label): return label.text == "COMPLETE   01500   2:10"))
-	list.cancelled.emit()
+	var list = menu.pages.campaign
+	_check("The campaign opens a list of missions", list.visible and not menu._front.visible and list.buttons.size() == Campaign.missions.size())
+	_check("The next mission to fly is in focus", list.buttons[1].has_focus())
+	list.buttons[0].grab_focus()
+	_check("The list shows what is done", list.find_children("*", "Label", true, false).any(func(label): return label.text == "Complete     Best score 01500     Best time 2:10"))
+	list.closed.emit()
 	await _step(2)
-	_check("Cancel returns to the hangar", menu._hangar_panel.visible and not list.visible)
-	menu._hangar_deploy_button.pressed.emit()
+	_check("Back returns to the menu", menu._front.visible and menu.entries.campaign.has_focus() and not list.visible)
+	menu.entries.campaign.pressed.emit()
 	await _step(2)
-	var aircraft: String = menu._selected_id
 	list.buttons[0].pressed.emit()
+	await get_tree().scene_changed
+	await _step(2)
+	var hangar := get_tree().current_scene
+	var own_aircraft := Settings.selected_aircraft
+	hangar.choose("typhoon")
+	var aircraft := "typhoon"
+	hangar.go_button.pressed.emit()
 	await _arrived()
+	Settings.selected_aircraft = own_aircraft
+	Settings._save_settings()
 	_check("Choosing a mission starts it in the selected aircraft", world.mission_id == "shakedown" and world.phase == "ingress" and player.aircraft_spec.id == aircraft)
 	world.pause_menu._to_menu()
 	await get_tree().scene_changed

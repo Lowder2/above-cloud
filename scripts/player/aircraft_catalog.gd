@@ -4,6 +4,8 @@ extends RefCounted
 
 const MODELS_DIR := "res://assets/models/aircraft"
 const DEFAULT_ID := "f35a"
+## "features" are what the hangar camera shows: the part to film, as named in hangar_stage.gd,
+## then a title and a line about it.
 
 ## Handling follows Ace Combat 7. Top speeds, acceleration, High-G gain, turn, roll and yaw
 ## rates and the loss of turn rate at speed keep the ratios to its F-35C, scaled to this map.
@@ -238,6 +240,11 @@ const KNOWN_MODELS := {
 		"role": "FLEET DEFENSE INTERCEPTOR",
 		"propulsion": "TWIN-ENGINE  •  TF30",
 		"description": "Heavy carrier interceptor whose wings sweep back by themselves as speed builds. Fast in a straight line with a strong rudder, but slow to roll and to spool up.",
+		"features": [
+			["wings", "SWING WINGS", "They sweep back by themselves as speed builds."],
+			["engines", "TWIN TF30 ENGINES", "Fast in a straight line, but slow to spool up."],
+			["tail", "TWIN RUDDERS", "Strong enough to swing the nose onto a target."],
+		],
 		"cockpit_offset": Vector3(0.0, 1.31, -6.85),
 		"chase_height": 4.3,
 		"chase_distance": 19.5,
@@ -257,7 +264,6 @@ const KNOWN_MODELS := {
 		# The collision hull is narrower than the spread wings, as a compromise with the swept ones.
 		"wing_sweep": {"angle": 48.0, "from": 190.0, "to": 400.0},
 		"airbrake_angle": -50.0,
-		"menu_scale": 2.0,
 		"flight_profile": F14_FLIGHT_PROFILE,
 	},
 	"F14A_Sundown.glb": {
@@ -274,6 +280,11 @@ const KNOWN_MODELS := {
 		"role": "AIR SUPERIORITY FIGHTER",
 		"propulsion": "TWIN-ENGINE  •  F100",
 		"description": "Air superiority fighter with the highest top speed and strongest acceleration. Turns best at speeds where other jets already lose their edge, with a modest rudder.",
+		"features": [
+			["engines", "TWIN F100 ENGINES", "The highest top speed and the strongest acceleration."],
+			["airbrake", "DORSAL AIRBRAKE", "Brake while you pull hard for a tighter High-G turn."],
+			["wings", "BROAD WING", "Keeps its best turn at speeds where others fade."],
+		],
 		"cockpit_offset": Vector3(0.0, 1.21, -6.88),
 		"chase_height": 4.3,
 		"chase_distance": 19.5,
@@ -291,7 +302,6 @@ const KNOWN_MODELS := {
 		"tip_vapor_anchor": Vector3(6.48, -0.11, 3.6),
 		"exhaust_vapor_anchor": Vector3(0.731, -0.165, 7.905),
 		"airbrake_angle": -42.0,
-		"menu_scale": 2.0,
 		"flight_profile": F15_FLIGHT_PROFILE,
 	},
 	"F15C_Redline.glb": {
@@ -307,7 +317,12 @@ const KNOWN_MODELS := {
 		"short_name": "F-35A",
 		"role": "STEALTH MULTIROLE",
 		"propulsion": "SINGLE-ENGINE  •  F135",
-		"description": "Low-observable airframe with PBR graphite finish, animated flaperons, stabilators, canted rudders, and responsive modern fly-by-wire handling.",
+		"description": "Stealth fighter with the sharpest turns of all and steady, forgiving controls. Its single engine gives up some speed to the twin-engine jets.",
+		"features": [
+			["cockpit", "FLY-BY-WIRE", "The quickest and steadiest controls of all."],
+			["tail", "ALL-MOVING TAIL", "Gives it the sharpest turns in the hangar."],
+			["engines", "SINGLE F135 ENGINE", "Strong thrust from one engine, with less speed at the top."],
+		],
 		"cockpit_offset": Vector3(0.0, 1.15, -6.50),
 		"chase_height": 3.8,
 		"chase_distance": 16.5,
@@ -324,7 +339,6 @@ const KNOWN_MODELS := {
 		"body_vapor_anchor": Vector3(1.50, 0.34, -0.55),
 		"tip_vapor_anchor": Vector3(5.32, 0.10, 3.30),
 		"exhaust_vapor_anchor": Vector3(0.0, -0.017, 6.00),
-		"menu_scale": 2.2,
 		"flight_profile": DEFAULT_FLIGHT_PROFILE,
 	},
 	"MiG21bis.glb": {
@@ -334,6 +348,11 @@ const KNOWN_MODELS := {
 		"role": "SUPERSONIC INTERCEPTOR",
 		"propulsion": "SINGLE-ENGINE  •  R-25-300",
 		"description": "Older delta-wing interceptor that turns best at low speed, with a weak rudder, higher stall speed, and steep energy bleed in tight turns.",
+		"features": [
+			["nose", "NOSE INTAKE", "A light, simple interceptor from an older age."],
+			["wings", "DELTA WING", "Turns best at low speed and loses speed fast in hard turns."],
+			["engines", "SINGLE R-25 ENGINE", "Takes its time to spool up, so plan ahead."],
+		],
 		"cockpit_offset": Vector3(0.0, 1.12, -4.45),
 		"chase_height": 3.5,
 		"chase_distance": 15.5,
@@ -350,34 +369,14 @@ const KNOWN_MODELS := {
 		"body_vapor_anchor": Vector3(1.15, 0.16, 0.40),
 		"tip_vapor_anchor": Vector3(3.55, -0.15, 3.20),
 		"exhaust_vapor_anchor": Vector3(0.0, -0.02, 6.29),
-		"menu_scale": 2.2,
 		"flight_profile": MIG21_FLIGHT_PROFILE,
 	},
 	"MiG21bis_Field.glb": {
+		"variant_of": "MiG21bis.glb",
 		"id": "mig21bis_field",
 		"name": "MiG-21BIS FIELD",
 		"short_name": "MiG-21 FIELD",
-		"role": "SUPERSONIC INTERCEPTOR",
-		"propulsion": "SINGLE-ENGINE  •  R-25-300",
-		"description": "Field-camouflaged MiG-21bis variant sharing the same analog delta-wing handling, weak rudder, and steep energy bleed in tight turns.",
-		"cockpit_offset": Vector3(0.0, 1.12, -4.45),
-		"chase_height": 3.5,
-		"chase_distance": 15.5,
-		"collision_size": Vector3(7.4, 2.5, 15.8),
-		"collision_offset": Vector3(0.0, 0.2, -0.5),
-		"muzzle_offsets": [Vector3(-0.62, -0.25, -4.2), Vector3(0.62, -0.25, -4.2)],
-		"hardpoint_offsets": [
-			Vector3(1.65, -0.32, 0.9),
-			Vector3(-1.65, -0.32, 0.9),
-		],
-		"exhaust_offsets": [Vector3(0.0, -0.02, 6.27)],
-		"exhaust_radius": 0.40,
-		"exhaust_length": 5.4,
-		"body_vapor_anchor": Vector3(1.15, 0.16, 0.40),
-		"tip_vapor_anchor": Vector3(3.55, -0.15, 3.20),
-		"exhaust_vapor_anchor": Vector3(0.0, -0.02, 6.29),
-		"menu_scale": 2.2,
-		"flight_profile": MIG21_FLIGHT_PROFILE,
+		"description": "MiG-21bis in field camouflage. It flies exactly like the bare metal one.",
 	},
 	"MiG29A.glb": {
 		"id": "mig29a",
@@ -386,6 +385,11 @@ const KNOWN_MODELS := {
 		"role": "AIR SUPERIORITY FIGHTER",
 		"propulsion": "TWIN-ENGINE  •  RD-33",
 		"description": "Agile dogfighter with quick controls that stay usable near the stall. Less thrust and a smaller High-G gain than its western rivals.",
+		"features": [
+			["tail", "QUICK CONTROLS", "They stay usable even near a stall."],
+			["engines", "TWIN RD-33 ENGINES", "Less thrust than the western twin-engine jets."],
+			["wings", "LIFTING BODY", "Body and wing work together in a close fight."],
+		],
 		"cockpit_offset": Vector3(0.0, 1.13, -5.62),
 		"chase_height": 4.0,
 		"chase_distance": 17.5,
@@ -402,7 +406,6 @@ const KNOWN_MODELS := {
 		"body_vapor_anchor": Vector3(1.7, 0.25, -0.8),
 		"tip_vapor_anchor": Vector3(5.62, -0.09, 3.3),
 		"exhaust_vapor_anchor": Vector3(0.87, -0.229, 6.16),
-		"menu_scale": 2.1,
 		"flight_profile": MIG29_FLIGHT_PROFILE,
 	},
 	"MiG29A_Splinter.glb": {
@@ -418,7 +421,12 @@ const KNOWN_MODELS := {
 		"short_name": "TYPHOON",
 		"role": "MULTIROLE FIGHTER",
 		"propulsion": "TWIN-ENGINE  •  EJ200",
-		"description": "Canard delta with animated foreplanes and elevons. Nearly matches the F-35A in a turn, with more speed and thrust.",
+		"description": "Canard delta that nearly matches the F-35A in a turn, with more speed and thrust.",
+		"features": [
+			["canards", "FOREPLANES", "They help it turn almost as well as the F-35A."],
+			["engines", "TWIN EJ200 ENGINES", "More speed and thrust than the F-35A."],
+			["airbrake", "DORSAL AIRBRAKE", "Brake while you pull hard for a tighter High-G turn."],
+		],
 		"cockpit_offset": Vector3(0.0, 1.73, -5.98),
 		"chase_height": 4.1,
 		"chase_distance": 17.0,
@@ -437,7 +445,6 @@ const KNOWN_MODELS := {
 		"exhaust_vapor_anchor": Vector3(0.615, -0.038, 6.61),
 		"airbrake_angle": -50.0,
 		"airbrake_hinge": Vector3(0.0, 0.2, -1.87),
-		"menu_scale": 2.2,
 		"flight_profile": TYPHOON_FLIGHT_PROFILE,
 	},
 	"Typhoon_Kestrel.glb": {
@@ -475,6 +482,24 @@ static func get_by_id(id: String) -> Dictionary:
 		if entry.id == DEFAULT_ID:
 			return entry
 	return all[0]
+
+
+## Entries sharing a folder are one aircraft in several paint schemes. Folder to its entries,
+## the plain scheme first.
+static func by_type() -> Dictionary:
+	var types := {}
+	for entry in get_all():
+		types.get_or_add(entry.model_path.get_base_dir(), []).append(entry)
+	return types
+
+
+## Model files of these aircraft, or of all.
+static func model_paths(ids: Array = []) -> Array[String]:
+	var paths: Array[String] = []
+	for entry in get_all() if ids.is_empty() else ids.map(get_by_id):
+		if not paths.has(entry.model_path):
+			paths.append(entry.model_path)
+	return paths
 
 
 ## Middle of the nozzles, in the aircraft's space.
@@ -556,7 +581,7 @@ static func _entry_for_file(model_path: String) -> Dictionary:
 		"body_vapor_anchor": Vector3.ZERO,
 		"tip_vapor_anchor": Vector3.ZERO,
 		"exhaust_vapor_anchor": Vector3.ZERO,
-		"menu_scale": 2.2,
+		"features": [],
 		"flight_profile": DEFAULT_FLIGHT_PROFILE.duplicate(true),
 	}
 	if KNOWN_MODELS.has(file_name):

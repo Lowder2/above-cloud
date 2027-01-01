@@ -36,7 +36,14 @@ const SPOILER_LOCK := Vector2(34.0, 42.0) # The F-14 rolls with its tail alone p
 const TAIL_LIMIT := Vector2(38.0, 48.0) # From here the tail lies under the wing...
 const TAIL_TRAVEL := Vector2(26.0, 9.0) # ...and may only move this far.
 
+# Landing gear, where the model has it. Gear_Down holds the legs, wheels, wells and open doors,
+# Gear_Up the closed doors. Only one of them shows, and in flight that is always Gear_Up.
+const GEAR_DOWN := "gear_down"
+const GEAR_UP := "gear_up"
+
 var aircraft_spec: Dictionary = {}
+var _gear_down: Node3D
+var _gear_up: Node3D
 
 var _model_root: Node3D
 var _loaded_ok := false
@@ -183,6 +190,7 @@ func _load_model() -> void:
 	add_child(_model_root)
 	_loaded_ok = true
 	_inspect_nodes(_model_root)
+	lower_gear(false)
 
 
 func _inspect_nodes(root: Node) -> void:
@@ -198,10 +206,44 @@ func _inspect_nodes(root: Node) -> void:
 			if PARTS.has(part) and not _parts.has(part):
 				_parts[part] = node
 				_rests[part] = node.transform
+			elif part == GEAR_DOWN:
+				_gear_down = node
+			elif part == GEAR_UP:
+				_gear_up = node
 
 		if node is MeshInstance3D:
 			var mi := node as MeshInstance3D
 			_polish_mesh_instance(mi)
+
+
+func has_gear() -> bool:
+	return _gear_down != null
+
+
+func lower_gear(down: bool) -> void:
+	if _gear_down:
+		_gear_down.visible = down
+	if _gear_up:
+		_gear_up.visible = not down
+
+
+## The height of the ground under the wheels, in the aircraft's space.
+func wheel_height() -> float:
+	var lowest := INF
+	for part: Node in [_gear_down] + _gear_down.find_children("*", "MeshInstance3D", true, false):
+		if part is MeshInstance3D and part.mesh:
+			lowest = minf(lowest, (_local_transform_to_self(part) * part.mesh.get_aabb()).position.y)
+	return lowest
+
+
+## The underside of the airframe straight above a point, or 0 where there is none.
+func belly_height(x: float, z: float) -> float:
+	var hull := _model_root.find_child("Airframe", true, false) as MeshInstance3D
+	if hull == null:
+		return 0.0
+	var pose := _local_transform_to_self(hull)
+	var hit := hull.mesh.generate_triangle_mesh().intersect_ray(pose.affine_inverse() * Vector3(x, -10.0, z), pose.basis.inverse() * Vector3.UP)
+	return 0.0 if hit.is_empty() else (pose * (hit.position as Vector3)).y
 
 
 func _polish_mesh_instance(mi: MeshInstance3D) -> void:
@@ -341,6 +383,14 @@ func set_afterburner(level: float) -> void:
 		mat.emission = Color(1.0, lerpf(0.22, 0.56, lv), lerpf(0.04, 0.24, lv))
 	if _spark:
 		_spark.set_instance_shader_parameter("burner", lv)
+
+
+## Cold, dark engines for an aircraft that is only on display.
+func shut_down() -> void:
+	set_afterburner(0.0)
+	for material in _core_materials:
+		material.emission_enabled = false
+		material.albedo_color = Color(0.07, 0.065, 0.06)
 
 
 func set_control_surfaces(pitch_in: float, roll_in: float, yaw_in: float, brake_in: float, slow_ratio: float, delta: float) -> void:

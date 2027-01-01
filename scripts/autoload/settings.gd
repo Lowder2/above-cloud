@@ -15,6 +15,8 @@ var volume: float = 0.85
 var invert_pitch: bool = false
 var fullscreen: bool = false
 var selected_aircraft: String = "f35a"
+## Hour of the day in Free Flight. Below 0 the stage keeps its own daylight.
+var free_flight_hour := -1.0
 var endless_setup: Dictionary = ENDLESS.DEFAULTS.duplicate(true)
 ## The gamepad last used, or -1 while the player is on keyboard and mouse.
 var active_pad := -1
@@ -148,6 +150,7 @@ func _load_settings() -> void:
 	invert_pitch = bool(cfg.get_value("controls", "invert_pitch", invert_pitch))
 	fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
 	selected_aircraft = str(cfg.get_value("hangar", "selected_aircraft", selected_aircraft))
+	free_flight_hour = clampf(float(cfg.get_value("free_flight", "hour", free_flight_hour)), -1.0, 24.0)
 	endless_setup = ENDLESS.normalize(cfg.get_value("endless", "setup", {}))
 
 
@@ -159,5 +162,6 @@ func _save_settings() -> void:
 	cfg.set_value("controls", "invert_pitch", invert_pitch)
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("hangar", "selected_aircraft", selected_aircraft)
+	cfg.set_value("free_flight", "hour", free_flight_hour)
 	cfg.set_value("endless", "setup", endless_setup)
 	cfg.save(CONFIG_PATH)
