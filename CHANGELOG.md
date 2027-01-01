@@ -14,6 +14,8 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Date and time:** a stage or mission can name an hour, a date and a place. The sun, the moon with its phase, the stars and all light follow. Current maps keep their fixed daylight.
 - Forests, about 16,000 trees and rocky outcrops on the islands, and surf and shallows along their coasts.
 - Enemies chasing you fire bursts that streak close past you without hitting.
+- **Turn arrow:** when your selected target is out of view, a green arrow by the nose shows which way to turn.
+- **Missiles on the radar**, in white, whoever fired them.
 - **Black smoke** trails from every jet that has lost half its hull or more. Your own stays low in the view, clear of the sights.
 
 ### Changed
@@ -34,6 +36,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - AI jets lock you and launch missiles in 30% less time.
 - **AI missiles are launched from afar**, never closer than 1500 m to any target. This goes for jets and ground launchers, and leaves you time to dodge. Your own missiles have no such limit.
 - **Explosions** of aircraft and missiles are more than twice as large.
+- The radar takes far less time to draw, which matters most in large battles.
 - The sea and coast take less GPU time than before, and land about the same.
 
 ### Fixed

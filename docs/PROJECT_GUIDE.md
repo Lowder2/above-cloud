@@ -386,7 +386,7 @@ Landing gear is optional, and none of the current models has any. The aircraft m
 
 ## Reading the flight HUD
 
-The lower-left radar rotates with your heading. Each ring marks another kilometre from your aircraft. Cyan triangles show allied headings and a cyan **ALLY** marker identifies the aircraft in view. Red triangles point along enemy headings, squares mark practice balloons, and a white circle identifies your selected target. Hollow symbols at the edge show the bearing of contacts beyond the visible grid, up to 6 km away.
+The lower-left radar rotates with your heading. To save time its marks update 20 times a second (`RADAR_RATE` in the HUD) and are drawn in a few batches, over a grid that is drawn once. Each ring marks another kilometre from your aircraft. Cyan triangles show allied headings and a cyan **ALLY** marker identifies the aircraft in view. Red triangles point along enemy headings, squares mark practice balloons, and a white circle identifies your selected target. White darts are missiles, whoever fired them. One that chases you stays at the edge of the scope while it is farther out. Hollow symbols at the edge show the bearing of contacts beyond the visible grid, up to 6 km away.
 
 The lower-right **GUN** and **MSL** counters show remaining ammunition. **MSL** counts the whole stock, while the two missile symbols beside your aircraft show what is ready to fire. Each rail reloads separately in three seconds, filling in amber and turning green when loaded. **RLD** appears while both rails are empty. Spending the last missile brings a fresh stock with the next reload.
 
@@ -394,7 +394,7 @@ The lower-right **GUN** and **MSL** counters show remaining ammunition. **MSL** 
 
 Within 2 km of a target ahead, the **GUN** reticle shows where rounds fired now will pass relative to it, allowing for its speed and current turn. Put the reticle on the target rather than the nose. It turns amber when a round would hit, and jumps a little with every round you fire.
 
-The small **W** shows where the nose points, with the pitch ladder and horizon around it. It drifts off center while the camera catches up in a turn, and leaves the view when you look around. With no target in gun range, aim with the W. Enemies have thin green boxes, and the selected target has soft red brackets with a ring that closes as the seeker locks.
+The small **W** shows where the nose points, with the pitch ladder and horizon around it. It drifts off center while the camera catches up in a turn, and leaves the view when you look around. With no target in gun range, aim with the W. Enemies have thin green boxes, and the selected target has soft red brackets with a ring that closes as the seeker locks. When that target is out of view, a green arrow near the W shows which way to turn. It points as you see it from your seat, so roll until it points up, then pull.
 
 **DMG** starts at 0% and reaches 100% at destruction. Red fills your aircraft's silhouette from tail to nose as the hull takes damage. The player has 18 hull points and each opponent has six, regardless of difficulty. Your cannon hits cost one point, those of an enemy 0.6, and a missile hit costs three. From full health, the sixth missile destroys the player and the second destroys the opponent.
 

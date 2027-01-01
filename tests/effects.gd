@@ -8,7 +8,7 @@ const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
-const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit", "hud", "hud_gun", "hud_turn", "damage_smoke", "damage_chase", "own_smoke", "own_smoke_turn"]
+const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit", "hud", "hud_gun", "hud_turn", "damage_smoke", "damage_chase", "own_smoke", "own_smoke_turn", "hud_arrow"]
 
 var world: Node3D
 var jet: Node3D
@@ -416,6 +416,30 @@ func _view_damage_chase() -> void:
 		prey.global_position -= prey.global_basis.z * jet.speed / 60.0
 		prey.velocity = -prey.global_basis.z * jet.speed
 		prey._update_smoke())
+
+
+## The arrow to a target behind, and missiles of every side on the radar.
+func _view_hud_arrow() -> void:
+	_chase()
+	world.hud.show()
+	world.hud.help_time = 0.0
+	var spots := [Vector3(900, 500, 1500), Vector3(-300, 40, 1900), Vector3(-900, 100, -1200), Vector3(700, 0, -2600)]
+	var others: Array[CharacterBody3D] = []
+	for i in 4:
+		var at: Vector3 = jet.global_position + spots[i]
+		others.append(world._spawn_ai(2, "mig21bis", Transform3D(Basis.looking_at(jet.global_position - at), at), i != 2))
+		others[i].set_physics_process(false)
+	world.battle.set_physics_process(false)
+	jet.targeting.track(others[0])
+	for pair in [[others[1], jet], [others[2], others[3]], [jet, others[3]]]:
+		pair[0].targeting._locked = true
+		pair[0].targeting.track(pair[1])
+		pair[0].launcher._launch()
+	jet.targeting.track(others[0])
+	world.hud.waypoint = jet.global_position + Vector3(-1500, 0, -2500)
+	world.hud.waypoint_title = "WAYPOINT"
+	await _fly(0.8)
+	world.hud.waypoint = null
 
 
 ## The player's own smoke, which must leave the view ahead clear.

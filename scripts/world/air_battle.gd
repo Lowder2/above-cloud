@@ -476,6 +476,11 @@ func launch(from: Transform3D, speed: float, target: Node3D, hit_scale := 1.0, f
 	_draw_missile(missile)
 
 
+## Every missile in the air, complete or not. All have a direction and a target.
+func missiles() -> Array:
+	return get_tree().get_nodes_in_group("missiles") + _missiles
+
+
 func _draw_missile(missile: FarMissile) -> void:
 	var motion := missile.direction * missile.speed
 	_missile_batch.write(missile.slot, Transform3D(Basis.IDENTITY, missile.position),

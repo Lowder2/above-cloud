@@ -228,6 +228,7 @@ func _teams() -> void:
 	await _hit_feedback()
 	await _damage_smoke()
 	await _sights()
+	await _finding()
 	await _salvo_warning()
 	await _team_targeting()
 	await _team_combat()
@@ -838,6 +839,49 @@ func _sights() -> void:
 	player.respawn()
 	player.set_physics_process(true)
 	await _step(2)
+
+
+## The arrow to a target out of view, and every missile on the radar.
+func _finding() -> void:
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "f15c")
+	for jet: CharacterBody3D in [player, enemy]:
+		jet.set_physics_process(false)
+	player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 2000, 1800))
+	await _step(60)
+	var hud: CanvasLayer = world.hud
+	var view: Vector2 = hud.canvas.size
+	for spot: Array in [["ahead", Vector3(0, 0, -900), Vector2.ZERO], ["to the right", Vector3(900, 0, 0), Vector2.RIGHT], ["behind and to the left", Vector3(-900, 0, 900), Vector2.LEFT],
+			["below", Vector3(0, -900, 0), Vector2.DOWN], ["right behind", Vector3(0, 0, 900), Vector2.UP]]:
+		enemy.global_position = player.global_position + spot[1]
+		player.targeting.track(enemy)
+		_check("The arrow fits a target %s" % spot[0], hud._turn_direction(view).is_equal_approx(spot[2]))
+	player.rotate_object_local(Vector3.BACK, PI * 0.5)
+	enemy.global_position = player.global_position + Vector3(900, 0, 900)
+	_check("It allows for the bank: pull to turn right", absf(hud._turn_direction(view).y) > 0.99)
+	player.targeting.track(null)
+	_check("Without a target there is none", hud._turn_direction(view) == Vector2.ZERO)
+
+	player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 2000, 1800))
+	var center: Vector2 = hud.RADAR_CENTER
+	var shown := func() -> PackedVector2Array: return hud._missile_strokes(hud._to_scope(0.0))
+	_check("An empty sky has no missiles on the radar", shown.call().is_empty())
+	enemy.global_transform = Transform3D(Basis.IDENTITY, player.global_position + Vector3(0, 0, 1000))
+	enemy.launcher.refill()
+	enemy.launcher._launch()
+	player.launcher._launch()
+	var marks: PackedVector2Array = shown.call()
+	_check("An enemy missile and the player's own are on the radar", marks.size() == 4 and Array(marks).any(func(point): return absf(point.y - center.y - 50.0) < 8.0) and range(0, 4, 2).all(func(i): return marks[i].direction_to(marks[i + 1]).is_equal_approx(Vector2.UP)))
+	world.battle.clear_missiles()
+	await _step(1)
+	world.battle.launch(Transform3D(Basis.IDENTITY, player.global_position + Vector3(1000, 0, 0)), 500.0, enemy)
+	_check("So is one between distant jets", shown.call().size() == 2 and ((shown.call()[0] + shown.call()[1]) * 0.5).distance_to(center + Vector2(50, 0)) < 1.0)
+	world.battle.clear_missiles()
+	for target: Node3D in [player, enemy]:
+		world.battle.launch(Transform3D(Basis.IDENTITY, player.global_position + Vector3(0, 0, 3000)), 500.0, target)
+	_check("Beyond the scope, only one that chases the player shows, at the edge", shown.call().size() == 2 and hud.RADAR_SCOPE.has_point(shown.call()[1]))
+	world.battle.clear_missiles()
+	player.set_physics_process(true)
+	await _clear_fight()
 
 
 func _hit_feedback() -> void:
