@@ -6,6 +6,8 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 ### Added
 
+- **A-10C Thunderbolt II**, in two paint schemes: a slow, armored ground attacker. Its single 30 mm cannon fires four times as fast as any other and sounds like nothing else, its turbofans hum instead of roaring, and it stays in the air at half the speed of a fighter. AI pilots hunt ground targets with it and run from fighters. In Endless Dogfight the menus warn that it is bad at dogfighting.
+- **B-29 Superfortress** for missions, on either side and never for you to fly. It lays carpets of bombs over ground targets while five turrets try to keep fighters away. Up to four fly and drop together.
 - **Hangar:** choose your aircraft in its own stage, where a camera moves around it and points out its features.
 - **Landing gear** on every aircraft. They stand on their own wheels in the hangar and fly with the gear closed away.
 - **High clouds:** thin streaks of ice cloud between 8600 m and 9800 m, to fly under, through and over. Only a clear sky has none.

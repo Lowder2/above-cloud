@@ -3,6 +3,7 @@ extends Node3D
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const TRAIL := preload("res://scripts/fx/missile_trail.gd")
+const TARGET := preload("res://scripts/weapons/target.gd")
 const MIN_DELAY := 2.25
 const MAX_DELAY := 3.0
 
@@ -10,6 +11,7 @@ var velocity: Vector3
 var time_left := randf_range(MIN_DELAY, MAX_DELAY)
 var _roll_rate: float
 var _spin: float
+var _size := 1.0
 
 
 func launch(jet: CharacterBody3D) -> void:
@@ -24,7 +26,10 @@ func launch(jet: CharacterBody3D) -> void:
 	jet.model.set_team(-1.0) # Out of the fight, so it no longer stands out.
 
 	var fire := _build_fire()
-	fire.position = Vector3(-side * 1.25, 0.4, 2.8)
+	fire.position = jet.aircraft_spec.get("smoke_offset", Vector3(1.25, 0.4, 2.8)) * Vector3(-side, 1.0, 1.0)
+	_size = jet.reach / TARGET.JET_REACH
+	if _size > 1.0: # A bomber is too heavy to tumble like a fighter.
+		_spin *= 0.3
 	add_child(fire)
 	var smoke := TRAIL.new()
 	smoke.source = fire
@@ -77,7 +82,7 @@ func _explode(surface: EXPLOSION.Surface) -> void:
 	var boom := EXPLOSION.new()
 	boom.surface = surface
 	boom.position = position
-	boom.blast_scale = EXPLOSION.PLANE
+	boom.blast_scale = EXPLOSION.PLANE * _size
 	boom.wreck_blast = true
 	get_parent().add_child(boom)
 	queue_free()

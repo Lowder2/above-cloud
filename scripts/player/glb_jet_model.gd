@@ -4,6 +4,8 @@ extends Node3D
 ##   set_afterburner(level)
 ##   set_control_surfaces(pitch_in, roll_in, yaw_in, brake_in, slow_ratio, delta)
 ##   set_airspeed(speed, delta) for swing wings
+##   spin_engines(power, delta) for propellers and open fans
+##   aim_turret(part, yaw, pitch)
 ##   update_trails(body_level, tip_level, exhaust_level, delta)
 ##   clear_trails()
 ##   set_team(team)
@@ -14,6 +16,7 @@ const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const AFTERBURNER_SHADER := preload("res://shaders/afterburner.gdshader")
 const VAPOR_TRAIL_SHADER := preload("res://shaders/vapor_trail.gdshader")
 const WING_VAPOR_SHADER := preload("res://shaders/wing_vapor.gdshader")
+const PROPELLER_BLUR := preload("res://shaders/propeller_blur.gdshader")
 const HULL_SHADER := preload("res://shaders/jet_hull.gdshader")
 const SPARK_SHADER := preload("res://shaders/jet_spark.gdshader")
 const FAR_MESH := preload("res://scripts/world/far_jet_mesh.gd")
@@ -31,7 +34,13 @@ const VAPOR_FLOW := 34.0 # Meters per second. True airspeed would only strobe.
 # Moving parts, found by node name. Each turns around its own local axes from the pose it was modelled in.
 const PARTS := ["wing_l", "wing_r", "flaperon_l", "flaperon_r", "aileron_l", "aileron_r", "flap_l", "flap_r",
 	"spoiler_l", "spoiler_r", "elevoninner_l", "elevoninner_r", "elevonouter_l", "elevonouter_r", "canard_l", "canard_r",
-	"stabilator_l", "stabilator_r", "rudder_l", "rudder_r", "rudder", "airbrake"]
+	"stabilator_l", "stabilator_r", "rudder_l", "rudder_r", "rudder", "airbrake",
+	"flapinner_l", "flapinner_r", "flapouter_l", "flapouter_r", "upper_l", "upper_r", "lower_l", "lower_r",
+	"fan_l", "fan_r", "prop_l_inner", "prop_l_outer", "prop_r_inner", "prop_r_outer"]
+const SPLIT_AILERON := 44.0 # Degrees that each half of the ailerons of an A-10 opens as an airbrake.
+## Radians per second. Any faster, and the blades would seem to stand still or turn backward.
+const PROPELLER_SPEED := 41.0
+const FAN_SPEED := 30.0
 const PART_ALIASES := {"elevator_l": "stabilator_l", "elevator_r": "stabilator_r"}
 # Swing wings move at about twice the real rate, to keep up with how fast these jets accelerate.
 const SWEEP_RATE := 0.26 # Radians per second.
@@ -202,6 +211,9 @@ func _load_model() -> void:
 	_loaded_ok = true
 	_inspect_nodes(_model_root)
 	lower_gear(false)
+	for part: String in _parts:
+		if part.begins_with("prop_") and _parts[part] is MeshInstance3D:
+			_add_blur(_parts[part])
 
 
 func _inspect_nodes(root: Node) -> void:
@@ -214,7 +226,7 @@ func _inspect_nodes(root: Node) -> void:
 		if node is Node3D:
 			var part: String = node.name.to_lower()
 			part = PART_ALIASES.get(part, part)
-			if PARTS.has(part) and not _parts.has(part):
+			if (PARTS.has(part) or part.ends_with("_yaw") or part.ends_with("_pitch")) and not _parts.has(part):
 				_parts[part] = node
 				_rests[part] = node.transform
 			elif part == GEAR_DOWN:
@@ -426,6 +438,8 @@ func _local_transform_to_self(node: Node3D) -> Transform3D:
 
 
 func _build_afterburners(exhaust_positions: Array[Vector3]) -> void:
+	if not aircraft_spec.get("afterburner", true):
+		return
 	var base_radius: float = float(aircraft_spec.get("exhaust_radius", 0.46))
 	var base_length: float = float(aircraft_spec.get("exhaust_length", 5.4))
 	var plume_bounds := BoxMesh.new()
@@ -521,11 +535,18 @@ func set_control_surfaces(pitch_in: float, roll_in: float, yaw_in: float, brake_
 		_turn("canard_" + side, _surf_pitch * 18.0)
 		# All-moving stabilators: pitch up raises the trailing edge, and roll turns them apart.
 		var limit := clampf(remap(swept, TAIL_LIMIT.x, TAIL_LIMIT.y, TAIL_TRAVEL.x, TAIL_TRAVEL.y), TAIL_TRAVEL.y, 30.0)
-		_turn("stabilator_" + side, clampf(-_surf_pitch * 22.0 + roll * 8.0, -limit, limit))
+		var tail_roll := 0.0 if aircraft_spec.get("hinged_elevators", false) else roll * 8.0
+		_turn("stabilator_" + side, clampf(-_surf_pitch * 22.0 + tail_roll, -limit, limit))
+		# Ailerons in two halves (A-10) roll together and open apart as an airbrake.
+		var open := _surf_brake * SPLIT_AILERON
+		_turn("upper_" + side, roll * 20.0 * (1.0 - _surf_brake * 0.5) - open)
+		_turn("lower_" + side, roll * 20.0 * (1.0 - _surf_brake * 0.5) + open)
+		_turn("flapinner_" + side, flap * 20.0)
+		_turn("flapouter_" + side, flap * 20.0)
 
 	# Rudder(s): local X is the exact swept (and canted) hinge axis pointing up-and-aft.
 	# Yaw left (_surf_yaw > 0) swings trailing edges LEFT (-angle). Without an airbrake, twin rudders toe inward instead.
-	var toe := 0.0 if _parts.has("airbrake") else _surf_brake * 12.0
+	var toe := 0.0 if _parts.has("airbrake") or _parts.has("upper_l") else _surf_brake * 12.0
 	_turn("rudder_l", -_surf_yaw * 24.0 + toe)
 	_turn("rudder_r", -_surf_yaw * 24.0 - toe)
 	_turn("rudder", -_surf_yaw * 24.0)
@@ -536,6 +557,39 @@ func _turn(part: String, degrees: float, hinge := Vector3.ZERO) -> void:
 	if _parts.has(part):
 		var turn := Basis(Vector3.RIGHT, deg_to_rad(degrees))
 		_parts[part].transform = _rests[part] * Transform3D(turn, hinge - turn * hinge)
+
+
+## Turn whatever spins in the open. Power goes from 0 to 1.
+func spin_engines(power: float, delta: float) -> void:
+	for part: String in _parts:
+		var speed := PROPELLER_SPEED if part.begins_with("prop_") else FAN_SPEED if part.begins_with("fan_") else 0.0
+		if speed > 0.0:
+			_parts[part].rotate_object_local(Vector3.BACK, -speed * lerpf(0.7, 1.0, power) * delta)
+
+
+## The disc a turning propeller looks like. Single blades alone would seem to jump or stand still.
+func _add_blur(propeller: MeshInstance3D) -> void:
+	var span := propeller.mesh.get_aabb()
+	var disc := MeshInstance3D.new()
+	disc.name = "Blur"
+	disc.mesh = QuadMesh.new()
+	disc.mesh.size = Vector2.ONE * maxf(span.size.x, span.size.y)
+	disc.position.z = span.get_center().z
+	var blur := ShaderMaterial.new()
+	blur.shader = PROPELLER_BLUR
+	disc.material_override = blur
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	propeller.add_child(disc)
+
+
+## Point the barrels of a turret, in radians from straight ahead of it. Positive yaw is to its
+## left and positive pitch is up.
+func aim_turret(part: String, yaw: float, pitch: float) -> void:
+	part = part.to_lower()
+	if _parts.has(part + "_yaw"):
+		_parts[part + "_yaw"].basis = _rests[part + "_yaw"].basis * Basis(Vector3.UP, yaw)
+	if _parts.has(part + "_pitch"):
+		_parts[part + "_pitch"].basis = Basis(Vector3.RIGHT, pitch)
 
 
 ## Sweep the wings to suit the airspeed. Without a delta they take the position at once.

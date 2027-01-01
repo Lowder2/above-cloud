@@ -4,6 +4,8 @@ extends "res://scripts/ui/menu_page.gd"
 
 const STAGE := preload("res://scripts/world/hangar_stage.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
+const ENDLESS := preload("res://scripts/world/endless_setup.gd")
+const ENDLESS_SCENE := "res://scenes/flight/endless_dogfight.tscn"
 const STATS := {"speed": "Speed", "agility": "Agility", "accel": "Acceleration", "stability": "Stability"}
 const BROWSE_DELAY := 0.16 # Seconds, so that running down the list skips the jets between.
 
@@ -16,6 +18,7 @@ var _last_paint := {} # Model folder to the ID last chosen there.
 var _name: Label
 var _role: Label
 var _description: Label
+var _warning: Label
 var _bars := {}
 var _paints: HBoxContainer
 var _paint_title: Label
@@ -100,6 +103,8 @@ func _build_details(parent: Control) -> void:
 	_name.add_theme_font_size_override("font_size", 40)
 	_role = _paragraph(details, "", &"Caption")
 	_description = _paragraph(details, "")
+	_warning = _paragraph(details, ENDLESS.ATTACKER_WARNING)
+	_warning.add_theme_color_override("font_color", STYLE.AMBER)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 20)
@@ -147,6 +152,7 @@ func choose(id: String) -> void:
 	_name.text = spec.name
 	_role.text = "%s. %s." % [spec.role.capitalize(), spec.flight_profile.handling_label.replace("  •  ", ", ").capitalize()]
 	_description.text = spec.description
+	_warning.visible = Global.sortie.get("scene", "") == ENDLESS_SCENE and CATALOG.tactics(id) == "attack"
 	for stat: String in _bars:
 		create_tween().tween_property(_bars[stat], "value", float(spec.flight_profile.stats[stat]), 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_list_paints(folder, id)

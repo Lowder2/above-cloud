@@ -14,11 +14,14 @@ const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
 const FLYBY := preload("res://scripts/fx/flyby.gd")
+const TURRETS := preload("res://scripts/weapons/turrets.gd")
+const TARGET := preload("res://scripts/weapons/target.gd")
 const SPARK := preload("res://scripts/fx/spark.gd")
 const STAGE := preload("res://scripts/world/stage.gd")
 const FLARE_COOLDOWN := 4.0
-const PLAYER_HEALTH := 18
-const AI_HEALTH := 6
+## The player's aircraft takes this many times the damage of the same aircraft with an AI pilot.
+## "health" in the catalog holds the hull points for AI pilots.
+const PLAYER_TOUGHNESS := 3.0
 ## Size of the player's hull for cannon rounds, missile fuses and collisions. AI jets use 1.
 const PLAYER_HITBOX := 0.8
 const SPEED_MIN := 48.0
@@ -27,6 +30,7 @@ const STALL_SPEED := 88.0
 const STALL_RECOVER_SPEED := 102.0
 const SPEED_MAX := 372.0
 const SPEED_AB := 505.0
+const SINK_SPEED := 120.0 # Below this a jet sinks even in level flight.
 ## Pushing the nose down turns slower than pulling it up, and only pulling allows High-G.
 const PITCH_DOWN_RATE := 0.6
 const SMOKE_HEALTH := 0.5 # Jets trail black smoke at this share of their hull or less.
@@ -68,6 +72,7 @@ const is_aircraft := true
 const needs_lock := true
 var hitbox := PLAYER_HITBOX
 var hull: Array[AABB] = []
+var reach := TARGET.JET_REACH
 
 var stage: STAGE # Set by the world before the jet enters the tree.
 var model: Node3D
@@ -81,6 +86,7 @@ var inbound := {}
 var far_slot := -1
 var far_time := 0.0
 var aircraft_spec: Dictionary = {}
+var turrets: TURRETS # Of a bomber only.
 var _exhaust := Vector3.ZERO # Middle of the nozzles, in local space.
 @onready var camera_rig: Camera3D = get_node_or_null("CameraRig")
 @onready var gun: Node3D = $Gun
@@ -94,6 +100,8 @@ var _stall_speed := STALL_SPEED
 var _stall_recover_speed := STALL_RECOVER_SPEED
 var _speed_max := SPEED_MAX
 var _speed_ab := SPEED_AB
+var _sink_speed := SINK_SPEED
+var _has_afterburner := true
 var _pitch_rate := 0.56
 var _roll_rate := 1.40
 var _yaw_rate := 0.15
@@ -120,13 +128,13 @@ var g_load := 1.0
 var dead := false
 var alive: bool:
 	get: return not dead
-var max_health := float(PLAYER_HEALTH): # Setting it also repairs the jet.
+var max_health := AIRCRAFT_CATALOG.AI_HEALTH * PLAYER_TOUGHNESS: # Setting it also repairs the jet.
 	set(value):
 		max_health = value
 		health = value
 var short_name: String:
 	get: return aircraft_spec.short_name
-var health := float(PLAYER_HEALTH) # Enemy cannon rounds take fractions of a point.
+var health := max_health # Enemy cannon rounds take fractions of a point.
 var pilot: AI_PILOT
 ## Flies the player's jet during a cutscene. Never set "pilot" for that, since it marks AI jets.
 var autopilot: AI_PILOT:
@@ -186,10 +194,10 @@ var _hit_rng := RandomNumberGenerator.new() # Keeps effects out of the gameplay 
 
 func configure_ai(difficulty: int, aircraft_id: String, terrain: Node3D, hostile: bool) -> void:
 	# Called before entering the tree, so only the player owns a camera and probe.
-	pilot = AI_PILOT.new(difficulty, aircraft_id, terrain)
+	pilot = AIRCRAFT_CATALOG.pilot_for(aircraft_id).new(difficulty, aircraft_id, terrain)
 	is_enemy = hostile
 	hitbox = 1.0
-	max_health = AI_HEALTH
+	max_health = AIRCRAFT_CATALOG.hull_points(aircraft_id)
 	if is_enemy:
 		target_group = &"friendlies"
 		weapon_mask = 1 | 2
@@ -224,8 +232,12 @@ func apply_aircraft(aircraft_id: String) -> void:
 	if spec.is_empty():
 		return
 	aircraft_spec = spec
+	if not pilot: # A mission may have changed that of an AI jet by now.
+		max_health = AIRCRAFT_CATALOG.hull_points(spec.id) * PLAYER_TOUGHNESS
+	_has_afterburner = spec.get("afterburner", true)
 	_exhaust = AIRCRAFT_CATALOG.exhaust_center(spec)
 	hull = AIRCRAFT_CATALOG.hull_boxes(spec, hitbox)
+	reach = TARGET.LARGEST_REACH if spec.has("turrets") else TARGET.JET_REACH
 
 	if detailed:
 		_mount_model(spec)
@@ -246,12 +258,11 @@ func apply_aircraft(aircraft_id: String) -> void:
 			float(spec.get("chase_distance", 16.5))
 		)
 
-	# Sync gun muzzles.
 	if gun != null:
-		var muzzles: Array = spec.get("muzzle_offsets", [])
-		var markers := gun.get_children().filter(func(c): return c is Marker3D)
-		for i in mini(markers.size(), muzzles.size()):
-			markers[i].position = muzzles[i]
+		gun.mount(spec)
+	if spec.has("turrets") and turrets == null:
+		turrets = TURRETS.new(self, spec.turrets)
+		add_child(turrets)
 
 	# Sync missile hardpoints.
 	if launcher != null:
@@ -301,6 +312,7 @@ func _apply_flight_profile(profile: Dictionary) -> void:
 	_stall_recover_speed = float(profile.get("stall_recover_speed", STALL_RECOVER_SPEED))
 	_speed_max = float(profile.get("speed_max", SPEED_MAX))
 	_speed_ab = float(profile.get("speed_ab", SPEED_AB))
+	_sink_speed = float(profile.get("sink_speed", SINK_SPEED))
 	_pitch_rate = float(profile.get("pitch_rate", 0.56))
 	_roll_rate = float(profile.get("roll_rate", 1.40))
 	_yaw_rate = float(profile.get("yaw_rate", 0.15))
@@ -342,6 +354,8 @@ func set_detailed(value: bool) -> void:
 		if sound:
 			sound.queue_free()
 	gun.cease_fire()
+	if turrets:
+		turrets.cease_fire()
 	model.clear_trails()
 	model.clear_bullet_holes()
 	model.set_afterburner(0.0)
@@ -351,9 +365,10 @@ func set_detailed(value: bool) -> void:
 
 
 func _build_audio() -> void:
+	var sounds := AIRCRAFT_CATALOG.sounds(aircraft_spec)
 	_engine = AudioStreamPlayer3D.new()
 	_engine.bus = &"SFX"
-	_engine.stream = AudioBank.stream("engine")
+	_engine.stream = AudioBank.stream(sounds.engine)
 	# Other aircraft need to carry over the player's own engine.
 	_engine.unit_size = 80.0 if pilot else 32.0
 	_engine.max_distance = 2200.0
@@ -364,7 +379,7 @@ func _build_audio() -> void:
 
 	_turbine = AudioStreamPlayer3D.new()
 	_turbine.bus = &"SFX"
-	_turbine.stream = AudioBank.stream("turbine")
+	_turbine.stream = AudioBank.stream(sounds.turbine)
 	_turbine.unit_size = 24.0
 	_turbine.max_distance = 900.0
 	_turbine.volume_db = -18.0
@@ -404,7 +419,8 @@ func _build_audio() -> void:
 	add_child(_flare_sound)
 
 	if pilot:
-		_flyby = FLYBY.new("jet_flyby", 0.55, 220.0, 140.0)
+		# A slow aircraft still has to be heard as it passes.
+		_flyby = FLYBY.new(sounds.flyby, 0.55, 220.0, minf(140.0, _speed_max * 0.5))
 		add_child(_flyby)
 
 
@@ -460,6 +476,8 @@ func _physics_process(delta: float) -> void:
 
 	if drop_flares and is_zero_approx(flare_cooldown):
 		_release_flares()
+	if turrets:
+		turrets.step(delta)
 	_update_effects(delta)
 	_update_smoke()
 
@@ -482,6 +500,8 @@ func far_step(delta: float) -> void:
 	_update_velocity()
 	launcher._physics_process(delta)
 	gun.far_fire(delta)
+	if turrets:
+		turrets.step(delta)
 	if drop_flares and is_zero_approx(flare_cooldown):
 		_release_flares()
 	_update_smoke()
@@ -518,8 +538,8 @@ func _update_velocity() -> void:
 	if stalling:
 		var stall_depth := clampf((_stall_recover_speed - speed) / maxf(_stall_recover_speed - _speed_min, 1.0), 0.15, 1.0)
 		sink = 28.0 + stall_depth * 52.0
-	elif speed < 120.0:
-		sink = clampf(120.0 - speed, 0.0, 120.0) * 0.25
+	elif speed < _sink_speed:
+		sink = (_sink_speed - speed) * 0.25
 	velocity = forward * speed + Vector3.DOWN * sink
 
 
@@ -566,7 +586,7 @@ func _handle_throttle(delta: float) -> void:
 		throttle = maxf(throttle - delta * _throttle_down_rate * down, 0.0)
 	else:
 		throttle = move_toward(throttle, idle_throttle, delta * 0.45)
-	var ab_target := up if (throttle >= 0.985 and up > 0.85) else 0.0
+	var ab_target := up if (throttle >= 0.985 and up > 0.85 and _has_afterburner) else 0.0
 	afterburner_level = move_toward(afterburner_level, ab_target, delta * _ab_spool_rate)
 
 
@@ -720,8 +740,9 @@ func _update_effects(delta: float) -> void:
 	model.set_afterburner(afterburner_level)
 	if not pilot:
 		_rock_airframe(delta)
-	var slow_ratio := clampf((150.0 - speed) / 80.0, 0.0, 1.0)
+	var slow_ratio := clampf((_sink_speed + 30.0 - speed) / 80.0, 0.0, 1.0)
 	model.set_airspeed(speed, delta)
+	model.spin_engines(throttle, delta)
 	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, _brake, slow_ratio, delta)
 	var vapor: float = battle.vapor_level(self) if pilot else 1.0
 	if vapor <= 0.0:
@@ -758,7 +779,9 @@ func _update_smoke() -> void:
 		_smoke_source = null
 		return
 	_smoke_source = Node3D.new()
-	_smoke_source.position = Vector3(1.1 if get_instance_id() % 2 else -1.1, 0.35, 2.6)
+	_smoke_source.position = aircraft_spec.get("smoke_offset", Vector3(1.1, 0.35, 2.6))
+	if get_instance_id() % 2 == 0:
+		_smoke_source.position.x *= -1.0
 	_smoke_source.add_to_group("damage_smoke")
 	add_child(_smoke_source)
 	var smoke := TRAIL.new()
@@ -879,6 +902,8 @@ func _crash() -> void:
 		return
 	model.set_afterburner(0.0)
 	model.clear_trails()
+	if turrets:
+		turrets.cease_fire()
 	_engine.stop()
 	_turbine.stop()
 	_afterburner.stop()
@@ -947,6 +972,11 @@ func repair_and_rearm() -> void:
 		model.clear_bullet_holes()
 	gun.refill()
 	launcher.refill()
+
+
+## Each round of a heavy cannon slows the aircraft a little, but never to a stall.
+func recoil(amount: float) -> void:
+	speed = maxf(speed - amount, minf(speed, _stall_recover_speed + 20.0))
 
 
 func add_camera_shake(amount: float) -> void:

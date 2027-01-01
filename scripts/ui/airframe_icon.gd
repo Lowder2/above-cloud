@@ -83,6 +83,21 @@ const ICONS := {
 			[Vector2(1.85, 12.4), Vector2(5.5, 13.4)],
 			[Vector2(1.6, 12.4), Vector2(1.7, 15.2)]],
 	},
+	"a10c": {
+		"scale": 7.0,
+		"height": 113.0,
+		"outline": [
+			Vector2(0, 0), Vector2(0.35, 0.3), Vector2(0.62, 1.2), Vector2(0.7, 3.0), Vector2(0.7, 6.2), Vector2(2.7, 6.3),
+			Vector2(8.3, 6.9), Vector2(8.7, 7.3), Vector2(8.7, 9.6), Vector2(8.3, 9.9), Vector2(2.2, 9.95),
+			Vector2(2.25, 11.5), Vector2(2.15, 13.4), Vector2(1.0, 13.6), Vector2(0.8, 14.0), Vector2(2.9, 14.1),
+			Vector2(2.95, 15.9), Vector2(0.5, 15.9), Vector2(0.3, 16.1), Vector2(0, 16.1)],
+		"canopy": [Vector2(0, 1.7), Vector2(0.45, 2.3), Vector2(0.45, 4.0), Vector2(0, 4.8)],
+		"spine": 15.0,
+		"details": [
+			[Vector2(1.0, 8.9), Vector2(8.6, 8.9)],
+			[Vector2(1.0, 11.2), Vector2(2.2, 11.2)],
+			[Vector2(2.75, 13.7), Vector2(2.75, 15.9)]],
+	},
 	"typhoon": {
 		"scale": 8.8,
 		"height": 140.0,

@@ -128,9 +128,20 @@ change_look(preload("res://looks/storm.tres"), 4.0) # Fades over four seconds.
 
 A retry starts with the mission's own look, so every phase that needs another one calls it. Then it is there at once, without the fade. `change_look()` alone goes back. [Looks and exposure](PROJECT_GUIDE.md#looks-and-exposure) explains how to make one.
 
+## Bring ground attackers and bombers
+
+Aircraft `a10c` and `b29` find hostile ground and naval units by themselves, so they need no orders. Place the units before the aircraft, and give a bomber some 4 km to line up:
+
+```gdscript
+add_surface("depot", "depot", BASE, 0.0, false)
+add_squadron(4, Skill.PILOT, "b29", BASE + Vector3(0, 1500, 5000), BASE)
+```
+
+Bombers keep the height they start at, and four from one `add_squadron()` fly and drop together. An `attack()` order makes either of them go for one unit first. An A-10C runs from fighters while it has ground targets, so send an escort. [Ground attackers and bombers](PROJECT_GUIDE.md#ground-attackers-and-bombers) has the details.
+
 ## Set the difficulty
 
-- **Hull:** set `max_health` on any unit after adding it. AI jets start with 6 and the player has 18. A missile takes 3 and an enemy cannon round 0.6. Between two AI jets both do half of that.
+- **Hull:** set `max_health` on any unit after adding it. AI fighters start with 6, an A-10C with 10 and a B-29 with 18. The player has three times as many as an AI jet of the same type. A missile takes 3 and an enemy cannon round 0.6. Between two AI jets both do half of that.
 - **An ace kills a jet that flies straight within seconds.** Broken Wing lets the ace break off after each pass, which gives the player time to step in.
 - **`protect()` shows the unit's name and hull on the HUD**, so the player can see how it is doing.
 - **Do nothing for once.** If an escort succeeds without the player, it is too easy. Lose it a few seconds before the end, and any help makes the difference.

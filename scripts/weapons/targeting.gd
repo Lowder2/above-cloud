@@ -106,7 +106,10 @@ func _find_target() -> Node3D:
 	if jet.pilot:
 		if not jet.pilot.looks_for_targets():
 			return null
-		return _find_ai_target() if jet.pilot.order == jet.pilot.Order.FREE else _find_ordered_target()
+		if jet.pilot.order != jet.pilot.Order.FREE:
+			return _find_ordered_target()
+		var own: Node3D = jet.pilot.own_target(jet)
+		return own if own else _find_ai_target()
 	var best: Node3D = null
 	var best_score := -1.0
 	var forward := -jet.global_basis.z

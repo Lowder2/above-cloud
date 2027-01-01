@@ -340,7 +340,7 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	pipper += _gun_kick
 
 	# Amber means a round fired now will hit if the target holds its turn.
-	var depth: Vector3 = aim.direction * TARGET.JET_REACH
+	var depth: Vector3 = aim.direction * (gun_target.reach if gun_target.is_aircraft else TARGET.JET_REACH)
 	var aligned: bool = TARGET.strike_point(gun_target, aim_world - depth, aim_world + depth) != null
 	var color := AMBER if aligned else GREEN
 	var target_dist := gun_target.global_position.distance_to(jet.global_position)

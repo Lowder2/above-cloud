@@ -18,6 +18,7 @@ extends RefCounted
 ##
 ## hull                   Boxes around its body, wings and tail, in its own space.
 ## hitbox                 The scale of its hull, already applied to the boxes.
+## reach                  No part of it is farther from its middle, in metres.
 ## show_hit(at, course)   Marks the airframe where a round struck.
 ##
 ## Everything else has a line with a radius:
@@ -31,7 +32,8 @@ const DUEL_DAMAGE := 0.5
 ## A cannon round this close to the hull of a jet still hits, in metres. It is scaled like the
 ## hull, so the player's jet is the harder target.
 const GRAZE := 1.5
-const JET_REACH := 16.0 # No part of a jet is farther from its middle, with room to spare.
+const JET_REACH := 16.0 # No part of a fighter is farther from its middle, with room to spare.
+const LARGEST_REACH := 26.0 # The same for the largest aircraft, a B-29.
 
 const SPARK := preload("res://scripts/fx/spark.gd")
 
@@ -47,7 +49,7 @@ static func strike_point(target: Node3D, from: Vector3, to: Vector3) -> Variant:
 		var closest := Geometry3D.get_closest_point_to_segment(middle, from, to)
 		return closest if closest.distance_to(middle) <= target.hit_radius else null
 	var center: Vector3 = target.current_position()
-	if Geometry3D.get_closest_point_to_segment(center, from, to).distance_squared_to(center) > JET_REACH * JET_REACH:
+	if Geometry3D.get_closest_point_to_segment(center, from, to).distance_squared_to(center) > target.reach * target.reach:
 		return null
 	var pose := Transform3D(target.global_basis, center)
 	var start := from * pose # Into the jet's space.
