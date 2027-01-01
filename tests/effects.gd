@@ -7,7 +7,8 @@ const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
 const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
-const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "hit"]
+const EXPLOSION := preload("res://scripts/fx/explosion.gd")
+const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit"]
 
 var world: Node3D
 var jet: Node3D
@@ -105,7 +106,7 @@ func _view_hit() -> void:
 			# From behind, a warhead goes off right beside the chase camera.
 			var boom := preload("res://scripts/fx/explosion.gd").new()
 			boom.missile_hit = true
-			boom.blast_scale = 2.0
+			boom.blast_scale = EXPLOSION.MISSILE_HIT
 			boom.position = jet.global_position + jet.global_basis.z * 13.0
 			add_child(boom)
 		for frame in 110:
@@ -342,3 +343,39 @@ func _view_wreck() -> void:
 	WRECK.new().launch(jet)
 	jet.model = own
 	await _fly(1.9)
+
+
+## An enemy behind fires past the player for show.
+func _view_near_miss() -> void:
+	_chase()
+	var chaser: CharacterBody3D = world._spawn_ai(2, "mig21bis", Transform3D(Basis.IDENTITY, jet.global_position + Vector3(30, 20, 500)), true)
+	chaser.set_physics_process(false)
+	jet.velocity = -jet.global_basis.z * jet.speed
+	await _fly(1.0, func() -> void:
+		chaser.global_position -= chaser.global_basis.z * jet.speed / 60.0
+		if chaser.gun._timer <= 0.0:
+			chaser.gun._fire_past(jet))
+
+
+## A missile hit, a shot-down jet and a distant one in a large battle, each beside an aircraft for scale.
+func _view_blasts() -> void:
+	jet.model.hide()
+	camera.current = true
+	camera.fov = 55.0
+	camera.global_position = jet.global_position + Vector3(0, 30, 520)
+	camera.look_at(jet.global_position)
+	var sizes := [EXPLOSION.MISSILE_HIT, EXPLOSION.PLANE]
+	for i in 3:
+		_mount("f35a", Vector3((i - 1) * 260.0, 0, 60))
+		var at: Vector3 = jet.to_global(Vector3((i - 1) * 260.0, 0, 0))
+		if i == 2:
+			world.battle.draw_blast(at, EXPLOSION.PLANE)
+			continue
+		var boom := EXPLOSION.new()
+		boom.missile_hit = i == 0
+		boom.wreck_blast = i == 1
+		boom.blast_scale = sizes[i]
+		boom.position = at
+		add_child(boom)
+	jet.speed = 0.0
+	await _fly(0.45)

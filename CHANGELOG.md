@@ -13,12 +13,23 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - A setting to invert pitch.
 - **Date and time:** a stage or mission can name an hour, a date and a place. The sun, the moon with its phase, the stars and all light follow. Current maps keep their fixed daylight.
 - Forests, about 16,000 trees and rocky outcrops on the islands, and surf and shallows along their coasts.
+- Enemies chasing you fire bursts that streak close past you without hitting.
 
 ### Changed
 
 - **New menus:** Campaign, Endless Dogfight and Free Flight have a page each, and all menus, the pause screen and the mission report share one style.
 - **New ocean:** darker blue, with waves in four sizes, whitecaps, and a surface that reaches the horizon.
 - **New land:** scanned ground textures replace the plain colors.
+- **Pitching down** now turns 40% slower than pulling up, and High-G turns only work while pulling up. This applies to every jet.
+- **AI pilots roll and pull** to turn, like you do. They only push the nose down for small corrections.
+- **Enemies break off** after one to three attacks, by turning away or with a climb, dive or sprint.
+- **At most two enemies chase you at once**, down from six.
+- AI cannon rounds do 20% less damage, and your aircraft is a 20% smaller target.
+- AI jets never run out of cannon rounds.
+- AI jets do half damage to each other, so their fights last longer. Ground and naval units still take full damage.
+- AI jets lock you and launch missiles in 30% less time.
+- **AI missiles are launched from afar**, never closer than 1500 m to any target. This goes for jets and ground launchers, and leaves you time to dodge. Your own missiles have no such limit.
+- **Explosions** of aircraft and missiles are more than twice as large.
 - The sea and coast take less GPU time than before, and land about the same.
 
 ### Fixed

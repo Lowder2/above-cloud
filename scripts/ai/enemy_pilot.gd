@@ -17,13 +17,14 @@ enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE }
 
 ## "evade" is the chance to break off and dodge, rolled once for each inbound missile.
 ## "brake" is the chance to slow almost to a stall instead, rolled when the pilot does not dodge.
+## "break_off" is how many seconds an enemy turns away after its last attack.
 ## "acts" holds the odds of each preset move and "act_gap" the seconds between them.
 ## "rolls" is the most full rolls in a row. "low_height" and "low_time" shape a low pass.
 const PROFILES := {
 	Difficulty.NOVICE: {
 		"threat": 1.0, "ally_priority": 0.80, "evade": 0.0,
 		"reaction": 0.85, "lead": 0.0, "authority": 0.52, "closure": 35.0,
-		"break_angle": 42.0, "break_time": 5.5, "commit": 5.0,
+		"break_angle": 42.0, "break_time": 5.5, "commit": 5.0, "break_off": Vector2(6.0, 9.0),
 		"missile_delay": 4.5, "salvo_gap": 12.0,
 		"gun_range": 420.0, "burst": 0.12, "gun_pause": 6.5,
 		"brake": 0.6, "brake_hold": 2.0, "act_gap": Vector2(8.0, 14.0),
@@ -33,7 +34,7 @@ const PROFILES := {
 	Difficulty.PILOT: {
 		"threat": 2.0, "ally_priority": 0.50, "evade": 0.5,
 		"reaction": 0.32, "lead": 0.38, "authority": 0.85, "closure": 85.0,
-		"break_angle": 83.0, "break_time": 2.8, "commit": 7.0,
+		"break_angle": 83.0, "break_time": 2.8, "commit": 7.0, "break_off": Vector2(5.0, 7.5),
 		"missile_delay": 1.85, "salvo_gap": 6.5,
 		"gun_range": 790.0, "burst": 0.32, "gun_pause": 1.25,
 		"brake": 0.25, "brake_hold": 1.0, "act_gap": Vector2(14.0, 24.0),
@@ -43,7 +44,7 @@ const PROFILES := {
 	Difficulty.ACE: {
 		"threat": 3.0, "ally_priority": 0.20, "evade": 0.8,
 		"reaction": 0.16, "lead": 0.80, "authority": 1.0, "closure": 135.0,
-		"break_angle": 110.0, "break_time": 1.4, "commit": 8.0,
+		"break_angle": 110.0, "break_time": 1.4, "commit": 8.0, "break_off": Vector2(4.0, 6.0),
 		"missile_delay": 0.85, "salvo_gap": 4.8,
 		"gun_range": 875.0, "burst": 0.38, "gun_pause": 0.90,
 		"brake": 0.3, "brake_hold": 0.6, "act_gap": Vector2(18.0, 30.0),
@@ -61,6 +62,27 @@ const CRUISE_TIME := Vector2(2.0, 3.0)
 const BRAKE_LIMIT := 7.0 # Seconds to slow down before giving up.
 const STALL_MARGIN := 17.0 # The nose starts to drop below this.
 const OBSTACLE_WARNING := 5.0 # Seconds. Objects rise more steeply than hills.
+
+## Enemies break off after a random number of attacks. A cannon burst or a missile is one.
+const ATTACKS := Vector2i(1, 3)
+const BREAK_TURN := Vector2(1.6, 2.5) # Radians away from the target.
+const BREAK_ACTS: Array[Act] = [Act.CLIMB, Act.DIVE, Act.SPRINT] # Moves that leave a chase.
+const BREAK_ACT_CHANCE := 0.5
+
+## Pilots roll until the target is above them and pull, which turns faster than pushing.
+## Only a target this few radians off the nose is followed by pushing the nose down.
+const PUSH_ANGLE := 0.3
+const PULL_UNTIL := 0.12
+const ASTERN := Vector2(2.4, 2.9) # Too far behind to be worth a roll first. Just pull.
+
+## Harmless bursts past the player while an enemy chases them, for show.
+const PAST_RANGE := Vector2(150.0, 1300.0)
+const PAST_ANGLE := 0.3
+const PAST_BURST := Vector2(0.25, 0.55)
+const PAST_GAP := Vector2(1.2, 3.0)
+
+const MISSILE := preload("res://scripts/weapons/missile.gd")
+const LAUNCH_MARGIN := 30.0 # Both jets fly on a little before the missile leaves.
 
 const EDGE_MARGIN := 450.0 # Pilots turn back this far inside the map.
 const CEILING_MARGIN := 300.0
@@ -81,11 +103,12 @@ const STRIKE_DIVE := 2400.0
 const STRIKE_TURN := 2700.0
 const STRIKE_BREAK := 500.0
 const STRIKE_ANGLE := 1.0 # Radians off the nose at which a run is given up.
-const STRIKE_AIM := 0.6 # Share of the usual wait before a missile, since a run is short.
+const STRIKE_AIM := 0.3 # Share of the usual wait before a missile. A dive passes the minimum range within seconds.
 
 var stick := Vector3.ZERO
 var power := 0.0
 var fire_gun := false
+var fire_past := false
 var fire_missile := false
 var drop_flares := false
 var mode := Mode.SEARCH
@@ -96,6 +119,8 @@ var order := Order.FREE
 var subject: Node3D
 ## Fly as usual, but never shoot. It stays set when the order changes.
 var hold_fire := false
+## Whether an enemy has to break off after a few attacks. Turn it off when a mission decides that.
+var breaks_off := true
 var difficulty: Difficulty
 var aircraft_id: String
 var ally_priority: float:
@@ -119,6 +144,11 @@ var _lock_time := 0.0
 var _salvo_left := 0.0
 var _burst_left := 0.0
 var _pause_left := 0.0
+var _attacks_left := randi_range(ATTACKS.x, ATTACKS.y)
+var _past_left := 0.0
+var _past_in := 0.0
+var _pulling := false
+var _rolling_over := false # Upside down on purpose, to pull toward something below.
 var _act_in := 0.0 # Until the next preset move.
 var _act_lead := 0.0
 var _act_left := 0.0
@@ -134,6 +164,8 @@ var _offset := Vector3.ZERO
 var _lead_heading := Vector3.FORWARD
 var _strike_away := false # Leaving the target after a run.
 var _diving := false # From the start of a dive until level again, even if the order or preset move ends.
+
+static var _show_rng := RandomNumberGenerator.new() # Keeps the show out of the gameplay rolls.
 
 
 func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
@@ -338,12 +370,16 @@ func on_target_changed(_target: Node3D) -> void:
 	_burst_left = 0.0
 	_extend_left = 0.0
 	_commit_left = 0.0
+	_attacks_left = randi_range(ATTACKS.x, ATTACKS.y)
 
 
 func update(jet: CharacterBody3D, delta: float) -> void:
 	fire_gun = false
+	fire_past = false
 	fire_missile = false
 	drop_flares = false
+	_past_left -= delta
+	_past_in -= delta
 	_commit_left -= delta
 	_extend_left -= delta
 	_salvo_left -= delta
@@ -386,6 +422,8 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_diving = (_diving or act != Act.NONE) and (_strikes_surface() or heading.y < -0.05)
 	var recovering := _needs_pullout(jet, profile)
 	var returning: bool = Vector2(jet.position.x, jet.position.z).length() > jet.stage.radius - EDGE_MARGIN or jet.position.y > jet.stage.ceiling - CEILING_MARGIN
+	if _attacks_left <= 0 and _burst_left <= 0.0 and not recovering and _threats.is_empty():
+		_break_off(jet)
 	if recovering:
 		mode = Mode.RECOVER
 		_extend_left = 0.0
@@ -486,6 +524,25 @@ func _notice_missiles(jet: CharacterBody3D) -> void:
 	_noticed = inbound
 
 
+## Leave the chase after the last attack, by turning away or with a preset move.
+func _break_off(jet: CharacterBody3D) -> void:
+	_attacks_left = randi_range(ATTACKS.x, ATTACKS.y)
+	var bearing := _flat(_contact - jet.global_position)
+	if not bearing:
+		bearing = _flat(-jet.global_basis.z)
+	var away := bearing.rotated(Vector3.UP, _between(BREAK_TURN) * [-1.0, 1.0].pick_random())
+	if _shows_off() and randf() < BREAK_ACT_CHANCE:
+		var choice := _pick_act(jet, BREAK_ACTS)
+		if choice != Act.NONE:
+			_begin_act(jet, choice)
+			_act_lead = 0.0
+			_act_heading = away
+			return
+	_extend_left = _between(_skill.break_off)
+	_commit_left = _extend_left + _skill.commit
+	_extend_heading = (away + Vector3.UP * randf_range(0.0, 0.35)).normalized()
+
+
 ## Whether a preset move is under way. Starts the next one when its time comes.
 func _performing(jet: CharacterBody3D, delta: float) -> bool:
 	if act == Act.NONE:
@@ -497,6 +554,8 @@ func _performing(jet: CharacterBody3D, delta: float) -> bool:
 		_begin_act(jet, choice)
 	elif _act_lead > 0.0:
 		_act_lead -= delta
+	elif act == Act.DIVE and jet.global_basis.z.y < 0.35:
+		pass # Timed from when the nose is down, since the jet rolls onto its back first.
 	elif act != Act.LOW or jet.global_position.y < _floor_below(jet) + _skill.low_height * 2.0:
 		# A low pass is timed from the bottom of its descent.
 		_act_left -= delta
@@ -539,12 +598,16 @@ func _begin_act(jet: CharacterBody3D, choice: Act) -> void:
 		_last_act = choice
 
 
-func _pick_act(jet: CharacterBody3D) -> Act:
+func _pick_act(jet: CharacterBody3D, among: Array[Act] = []) -> Act:
 	if absf(jet.global_basis.z.y) > 0.5 or jet.stalling:
 		return Act.NONE
 	var height := jet.global_position.y
 	var odds: Dictionary = _skill.acts.duplicate()
 	odds.erase(_last_act)
+	if among:
+		for choice: Act in _skill.acts:
+			if not among.has(choice):
+				odds.erase(choice)
 	if height > jet.stage.ceiling - 1400.0:
 		odds.erase(Act.CLIMB)
 	if height < _terrain.summit + DIVE_ROOM:
@@ -563,7 +626,7 @@ func _pick_act(jet: CharacterBody3D) -> Act:
 func _has_shot(jet: CharacterBody3D) -> bool:
 	if _age > 2.5:
 		return false
-	if _salvo_left <= 0.0 and jet.targeting.lock_strength > 0.0:
+	if _salvo_left <= 0.0 and jet.targeting.lock_strength > 0.0 and _may_launch(jet):
 		return true
 	var offset := _contact - jet.global_position
 	return offset.length() < _skill.gun_range and (-jet.global_basis.z).angle_to(offset) < 0.35
@@ -609,7 +672,7 @@ func _act_controls(jet: CharacterBody3D, direction: Vector3, profile: Dictionary
 
 ## Bring the wings level once the nose is on course.
 func _level_wings(jet: CharacterBody3D, direction: Vector3, profile: Dictionary) -> void:
-	if absf(direction.y) < 0.6:
+	if absf(direction.y) < 0.92 and not _rolling_over:
 		var tilt := atan2(jet.global_basis.x.y, jet.global_basis.y.y)
 		var settled := 1.0 - smoothstep(0.07, 0.45, (-jet.global_basis.z).angle_to(direction))
 		stick.z = clampf(stick.z - tilt * 2.0 / profile.roll_rate * settled, -1.0, 1.0)
@@ -653,7 +716,7 @@ func _break_direction(jet: CharacterBody3D, incoming: Vector3) -> Vector3:
 	if across.length() < 0.4:
 		# Break in the current pitch plane to spend as little time rolling as possible.
 		across = jet.global_basis.y.slide(incoming)
-		if across.y < 0.0:
+		if across.y < 0.0 and jet.global_position.y < _terrain.summit + DIVE_ROOM:
 			across = -across
 	return across.normalized()
 
@@ -687,7 +750,9 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 	var rate: float = profile.pitch_rate * profile.turn_curve_min
 	var radius: float = jet.speed / rate
 	var arc_drop := radius * (1.0 - sqrt(maxf(0.0, 1.0 - descent * descent)))
-	var buffer: float = 105.0 + jet.speed * (0.35 + descent * (0.5 + 1.2 / profile.roll_rate))
+	# An inverted jet has farther to roll, but already pushes away from the ground on the way.
+	var roll := maxf(1.2, absf(atan2(jet.global_basis.x.y, jet.global_basis.y.y)) * 0.7)
+	var buffer: float = 105.0 + jet.speed * (0.35 + descent * (0.5 + roll / profile.roll_rate))
 	if mode == Mode.RECOVER:
 		buffer += 90.0
 	if pos.y >= _terrain.summit + buffer + arc_drop:
@@ -700,18 +765,32 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 
 
 func _steer(jet: CharacterBody3D, direction: Vector3, desired_speed: float, profile: Dictionary) -> void:
-	# Resolve the aim into local axes. Bank to put the contact in the pitch
-	# plane, using the nearer of positive and negative pitch to avoid long rolls.
+	# Resolve the aim into local axes. Bank to put the contact above the nose, then pull.
+	# Small corrections use the nearer of pulling and pushing to avoid long rolls.
 	var aim := jet.global_basis.inverse() * direction
 	var angle := Vector3.FORWARD.angle_to(aim)
-	var bank := wrapf(atan2(-aim.x, aim.y), -PI * 0.5, PI * 0.5)
+	var bank := atan2(-aim.x, aim.y)
+	_pulling = angle > (PULL_UNTIL if _pulling else PUSH_ANGLE)
+	if not _pulling:
+		bank = wrapf(bank, -PI * 0.5, PI * 0.5)
+	elif absf(bank) > 2.8 and bank * jet.turn_rates().z < 0.0:
+		bank -= signf(bank) * TAU # Both ways are about as long, so keep rolling the same way.
+	_rolling_over = _pulling and absf(bank) > PI * 0.5
 	var turn := Vector2(aim.x, aim.y).normalized()
 	if turn.is_zero_approx() and aim.z > 0.0:
 		turn.y = 1.0
+	# Hold the push while rolling, except to get away from the ground.
+	if _rolling_over and mode != Mode.RECOVER:
+		var astern := smoothstep(ASTERN.x, ASTERN.y, angle)
+		turn.y = astern
+		bank *= 1.0 - astern
 	var limit: float = 1.0 if mode in [Mode.RECOVER, Mode.SHOW, Mode.ORDER] else _skill.authority
-	stick.x = clampf(turn.y * angle * 2.5 / profile.pitch_rate, -limit, limit)
+	var pitch_rate: float = profile.pitch_rate * (jet.PITCH_DOWN_RATE if turn.y < 0.0 else 1.0)
+	stick.x = clampf(turn.y * angle * 2.5 / pitch_rate, -limit, limit)
 	stick.y = clampf(-turn.x * angle * 3.0 / profile.yaw_rate, -limit, limit)
-	stick.z = clampf(bank * 2.4 / profile.roll_rate, -limit, limit) * smoothstep(0.07, 0.45, angle)
+	# Skilled pilots roll as fast as they can, since they cannot pull until it is done.
+	var roll_limit: float = limit if difficulty == Difficulty.NOVICE else 1.0
+	stick.z = clampf(bank * 2.4 / profile.roll_rate, -roll_limit, roll_limit) * smoothstep(0.05, 0.3, angle)
 
 	# Brake into tight turns, then preserve enough energy to stay above stall.
 	var safe_speed: float = profile.stall_speed + 55.0
@@ -728,17 +807,20 @@ func _steer(jet: CharacterBody3D, direction: Vector3, desired_speed: float, prof
 
 
 func _engage(jet: CharacterBody3D, delta: float) -> void:
+	if _attacks_left <= 0 and _burst_left <= 0.0:
+		return # About to break off.
 	var offset := _contact - jet.global_position
 	if difficulty != Difficulty.NOVICE:
 		offset += _motion * _age
 	var distance := offset.length()
-	if distance > 280.0 and jet.targeting.has_firing_lock():
+	if _may_launch(jet) and jet.targeting.has_firing_lock():
 		_lock_time += delta
-		var delay: float = _skill.missile_delay * (STRIKE_AIM if _strikes_surface() else 1.0)
+		var delay: float = _skill.missile_delay * (STRIKE_AIM if _strikes_surface() else 1.0) * jet.targeting.lock_pace()
 		if _lock_time >= delay and _salvo_left <= 0.0 and jet.launcher.can_fire():
 			fire_missile = true
 			_salvo_left = _skill.salvo_gap
 			_lock_time = 0.0
+			_count_attack(jet)
 	else:
 		_lock_time = 0.0
 
@@ -748,4 +830,27 @@ func _engage(jet: CharacterBody3D, delta: float) -> void:
 		if _pause_left <= 0.0:
 			_burst_left = _skill.burst
 			_pause_left = _burst_left + _skill.gun_pause
+			_count_attack(jet)
 		fire_gun = _burst_left > 0.0
+	if not fire_gun and jet.targeting.tracked == jet.battle.player:
+		_fire_for_show(distance, forward.angle_to(offset))
+
+
+## Measured to where the target really is, since a Novice follows old sightings.
+func _may_launch(jet: CharacterBody3D) -> bool:
+	return jet.global_position.distance_to(jet.targeting.tracked.current_position()) > MISSILE.AI_MIN_RANGE + LAUNCH_MARGIN
+
+
+## Runs on surface units already end by leaving the target.
+func _count_attack(jet: CharacterBody3D) -> void:
+	if jet.is_enemy and breaks_off and not _strikes_surface():
+		_attacks_left -= 1
+
+
+func _fire_for_show(distance: float, angle: float) -> void:
+	if distance < PAST_RANGE.x or distance > PAST_RANGE.y or angle > PAST_ANGLE:
+		return
+	if _past_in <= 0.0:
+		_past_left = _show_rng.randf_range(PAST_BURST.x, PAST_BURST.y)
+		_past_in = _past_left + _show_rng.randf_range(PAST_GAP.x, PAST_GAP.y)
+	fire_past = _past_left > 0.0

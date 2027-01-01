@@ -15,6 +15,9 @@ const DAMAGE := 3
 const BLAST_RADIUS := 19.0
 const MAX_SPEED := 920.0
 const ACCEL := 620.0
+## No AI jet or ground launcher fires from closer than this, at anyone. It leaves time to
+## dodge and makes every missile a long flight to watch. The player has no such limit.
+const AI_MIN_RANGE := 1500.0
 const PROXIMITY_RADIUS := 15.0
 ## Against aircraft the seeker chases the exhaust and the fuse needs a close pass, so a
 ## missile dragged wide by a hard turn slides behind the tail without exploding.
@@ -43,6 +46,7 @@ var target_group: StringName = &"targets"
 var air_turn_rate := AI_TURN_RATE
 var flare_chance := AI_FLARE_CHANCE
 var hit_scale := 1.0 # Set before entering the tree.
+var from_ai_jet := false # See damage_to() in target.gd.
 var direction := Vector3.FORWARD
 var speed := 340.0
 var life := 9.0
@@ -234,7 +238,7 @@ func _physics_process(delta: float) -> void:
 
 static func fuse_radius(prey: Node3D) -> float:
 	if prey.is_aircraft:
-		return JET_PROXIMITY_RADIUS
+		return JET_PROXIMITY_RADIUS * prey.hitbox
 	return SURFACE_PROXIMITY_RADIUS if prey.is_in_group("surface") else PROXIMITY_RADIUS
 
 
@@ -267,7 +271,7 @@ func _detonate(surface := EXPLOSION.Surface.AIR, struck: Node3D = null) -> void:
 	var shot_down := false
 	for node in get_tree().get_nodes_in_group(target_group):
 		if is_instance_valid(node) and (node == struck or _in_blast(node)):
-			if node.take_damage(DAMAGE, true):
+			if node.take_damage(TARGET.damage_to(node, DAMAGE, from_ai_jet), true):
 				hit = true
 				if node.needs_lock and node.dead:
 					shot_down = true
@@ -275,7 +279,7 @@ func _detonate(surface := EXPLOSION.Surface.AIR, struck: Node3D = null) -> void:
 	boom.missile_hit = hit
 	boom.surface = surface
 	# Keep the lethal impact visible without hiding the departing wreck.
-	boom.blast_scale = 0.55 if shot_down else (2.0 if hit else 0.85)
+	boom.blast_scale = EXPLOSION.MISSILE_KILL if shot_down else (EXPLOSION.MISSILE_HIT if hit else EXPLOSION.MISSILE_MISS)
 	var scene := get_tree().current_scene
 	boom.position = scene.to_local(global_position) if scene is Node3D else global_position
 	scene.add_child(boom)

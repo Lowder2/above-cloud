@@ -164,7 +164,7 @@ func _wave_change() -> void:
 	world.enemy_lost.connect(func(_jet, shot_down): lost["shot" if shot_down else "crashed"] += 1)
 	await _step(1500)
 	print("INFO after 25 s: shot down ", lost.shot, ", flew into terrain ", lost.crashed, ", allies left ", get_tree().get_nodes_in_group("allies").size(), ", player hits ", 1000000 - player.health)
-	_check("Pilots win and lose fights at a distance", lost.shot > 30)
+	_check("Pilots win and lose fights at a distance", lost.shot > 12)
 	_check("Pilots rarely hit the ground", lost.crashed * 10 <= lost.shot)
 	var round_before: int = world.round_number
 	for jet in get_tree().get_nodes_in_group("targets"):

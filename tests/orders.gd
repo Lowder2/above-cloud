@@ -282,6 +282,10 @@ func _formation() -> void:
 	await _dismiss()
 
 
+func _all_shot() -> bool:
+	return crew.all(func(seat): return seat.shots > 0)
+
+
 func _escort() -> void:
 	var unit := _spawn("f35a", _facing(Vector3(0, 1500, 3000), Vector3(0, 1500, 0)))
 	unit.name = "Charge"
@@ -301,6 +305,7 @@ func _escort() -> void:
 	bandit.set_physics_process(true)
 	bandit.pilot.follow_route([Vector3(3000, 1700, 0), Vector3(1500, 1700, 1500), Vector3(1500, 1700, -1500)], 400.0, 230.0, true)
 	await _step(25 * SECOND)
+	await _step_until(_all_shot, 60) # Too close for a missile, they have to line up the cannon.
 	_check_all("Escorts engage a hostile near their unit", func(seat): return seat.fought.has("Bandit") and seat.modes.has(PILOT.Mode.PURSUE))
 	_check_all("They shoot at it", func(seat): return seat.shots > 0)
 	_check_all("They fly no preset moves", func(seat): return not seat.acted)
@@ -330,6 +335,7 @@ func _attack() -> void:
 	for seat in crew:
 		seat.jet.pilot.attack(prey)
 	await _step(45 * SECOND)
+	await _step_until(_all_shot, 60)
 	_check_all("Attackers fight only their target", func(seat): return seat.fought.keys() == ["Prey"])
 	_check_all("They shoot at it", func(seat): return seat.shots > 0)
 	_check_all("They keep the order throughout", func(seat): return seat.ended.is_empty() and seat.jet.pilot.order == PILOT.Order.ATTACK)
@@ -368,10 +374,10 @@ func _hunters() -> void:
 	player.health = 1000000
 	var pose := _facing(Vector3(0, 2500, -2500), Vector3(0, 2500, 0))
 	var aces: Array[CharacterBody3D] = []
-	for i in 6:
+	for i in 2:
 		aces.append(_spawn("mig21bis", pose, false, true, PILOT.Difficulty.ACE))
 	await _step(30)
-	_check("Six aces choose the player by themselves", battle.hunters.size() == 6 and aces.all(func(jet): return battle.hunters.has(jet)))
+	_check("Two aces choose the player by themselves", battle.hunters.size() == 2 and aces.all(func(jet): return battle.hunters.has(jet)))
 	var sent: Array[CharacterBody3D] = []
 	var most := 0
 	for i in 8:
@@ -381,14 +387,14 @@ func _hunters() -> void:
 	for i in 100:
 		await _step(3)
 		most = maxi(most, battle.jets.filter(func(jet): return jet.targeting.tracked == player).size())
-	_check("Never more than six chase the player: %d" % most, most == 6)
+	_check("Never more than two chase the player: %d" % most, most == 2)
 	var chasing := sent.filter(func(jet): return jet.targeting.tracked == player)
-	_check("Ordered novices replace aces who chose the player", chasing.size() == 6)
+	_check("Ordered novices replace aces who chose the player", chasing.size() == 2)
 	var waiting := sent.filter(func(jet): return jet.targeting.tracked == null)
-	_check("The rest wait with their order", waiting.size() == 2 and waiting.all(func(jet): return jet.pilot.order == PILOT.Order.ATTACK and jet.pilot.mode == PILOT.Mode.ORDER))
+	_check("The rest wait with their order", waiting.size() == 6 and waiting.all(func(jet): return jet.pilot.order == PILOT.Order.ATTACK and jet.pilot.mode == PILOT.Mode.ORDER))
 	chasing[0].take_damage(chasing[0].health)
 	await _step(SECOND)
-	_check("One of them takes a free place", battle.hunters.size() == 6 and waiting.filter(func(jet): return jet.targeting.tracked == player).size() == 1)
+	_check("One of them takes a free place", battle.hunters.size() == 2 and waiting.filter(func(jet): return jet.targeting.tracked == player).size() == 1)
 	for jet in aces + sent:
 		if is_instance_valid(jet):
 			jet.queue_free()

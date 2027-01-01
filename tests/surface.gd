@@ -282,6 +282,7 @@ func _strike() -> void:
 	_check("Free pilots leave surface units alone", chosen.is_empty() and idle_target.health == idle_target.max_health)
 	await _clear_away(idle + [idle_target])
 
+	var launches := []
 	for level: PILOT.Difficulty in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
 		# Every airframe, complete and distant, has a target of its own.
 		var jets: Array[CharacterBody3D] = []
@@ -297,6 +298,7 @@ func _strike() -> void:
 			if i % 2:
 				battle._swap(jet)
 			jet.pilot.attack(targets[i])
+			jet.launcher.fired.connect(func(_left): launches.append(roundi(jet.global_position.distance_to(targets[i].global_position))))
 			jet.pilot.order_finished.connect(func(order): ended.append(order))
 			jets.append(jet)
 		var seconds := 0.0
@@ -318,6 +320,8 @@ func _strike() -> void:
 		_check("None of them comes close to the ground: %.0f m" % lowest, lost == 0 and lowest > 100.0)
 		_check("Their orders end", ended.size() == 12 and ended.count(PILOT.Order.ATTACK) == 12)
 		await _clear_away(jets + targets)
+
+	_check("They launch from afar: %s m at the closest of %d" % [launches.min(), launches.size()], launches.size() >= 36 and launches.min() >= 1500)
 
 	# A wingman can also guard a building.
 	var home := _place("depot", FIELD, false)
@@ -357,10 +361,10 @@ func _defense() -> void:
 			var crew: Array[CharacterBody3D] = []
 			# Straight past the site, without fighting or dodging.
 			for i in 4:
-				var from := spot + Vector3(200 - i * 100, 0, 2600)
-				from.y = unit.position.y + 450.0
+				var from := spot + Vector3(200 - i * 100, 0, 4000 if kind == "sam" else 2600)
+				from.y = unit.position.y + (900.0 if kind == "sam" else 450.0)
 				var jet := _spawn("f35a", from, from + Vector3(0, 0, -100), not hostile, PILOT.Difficulty.NOVICE)
-				jet.pilot.follow_route([from + Vector3(0, 0, -6000)])
+				jet.pilot.follow_route([from + Vector3(0, 0, -8000 if kind == "sam" else -6000)])
 				jet.pilot._skill = jet.pilot._skill.duplicate()
 				jet.pilot._skill.brake = 0.0
 				if distant:
@@ -372,7 +376,8 @@ func _defense() -> void:
 			await _far_steps(SECOND)
 			_check("%s respects a cease-fire" % kind, unit.defense.target == null and unit.defense._rounds.is_empty())
 			battle.cease_fire = false
-			await _far_steps(16 * SECOND)
+			# Long enough for a launcher to fire again once the jets have passed.
+			await _far_steps((27 if kind == "sam" else 16) * SECOND)
 			var damage := crew.map(func(jet): return 6.0 - (jet.health if is_instance_valid(jet) else 0.0))
 			_check("%s %s hits %s jets: %s" % ["Hostile" if hostile else "Allied", kind, "distant" if distant else "complete", damage], damage.any(func(lost): return lost > 0.0))
 			_check("Never its own side", friend.health == 6.0)
@@ -388,6 +393,12 @@ func _defense() -> void:
 	_hold_player(Vector3(-400, 900, 300), Vector3(-400, 900, -1000))
 	await _far_steps(4 * SECOND)
 	_check("Above the hill it launches, and the player is warned", sam.defense.target == player and player.missile_inbound())
+	_hold_player(sam.position + Vector3(0, 700, 1200), sam.position)
+	await _far_steps(5)
+	_check("It holds fire when the player is too close to dodge", sam.defense.target == null)
+	_hold_player(Vector3(-400, 900, 300), Vector3(-400, 900, -1000))
+	await _far_steps(SECOND)
+	_check("And aims again farther out", sam.defense.target == player)
 	player.invulnerable = 2.0
 	await _far_steps(5)
 	_check("It spares a jet that has just respawned", sam.defense.target == null)

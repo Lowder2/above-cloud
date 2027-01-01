@@ -17,6 +17,14 @@ extends RefCounted
 ## take_damage(amount: float, missile_hit := false) -> bool
 ##                        Returns whether it did any harm.
 
+## AI jets hurt each other half as much, so that their fights last. Everything else,
+## including surface units and the player, takes full damage.
+const DUEL_DAMAGE := 0.5
+
+
+static func damage_to(target: Node3D, amount: float, from_ai_jet: bool) -> float:
+	return amount * DUEL_DAMAGE if from_ai_jet and target.is_aircraft and target.pilot else amount
+
 
 ## The point of the hull line nearest to a path. Measuring to the middle alone would let
 ## rounds pass through the bow of a ship.

@@ -8,7 +8,7 @@ const TRACER := preload("res://scripts/fx/tracer.gd")
 const MISSILE_SCENE := preload("res://scenes/weapons/missile.tscn")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const ROUND_SPEED := 1500.0
-const DAMAGE := 0.75
+const DAMAGE := 0.6
 const SCAN_TIME := 0.4
 const TRACER_RANGE := 5000.0 # From the camera.
 const LAUNCH_SPEED := 260.0
@@ -89,7 +89,8 @@ func _can_shoot(jet: Variant) -> bool:
 	if not is_instance_valid(jet) or not jet.is_aircraft or jet.dead or jet.invulnerable > 0.0:
 		return false
 	var distance: float = jet.current_position().distance_to(global_position)
-	return distance < rules.range and distance > rules.get("min_range", 0.0)
+	var nearest := 0.0 if rules.has("burst") else MISSILE.AI_MIN_RANGE
+	return distance < rules.range and distance > nearest
 
 
 func _look_for_target() -> void:
