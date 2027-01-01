@@ -17,6 +17,7 @@ var _growth: CheckBox
 var _summary: Label
 var _balance: Label
 var _performance: Label
+var _attackers: Label
 var _player_id: String
 var _held: Button
 var _held_step: Callable
@@ -26,7 +27,7 @@ var _deploy: Button
 
 func _ready() -> void:
 	hide()
-	for model in CATALOG.get_all():
+	for model in CATALOG.get_all().filter(SETUP.offers):
 		_models[model.id] = model.name
 	var column := _build_page("ENDLESS DOGFIGHT", "Set up both sides, then choose where to fight.")
 
@@ -47,6 +48,7 @@ func _ready() -> void:
 	_summary = _label(advice, "")
 	_balance = _label(advice, "")
 	_performance = _label(advice, "More than %d jets may run slowly." % HEAVY_BATTLE, &"", STYLE.AMBER)
+	_attackers = _label(column, SETUP.ATTACKER_WARNING, &"", STYLE.AMBER)
 
 	_button(back_actions, "BACK", closed.emit, 150)
 	_button(back_actions, "RESET DEFAULTS", func(): _load_setup(SETUP.DEFAULTS))
@@ -235,6 +237,7 @@ func _update_balance() -> void:
 	elif ratio <= 0.5:
 		verdict = "One-sided. Your side is about %.1fx stronger." % (1.0 / ratio)
 		tint = STYLE.AMBER
+	_attackers.visible = SETUP.has_attackers(_draft, _player_id)
 	_balance.text = verdict
 	_balance.add_theme_color_override("font_color", tint)
 

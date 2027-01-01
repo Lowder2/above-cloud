@@ -168,6 +168,88 @@ def wind():
     return np.tanh((low + 0.16 * high) * 0.6)
 
 
+def hum(t, tones):
+    """Blurred machine tones of (Hz, level, blur), periodic over the length of t."""
+    n = len(t)
+    freq = np.fft.rfftfreq(n, 1 / RATE)
+    gain = np.zeros(freq.size)
+    for hz, level, blur in tones:
+        gain += level * np.exp(-((freq - hz) / blur) ** 2) / np.sqrt(blur)
+    return unit(np.fft.irfft(gain * (rng.normal(size=freq.size) + 1j * rng.normal(size=freq.size)), n))
+
+
+def turbofan():
+    # Most of the air goes around the core, so there is a smooth rush and hardly any crackle.
+    n = int(RATE * 6)
+    x = noise(n, [(18, -34), (45, -12), (90, -3), (190, 0), (420, -2), (900, -8), (2200, -18), (6000, -32), (16000, -56)])
+    x *= 1 + 0.07 * drift(n, 1.6)
+    x += 0.55 * hum(clock(6), [(118, 1, 1.2), (236, .7, 1.8), (354, .3, 2.5)])
+    return np.tanh(x * 0.6)
+
+
+def turbofan_fan():
+    # The large fan moans: one strong tone and its overtones, slowly rising and falling.
+    n = int(RATE * 6)
+    x = hum(clock(6), [(287, .8, 1.3), (574, 1, 2), (861, .55, 3), (1148, .35, 4), (1722, .2, 7), (2870, .1, 14)])
+    x *= 1 + 0.30 * np.sin(2 * np.pi * 0.5 * clock(6)) + 0.12 * drift(n, 2)
+    x += 0.22 * band(n, 700, 2600)
+    return np.tanh(x * 0.5)
+
+
+def pistons(seconds, blades, loud_overtones):
+    """Four engines that never run at quite the same speed, so they beat against each other."""
+    t = clock(seconds)
+    x = np.zeros(len(t))
+    for engine_hz in (blades - 0.75, blades - 0.25, blades + 0.25, blades + 1.0):
+        phase = rng.uniform(0, 2 * np.pi)
+        for k, level in enumerate(loud_overtones, 1):
+            # Whole numbers of cycles, so that it loops.
+            hz = round(engine_hz * k * seconds) / seconds
+            x += level * np.sin(2 * np.pi * hz * t + phase * k + 0.7 * k * k)
+    return unit(x)
+
+
+def radials():
+    n = int(RATE * 8)
+    x = pistons(8, 46, [1, .9, .75, .8, .5, .42, .36, .3, .22, .18, .12, .1])
+    x += 0.38 * noise(n, [(25, -14), (60, -2), (200, 0), (600, -7), (1800, -18), (8000, -40)]) * (1 + 0.15 * drift(n, 9))
+    return np.tanh(x * 0.6)
+
+
+def propellers():
+    n = int(RATE * 8)
+    x = pistons(8, 92, [1, .6, .5, .35, .25, .2, .12])
+    chop = np.clip(pistons(8, 46, [1, .4]) * 0.5 + 0.8, 0, None)
+    return np.tanh((x + 0.5 * band(n, 300, 2200) * chop) * 0.5)
+
+
+def turbofan_flyby():
+    # A rising and falling moan inside a broad rush of air. It peaks 0.55 s in, like the jet's.
+    t = clock(3.6)
+    n = len(t)
+    pitch = 430 + 420 / (1 + np.exp((t - 0.58) / 0.11))
+    angle = 2 * np.pi * np.cumsum(pitch) / RATE + 0.25 * drift(n, 20)
+    x = (0.55 * np.sin(angle) + 0.28 * np.sin(2 * angle) + 0.12 * np.sin(3 * angle)) * swell(t, 0.55, 0.22, 0.42)
+    x += 0.8 * band(n, 500, 3200) * swell(t, 0.55, 0.13, 0.20)
+    x += 1.2 * band(n, 110, 700) * swell(t, 0.62, 0.18, 0.45) * (1 + 0.15 * drift(n, 8))
+    x += 0.6 * band(n, 45, 160) * swell(t, 0.72, 0.2, 0.55)
+    return punch(outdoors(x, 0.2, 1.4), 2.0)
+
+
+def radials_flyby():
+    t = clock(4.2)
+    n = len(t)
+    pitch = 1.14 - 0.24 / (1 + np.exp((0.62 - t) / 0.16))
+    x = np.zeros(n)
+    for hz in (45.2, 45.9, 46.6, 47.3):
+        angle = 2 * np.pi * np.cumsum(hz * pitch) / RATE + rng.uniform(0, 6)
+        for k, level in enumerate([1, .9, .8, .8, .55, .45, .35, .3, .2, .15], 1):
+            x += 0.28 * level * np.sin(k * angle + 0.7 * k * k)
+    x *= swell(t, 0.6, 0.34, 0.85)
+    x += 0.8 * band(n, 90, 1300) * swell(t, 0.6, 0.24, 0.6) * (1 + 0.2 * drift(n, 14))
+    return punch(outdoors(x, 0.2, 1.4), 2.0)
+
+
 def jet_flyby():
     # Peaks 0.55 s in. Treble brackets the pass and the exhaust thunder trails behind it.
     t = clock(3.4)
@@ -220,6 +302,35 @@ def gun_tail():
     shot = round_fired(0.2)
     x[:len(shot)] += shot
     return punch(outdoors(x, 0.5, 1.2, 1400))
+
+
+def avenger():
+    # The gun of the A-10 fires so fast that the rounds melt into one deep, ripping growl.
+    n = RATE
+    x = np.zeros(n)
+    for i in range(65):
+        at = int((i + rng.normal(0, 0.05)) * n / 65) % n
+        t = clock(0.16)
+        m = len(t)
+        shot = 1.0 * band(m, 400, 3200) * hit(t, 0, 0.0003, 0.005)
+        shot += 2.2 * band(m, 90, 520) * hit(t, 0, 0.0008, 0.016)
+        shot += 2.6 * drop(t, 0, 150, 46, 0.016) * hit(t, 0, 0.0012, 0.034)
+        np.add.at(x, (at + np.arange(m)) % n, shot * rng.uniform(0.75, 1.15))
+    x = unit(x)
+    x += 0.55 * hum(clock(1), [(65, 1, 1.5), (130, .9, 2), (195, .5, 3), (260, .4, 4)])
+    x += 0.35 * noise(n, [(30, -6), (60, 0), (240, 0), (800, -14), (6000, -36)])
+    return np.tanh(x * 1.1)
+
+
+def avenger_tail():
+    # The echo keeps rolling over the ground long after the last round.
+    t = clock(2.8)
+    n = len(t)
+    x = np.zeros(n)
+    growl = avenger()[:int(0.10 * RATE)]
+    x[:len(growl)] += growl * np.linspace(1, 0.3, len(growl))
+    x += 0.5 * drop(t, 0.05, 110, 40, 0.05) * hit(t, 0.05, 0.004, 0.16)
+    return punch(outdoors(x, 0.9, 2.7, 800), 2.2)
 
 
 def bullet_pass():
@@ -353,6 +464,16 @@ def missile_flyby():
     return punch(outdoors(x, 0.3, 1.2))
 
 
+def bomb_fall():
+    # Seconds of falling whistle that end where the bomb does.
+    t = clock(2.6)
+    n = len(t)
+    angle = 2 * np.pi * np.cumsum(1750 - 950 * (t / 2.6) ** 1.3 + 8 * drift(n, 6)) / RATE
+    x = (np.sin(angle) + 0.25 * np.sin(2 * angle)) * (0.15 + 0.85 * (t / 2.6) ** 2)
+    x += 0.5 * band(n, 500, 2600) * (t / 2.6) ** 2
+    return x * np.clip(t / 0.3, 0, 1)
+
+
 # Explosions
 
 def missile_impact():
@@ -417,9 +538,11 @@ def airframe_kill():
 # Loudness: RMS for loops, peak for one-shots, both in dBFS.
 LOOPS = {
     engine: -13.5, turbine: -17, afterburner: -12, wind: -17, gun: -12, missile_motor: -13.5, wreck_fall: -14,
+    avenger: -10.5, turbofan: -14.5, turbofan_fan: -17.5, radials: -13, propellers: -17,
 }
 SHOTS = [gun_tail, bullet_pass, bullet_ground, hull_hit, armor_strike_1, armor_strike_2, armor_strike_3, armor_strike_4,
          airframe_crunch, flares, missile_launch, missile_flyby, jet_flyby,
+         avenger_tail, turbofan_flyby, radials_flyby, bomb_fall,
          missile_impact, explosion, ground_impact, water_impact, airframe_kill]
 
 

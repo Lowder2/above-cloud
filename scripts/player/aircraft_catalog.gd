@@ -4,6 +4,20 @@ extends RefCounted
 
 const MODELS_DIR := "res://assets/models/aircraft"
 const DEFAULT_ID := "f35a"
+const AI_HEALTH := 6.0
+## The cannon of most jets. "rounds" is the stock and "interval" the seconds between two of them.
+## "spread" is in radians. "damage" scales the harm to aircraft, and "surface_damage" that to
+## ground and naval units. "reach" is how far it is heard at full volume. A "heavy" one has a
+## longer flame, gun smoke, recoil, and rounds that throw up earth.
+const GUN := {
+	"rounds": 2400, "interval": 0.055, "spread": 0.0028, "damage": 1.0, "surface_damage": 1.0,
+	"sound": "gun", "tail": "gun_tail", "reach": 34.0, "heavy": false,
+}
+const ENGINE_SOUNDS := {"engine": "engine", "turbine": "turbine", "flyby": "jet_flyby"}
+const PILOTS := {
+	"attack": "res://scripts/ai/attack_pilot.gd",
+	"bomb": "res://scripts/ai/bomber_pilot.gd",
+}
 ## "features" are what the hangar camera shows: the part to film, as named in hangar_stage.gd,
 ## then a title and a line about it.
 
@@ -228,13 +242,195 @@ const TYPHOON_FLIGHT_PROFILE := {
 	},
 }
 
+## Ground attack aircraft: far slower than any fighter in a straight line, a turn and a roll, but
+## it stays in the air at half their speed. It has no afterburner, so both top speeds are the same.
+const A10_FLIGHT_PROFILE := {
+	"handling_label": "STRAIGHT WING  •  ARMORED",
+	"speed_min": 28.0,
+	"speed_idle": 105.0,
+	"stall_speed": 44.0,
+	"stall_recover_speed": 53.0,
+	"sink_speed": 70.0,
+	"speed_max": 215.0,
+	"speed_ab": 215.0,
+	"pitch_rate": 0.39,
+	"roll_rate": 0.92,
+	"yaw_rate": 0.135,
+	"pitch_accel": 1.25,
+	"roll_accel": 2.0,
+	"yaw_accel": 0.6,
+	"corner_speed": 125.0,
+	"turn_curve_min": 0.72,
+	"high_g_bonus": 0.30,
+	"high_g_drag_mult": 1.1,
+	"g_drag": 2.3,
+	"accel_rate": 30.0,
+	"ab_accel_bonus": 0.0,
+	"throttle_up_rate": 0.55,
+	"throttle_down_rate": 0.50,
+	"ab_spool_rate": 1.6,
+	"stall_authority": 0.42,
+	"stall_nose_drop": 0.34,
+	"stats": {
+		"speed": 38,
+		"agility": 45,
+		"accel": 36,
+		"stability": 96,
+	},
+}
+
+## Heavy bomber, only ever flown by bomber_pilot.gd. It cannot do more than wide, flat turns.
+const B29_FLIGHT_PROFILE := {
+	"handling_label": "HEAVY BOMBER",
+	"speed_min": 40.0,
+	"speed_idle": 120.0,
+	"stall_speed": 52.0,
+	"stall_recover_speed": 60.0,
+	"sink_speed": 75.0,
+	"speed_max": 150.0,
+	"speed_ab": 150.0,
+	"pitch_rate": 0.14,
+	"roll_rate": 0.24,
+	"yaw_rate": 0.11,
+	"pitch_accel": 0.10,
+	"roll_accel": 0.16,
+	"yaw_accel": 0.08,
+	"corner_speed": 130.0,
+	"turn_curve_min": 1.0,
+	"high_g_bonus": 0.0,
+	"high_g_drag_mult": 1.0,
+	"g_drag": 1.0,
+	"accel_rate": 16.0,
+	"ab_accel_bonus": 0.0,
+	"throttle_up_rate": 0.35,
+	"throttle_down_rate": 0.35,
+	"ab_spool_rate": 1.0,
+	"stall_authority": 0.5,
+	"stall_nose_drop": 0.2,
+	"stats": {
+		"speed": 24,
+		"agility": 10,
+		"accel": 14,
+		"stability": 92,
+	},
+}
+
 ## "variant_of" copies every detail of another model, for a second paint scheme.
 ## "hull" is what cannon rounds can hit, as boxes for the body, wings and tail. Each has half a
 ## width, bottom, top, front and rear in the aircraft's space. Swing wings are half swept.
 ## "wing_sweep" turns the wings back by up to angle degrees between two airspeeds in m/s.
 ## "airbrake_angle" raises the rear of the panel. "airbrake_hinge" is its front edge, if the model
 ## pivots elsewhere.
+##
+## Only some aircraft have these:
+##
+## tactics       "attack" goes for ground targets first and runs from fighters, and "bomb" drops
+##               carpets of bombs. Without it, AI pilots fight other jets. See pilot_for().
+## ai_only       The player can never choose it.
+## health        Hull points of an AI jet, AI_HEALTH by default. The player always has three times
+##               as many.
+## afterburner   False for engines without one. Make "speed_max" and "speed_ab" the same then.
+## gun           Replaces values of GUN. One entry in "muzzle_offsets" makes it a single gun.
+## sounds        Replaces engine sounds of ENGINE_SOUNDS.
+## smoke_offset  Where it burns once it is badly damaged, on the right side.
+## hinged_elevators  The tail only moves its trailing edges, which do not help to roll.
+## turrets       Machine guns that defend it, see turrets.gd. "part" names two nodes of the model,
+##               such as Tail_Yaw and Tail_Pitch below it. "at" is the pivot and "muzzle" how far
+##               the barrels reach beyond it. "rear" turrets rest facing backward. "traverse" is
+##               how far they turn to either side, and "elevation" how far down and up, in degrees.
 const KNOWN_MODELS := {
+	"A10C.glb": {
+		"id": "a10c",
+		"name": "A-10C THUNDERBOLT II",
+		"short_name": "A-10C",
+		"role": "GROUND ATTACK",
+		"propulsion": "TWIN TURBOFAN  •  TF34",
+		"description": "Flying tank built around a 30 mm cannon. It shrugs off hits that destroy a fighter and stays in the air at half their speed, but it is slow and clumsy in a dogfight.",
+		"features": [
+			["cannon", "GAU-8 AVENGER", "One 30 mm cannon that fires four times as fast as any other."],
+			["cockpit", "TITANIUM TUB", "Takes two thirds more punishment than a fighter."],
+			["engines", "TWIN TF34 TURBOFANS", "Quiet and frugal, without an afterburner."],
+			["wings", "STRAIGHT WING", "Keeps it flying at speeds where a fighter falls out of the sky."],
+		],
+		"tactics": "attack",
+		"health": 10.0,
+		"afterburner": false,
+		"gun": {
+			"rounds": 4800, "interval": 1.0 / 60.0, "spread": 0.0042, "damage": 0.5, "surface_damage": 1.0,
+			"sound": "avenger", "tail": "avenger_tail", "reach": 70.0, "heavy": true,
+		},
+		"sounds": {"engine": "turbofan", "turbine": "turbofan_fan", "flyby": "turbofan_flyby"},
+		"smoke_offset": Vector3(1.43, 0.6, 5.2),
+		"hinged_elevators": true,
+		"cockpit_offset": Vector3(0.0, 1.12, -6.55),
+		"chase_height": 4.3,
+		"chase_distance": 18.5,
+		"collision_size": Vector3(13.0, 2.6, 16.0),
+		"collision_offset": Vector3(0.0, 0.1, -0.1),
+		"hull": [
+			[0.7, -0.9, 1.2, -8.1, -3.0], [0.9, -0.9, 1.0, -3.0, 7.0], [5.0, -0.7, -0.1, -1.8, 1.8],
+			[8.6, -0.3, 0.2, -1.6, 1.6], [2.2, -0.2, 1.3, 0.0, 5.5], [2.9, -0.6, 2.0, 5.4, 7.8],
+		],
+		"muzzle_offsets": [Vector3(-0.092, -0.804, -8.113)],
+		"hardpoint_offsets": [
+			Vector3(3.54, -1.2, -0.07),
+			Vector3(-3.54, -1.2, -0.07),
+		],
+		"exhaust_offsets": [Vector3(-1.426, 0.468, 5.46), Vector3(1.426, 0.468, 5.46)],
+		"exhaust_radius": 0.42,
+		"exhaust_length": 3.0,
+		"body_vapor_anchor": Vector3(1.6, 0.1, -1.4),
+		"tip_vapor_anchor": Vector3(8.68, 0.2, 0.9),
+		"exhaust_vapor_anchor": Vector3(1.426, 0.468, 5.5),
+		"flight_profile": A10_FLIGHT_PROFILE,
+	},
+	"A10C_Timber.glb": {
+		"variant_of": "A10C.glb",
+		"id": "a10c_timber",
+		"name": "A-10C TIMBER",
+		"short_name": "A-10C TIMBER",
+		"description": "Thunderbolt II in woodland camouflage. It flies exactly like the grey one.",
+	},
+	"B29.glb": {
+		"id": "b29",
+		"name": "B-29 SUPERFORTRESS",
+		"short_name": "B-29",
+		"role": "HEAVY BOMBER",
+		"propulsion": "FOUR RADIAL ENGINES  •  R-3350",
+		"description": "Heavy bomber that lays carpets of bombs over ground targets while five turrets keep fighters away.",
+		"tactics": "bomb",
+		"ai_only": true,
+		"health": 18.0,
+		"afterburner": false,
+		"sounds": {"engine": "radials", "turbine": "propellers", "flyby": "radials_flyby"},
+		"smoke_offset": Vector3(4.3, 0.9, 1.6),
+		"hinged_elevators": true,
+		"cockpit_offset": Vector3(0.0, 1.4, -12.3),
+		"chase_height": 8.0,
+		"chase_distance": 42.0,
+		"collision_size": Vector3(18.0, 3.4, 30.0),
+		"collision_offset": Vector3(0.0, 0.2, 2.8),
+		"hull": [
+			[1.6, -1.5, 1.6, -12.0, 7.0], [1.1, -0.8, 1.9, 7.0, 18.4], [10.3, -0.7, 1.2, -5.8, 2.4],
+			[12.0, -0.3, 1.0, -3.0, 2.2], [21.4, 0.6, 1.4, -2.0, 1.8], [6.5, 1.0, 1.4, 13.2, 16.5], [0.3, 1.8, 7.0, 11.5, 17.0],
+		],
+		"turrets": [
+			{"part": "TopFront", "at": Vector3(0.0, 1.68, -7.586), "muzzle": 1.4, "rear": false, "traverse": 180.0, "elevation": Vector2(0.0, 85.0)},
+			{"part": "TopRear", "at": Vector3(0.0, 1.68, 6.14), "muzzle": 1.4, "rear": true, "traverse": 180.0, "elevation": Vector2(0.0, 85.0)},
+			{"part": "BellyFront", "at": Vector3(0.0, -1.68, -7.302), "muzzle": 1.4, "rear": false, "traverse": 180.0, "elevation": Vector2(-85.0, 0.0)},
+			{"part": "BellyRear", "at": Vector3(0.0, -0.62, 11.67), "muzzle": 1.4, "rear": true, "traverse": 180.0, "elevation": Vector2(-85.0, 0.0)},
+			{"part": "Tail", "at": Vector3(0.0, 0.88, 17.348), "muzzle": 1.45, "rear": true, "traverse": 60.0, "elevation": Vector2(-45.0, 45.0)},
+		],
+		"muzzle_offsets": [],
+		"hardpoint_offsets": [],
+		"exhaust_offsets": [Vector3(-9.44, 0.2, 1.6), Vector3(-4.3, 0.0, 1.6), Vector3(4.3, 0.0, 1.6), Vector3(9.44, 0.2, 1.6)],
+		"exhaust_radius": 0.3,
+		"exhaust_length": 2.0,
+		"body_vapor_anchor": Vector3(2.0, 0.6, -2.0),
+		"tip_vapor_anchor": Vector3(21.4, 1.3, 1.0),
+		"exhaust_vapor_anchor": Vector3(4.3, -0.2, 2.0),
+		"flight_profile": B29_FLIGHT_PROFILE,
+	},
 	"F14A.glb": {
 		"id": "f14a",
 		"name": "F-14A TOMCAT",
@@ -510,11 +706,41 @@ static func get_by_id(id: String) -> Dictionary:
 	return all[0]
 
 
+## Whether the player may choose this aircraft.
+static func is_playable(id: String) -> bool:
+	return not get_by_id(id).get("ai_only", false)
+
+
+## What AI pilots do with it: "fight", "attack" or "bomb".
+static func tactics(id: String) -> String:
+	return get_by_id(id).get("tactics", "fight")
+
+
+## The script of an AI pilot that suits this aircraft.
+static func pilot_for(id: String) -> GDScript:
+	return load(PILOTS.get(tactics(id), "res://scripts/ai/enemy_pilot.gd"))
+
+
+## What an AI jet of this kind takes. The player's own takes more.
+static func hull_points(id: String) -> float:
+	return get_by_id(id).get("health", AI_HEALTH)
+
+
+static func gun(spec: Dictionary) -> Dictionary:
+	return spec.get("gun", {}).merged(GUN)
+
+
+static func sounds(spec: Dictionary) -> Dictionary:
+	return spec.get("sounds", {}).merged(ENGINE_SOUNDS)
+
+
 ## Entries sharing a folder are one aircraft in several paint schemes. Folder to its entries,
-## the plain scheme first.
+## the plain scheme first. Aircraft the player cannot choose are left out.
 static func by_type() -> Dictionary:
 	var types := {}
 	for entry in get_all():
+		if entry.get("ai_only", false):
+			continue
 		types.get_or_add(entry.model_path.get_base_dir(), []).append(entry)
 	return types
 

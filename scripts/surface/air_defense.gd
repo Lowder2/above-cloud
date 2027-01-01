@@ -161,7 +161,7 @@ func _land_rounds(delta: float) -> void:
 		var prey: Variant = shell.prey
 		if not is_instance_valid(prey):
 			continue
-		var reach := shell.course * TARGET.JET_REACH
+		var reach: Vector3 = shell.course * prey.reach
 		var struck: Variant = TARGET.strike_point(prey, shell.at - reach, shell.at + reach)
 		if struck != null:
 			TARGET.land_round(prey, DAMAGE, struck * Transform3D(prey.global_basis, prey.current_position()), shell.course)

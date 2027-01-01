@@ -31,8 +31,8 @@ func launch_sortie() -> void:
 		Loading.go(sortie.scene, sortie.title, "%s\n%s" % [sortie.detail, sortie.get("place", "")], files)
 
 
-## Four different airframes, in any of their paint schemes.
+## Four different fighters, in any of their paint schemes.
 func pick_aces() -> void:
-	var types := CATALOG.by_type().values()
+	var types := CATALOG.by_type().values().filter(func(paints: Array): return CATALOG.tactics(paints[0].id) == "fight")
 	types.shuffle()
 	menu_aces = types.slice(0, ACES).map(func(paints: Array): return paints.pick_random().id)

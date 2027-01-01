@@ -6,6 +6,9 @@ render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shado
 
 uniform float half_length = 11.0;
 uniform float core_radius = 0.34;
+uniform float ahead = 0.0; // Metres from its position to its middle.
+uniform vec3 core_color = vec3(9.0, 5.8, 2.2);
+uniform vec3 halo_color = vec3(2.2, 0.78, 0.12);
 
 const float HALO = 6.5; // Halo radius in core radii.
 
@@ -16,6 +19,7 @@ void vertex() {
 	vec3 eye = CAMERA_POSITION_WORLD;
 	vec3 center = MODEL_MATRIX[3].xyz;
 	vec3 axis = -normalize(MODEL_MATRIX[2].xyz);
+	center += axis * ahead;
 	vec3 view = center - eye;
 	float range = max(length(view), 0.1);
 	view /= range;
@@ -38,7 +42,7 @@ void fragment() {
 	float core = 1.0 - smoothstep(0.55, 1.15, d);
 	float halo = pow(max(1.0 - d / HALO, 0.0), 2.6);
 	float shown = mix(0.12, 1.0, head) * size.z;
-	ALBEDO = (vec3(9.0, 5.8, 2.2) * core + vec3(2.2, 0.78, 0.12) * halo) * shown;
+	ALBEDO = (core_color * core + halo_color * halo) * shown;
 	// Covering part of the background keeps the color against a bright sky.
 	ALPHA = max(core, halo * 0.75) * shown;
 }

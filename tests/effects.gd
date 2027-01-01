@@ -8,7 +8,7 @@ const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
-const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit", "hud", "hud_gun", "hud_turn", "damage_smoke", "damage_chase", "own_smoke", "own_smoke_turn", "hud_arrow", "holes", "holes_chase", "holes_side", "strikes"]
+const VIEWS := ["launch", "trail_side", "trail_turn", "guns", "guns_side", "high_g", "high_g_side", "high_g_mig", "high_g_swept", "surfaces", "sweep", "sweep_batch", "flares", "teams", "teams_far", "teams_vapor", "teams_batch", "glint", "wreck", "blasts", "near_miss", "hit", "hud", "hud_gun", "hud_turn", "damage_smoke", "damage_chase", "own_smoke", "own_smoke_turn", "hud_arrow", "holes", "holes_chase", "holes_side", "strikes", "attacker", "attacker_gun", "attacker_strafe", "attacker_cockpit", "attacker_brake", "bomber", "bomber_guns", "bomber_drop", "bomber_box", "carpet", "heavies_batch"]
 
 var world: Node3D
 var jet: Node3D
@@ -59,11 +59,17 @@ func _run() -> void:
 		camera.fov = 70.0
 		for other in world.battle.jets.duplicate():
 			other.free()
+		jet.targeting.tracked = null
 		for guest in _guests:
 			if is_instance_valid(guest):
 				guest.free()
 		_guests.clear()
 		world.battle.set_physics_process(true)
+		if jet.aircraft_spec.id != Settings.selected_aircraft:
+			jet.set_physics_process(false)
+			jet.camera_rig.mode = 0
+			jet.apply_aircraft(Settings.selected_aircraft)
+			world.hud.hide()
 		jet.model.show()
 		jet.model.clear_trails()
 		jet.model.clear_bullet_holes()
@@ -554,3 +560,162 @@ func _view_blasts() -> void:
 		add_child(boom)
 	jet.speed = 0.0
 	await _fly(0.45)
+
+
+# --- Ground attackers and bombers ---
+
+func _attacker(at: Vector3, aim: Vector3, speed := 150.0) -> void:
+	jet.apply_aircraft("a10c")
+	jet.global_transform = Transform3D(Basis.looking_at(aim - at), at)
+	jet.speed = speed
+	jet.camera_rig.snap_to_jet()
+
+
+func _view_attacker() -> void:
+	_attacker(Vector3(0, 900, 5200), Vector3(0, 900, 0))
+	await _fly(0.3, func() -> void:
+		jet.model.spin_engines(0.7, 1.0 / 60.0)
+		_aside(Vector3(-11, 4, -14), Vector3(0, 0, -1)))
+
+
+func _view_attacker_gun() -> void:
+	_attacker(Vector3(0, 900, 5200), Vector3(0, 900, 0))
+	await _fly(0.6, func() -> void:
+		_shoot()
+		_aside(Vector3(-13, 2, -19), Vector3(0, 0, -7)))
+
+
+## The player's own flight, with the HUD, firing at a row of tanks.
+func _strafe() -> void:
+	for i in 5:
+		_guests.append(world._spawn_surface("tank", Vector3(100 + i * 6, 0, 1550 - i * 28), 0.0, true))
+	var ground: Vector3 = _guests[1].global_position
+	_attacker(ground + Vector3(0, 260, 900), ground)
+	world.hud.show()
+	world.hud.help_time = 0.0
+	for frame in 50: # The clouds settle after the jump here.
+		await get_tree().process_frame
+	jet.targeting.track(_guests[1])
+	jet.set_physics_process(true)
+	Input.action_press("fire_gun")
+	for i in 75:
+		await get_tree().physics_frame
+	Input.action_release("fire_gun")
+
+
+func _view_attacker_strafe() -> void:
+	_chase()
+	await _strafe()
+
+
+func _view_attacker_cockpit() -> void:
+	_chase()
+	jet.camera_rig.mode = 1
+	await _strafe()
+
+
+func _view_attacker_brake() -> void:
+	_attacker(Vector3(0, 900, 5200), Vector3(0, 900, 0), 110.0)
+	await _fly(0.5, func() -> void:
+		jet.model.set_control_surfaces(0.5, 0.6, 0.0, 1.0, 1.0, 1.0 / 20.0)
+		_aside(Vector3(9, 7, 16), Vector3(0, 0, 1)))
+
+
+func _bomber(at: Vector3, hostile := true) -> CharacterBody3D:
+	jet.model.hide()
+	var bomber: CharacterBody3D = world._spawn_ai(2, "b29", Transform3D(Basis.IDENTITY, at), hostile)
+	_guests.append(bomber)
+	return bomber
+
+
+func _ride(bomber: Node3D, offset: Vector3, look: Vector3) -> void:
+	camera.current = true
+	camera.global_position = bomber.global_position + offset
+	camera.look_at(bomber.global_position + look)
+
+
+func _view_bomber() -> void:
+	var bomber := _bomber(Vector3(0, 1500, 4000))
+	await _fly(1.0, func() -> void: _ride(bomber, Vector3(-24, 9, -30), Vector3(0, 0, 0)))
+
+
+## All turrets that can see a jet fire at it.
+func _view_bomber_guns() -> void:
+	var bomber := _bomber(Vector3(0, 1500, 4000))
+	var prey: CharacterBody3D = world._spawn_ai(2, "f35a", Transform3D(Basis.IDENTITY, Vector3(160, 1560, 4260)), false)
+	prey.set_physics_process(false)
+	prey.invulnerable = 0.0
+	prey.health = 100000.0
+	_guests.append(prey)
+	await _fly(3.0, func() -> void:
+		prey.global_position = bomber.global_position + Vector3(160, 50, 260)
+		prey.velocity = bomber.velocity
+		_ride(bomber, Vector3(-16, 13, -20), Vector3(12, 2, 20)))
+
+
+func _view_bomber_drop() -> void:
+	_guests.append(world._spawn_surface("depot", Vector3(100, 0, 1550), 0.0, true))
+	var bomber := _bomber(Vector3(100, 1500, 5200), false)
+	for i in 60 * 30:
+		await get_tree().physics_frame
+		if get_tree().get_nodes_in_group("bombs").size() > 9:
+			break
+	_ride(bomber, Vector3(-34, 6, -14), Vector3(0, -14, 12))
+	await get_tree().physics_frame
+
+
+## Four bombers over the same site, from behind.
+func _box(depot: Node3D, height: float) -> Array:
+	jet.model.hide()
+	var box := []
+	for pose: Transform3D in world._wing_poses(Vector2(depot.position.x, depot.position.z + 4800), 4, depot.position + Vector3.UP * height, height):
+		box.append(world._spawn_ai(2, "b29", pose, false))
+	_guests.append_array(box)
+	return box
+
+
+func _view_bomber_box() -> void:
+	var depot: Node3D = world._spawn_surface("depot", Vector3(100, 0, 1550), 0.0, true)
+	_guests.append(depot)
+	var box := _box(depot, 800.0)
+	for i in 60 * 60:
+		await get_tree().physics_frame
+		if get_tree().get_nodes_in_group("bombs").size() > 30:
+			break
+	for i in 40: # The clouds settle while the camera rides along.
+		await get_tree().physics_frame
+		_ride(box[0], Vector3(-70, 45, 190), Vector3(20, -20, 0))
+
+
+func _view_carpet() -> void:
+	var depot: Node3D = world._spawn_surface("depot", Vector3(100, 0, 1550), 0.0, true)
+	_guests.append(depot)
+	_box(depot, 1000.0)
+	camera.current = true
+	camera.global_position = depot.global_position + Vector3(430, 130, 300)
+	camera.look_at(depot.global_position + Vector3(0, 40, 0))
+	for i in 60 * 60:
+		await get_tree().physics_frame
+		if depot.dead:
+			break
+	await _fly(1.6)
+
+
+## Near and far versions of the same aircraft, side by side.
+func _view_heavies_batch() -> void:
+	jet.model.hide()
+	jet.global_position.y = 1000.0
+	camera.current = true
+	camera.fov = 20.0
+	camera.global_position = jet.global_position
+	camera.rotation = Vector3.ZERO
+	for i in 4:
+		var turn := Basis(Vector3.UP, -0.8) * Basis(Vector3.BACK, 0.5)
+		var at: Vector3 = jet.global_position + Vector3((i % 2 - 0.5) * 75.0, (0.5 - i / 2) * 50.0, -260.0)
+		var other: CharacterBody3D = world._spawn_ai(2, "a10c" if i < 2 else "b29", Transform3D(turn, at), true)
+		other.set_physics_process(false)
+		if i % 2:
+			other.velocity = Vector3.ZERO
+			world.battle._send_far(other)
+			other.model.hide()
+	await _fly(0.05)

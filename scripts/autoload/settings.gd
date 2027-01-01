@@ -21,6 +21,7 @@ const RENDER_SCALES: Array[float] = [0.5, 0.67, 0.75, 0.85, 1.0, 1.25, 1.5]
 const FRAME_LIMITS: Array[int] = [30, 60, 90, 120, 144, 165, 240]
 const ENDLESS := preload("res://scripts/world/endless_setup.gd")
 const BATTLEGROUND := preload("res://scripts/world/battleground.gd")
+const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 
 var config_path := "user://settings.cfg" # Tests use a file of their own.
 ## What each option in graphics.gd is set to.
@@ -295,6 +296,8 @@ func _load_settings() -> void:
 	volume = clampf(float(cfg.get_value("audio", "volume", volume)), 0.0, 1.0)
 	invert_pitch = bool(cfg.get_value("controls", "invert_pitch", invert_pitch))
 	selected_aircraft = str(cfg.get_value("hangar", "selected_aircraft", selected_aircraft))
+	if not CATALOG.is_playable(selected_aircraft):
+		selected_aircraft = CATALOG.DEFAULT_ID
 	for mode: String in battlegrounds:
 		battlegrounds[mode] = BATTLEGROUND.normalize(cfg.get_value("battlegrounds", mode, {}))
 	endless_setup = ENDLESS.normalize(cfg.get_value("endless", "setup", {}))

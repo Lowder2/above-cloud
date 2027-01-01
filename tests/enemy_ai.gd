@@ -89,7 +89,7 @@ func _free_flight(checks: Callable) -> void:
 func _airframes() -> void:
 	player.set_physics_process(false)
 	var ids := CATALOG.get_all().map(func(model): return model.id)
-	_check("The hangar offers eleven aircraft with unique IDs", ids.size() == 11 and ids.all(func(id): return ids.count(id) == 1))
+	_check("There are fourteen aircraft with unique IDs", ids.size() == 14 and ids.all(func(id): return ids.count(id) == 1))
 	for id: String in ids:
 		player.apply_aircraft(id)
 		var spec: Dictionary = player.aircraft_spec
@@ -114,16 +114,19 @@ func _airframes() -> void:
 				if model._is_paint(paint):
 					shaded = shaded and paint.ao_enabled and paint.ao_on_uv2 and part.mesh.surface_get_arrays(surface)[Mesh.ARRAY_TEX_UV2] != null
 		_check("%s has baked occlusion on all its paint" % id, shaded)
+		var distant: Array = world.battle.FAR_MESH.build(spec).surface_get_arrays(0)
+		_check("%s is light enough to draw in hundreds" % id, distant[Mesh.ARRAY_INDEX].size() / 3 < (5500 if CATALOG.is_playable(id) else 6500))
+		if not CATALOG.is_playable(id):
+			continue # Nobody sees it on the ground.
 		_check("%s has landing gear and flies with it closed away" % id, model.has_gear() and model._gear_up != null and not model._gear_down.visible and model._gear_up.visible)
 		if model.has_gear():
 			var legs: Array = model.wheel_contacts()
-			var nose_legs := legs.filter(func(contact): return absf(contact.get_center().x) < 0.1)
+			# The nose leg of an A-10C stands beside its cannon, a little off the middle.
+			var nose_legs := legs.filter(func(contact): return absf(contact.get_center().x) < (0.4 if id.begins_with("a10c") else 0.1))
 			_check("%s stands on a nose leg and two main legs" % id, legs.size() == 3 and nose_legs.size() == 1 and legs.all(func(contact): return contact == nose_legs[0] or contact.position.y > nose_legs[0].end.y))
-			var distant: Array = world.battle.FAR_MESH.build(spec).surface_get_arrays(0)
 			var far: PackedVector3Array = distant[Mesh.ARRAY_VERTEX]
-			_check("%s is light enough to draw in hundreds" % id, distant[Mesh.ARRAY_INDEX].size() / 3 < 5500)
 			_check("%s shows no wheels when drawn far away" % id, Array(far).all(func(vertex): return vertex.y > model.wheel_height() - model._model_root.position.y + 0.2))
-	for id: String in ["f14a_sundown", "f15c_redline", "mig29a_splinter", "typhoon_kestrel"]:
+	for id: String in ["f14a_sundown", "f15c_redline", "mig29a_splinter", "typhoon_kestrel", "a10c_timber"]:
 		var painted := CATALOG.get_by_id(id)
 		var plain := CATALOG.get_by_id(id.get_slice("_", 0))
 		_check("%s differs from its base only in paint" % id, painted.model_path != plain.model_path
@@ -151,6 +154,16 @@ func _moving_parts() -> void:
 		player.apply_aircraft(id)
 		player.model.set_control_surfaces(0.0, 0.0, 0.0, 1.0, 0.0, 10.0)
 		_check("%s opens its airbrake upward from the front hinge" % id, _turned("airbrake") < -40.0)
+	player.apply_aircraft("a10c")
+	player.model.set_control_surfaces(0.0, 0.0, 0.0, 1.0, 0.0, 10.0)
+	_check("The ailerons of an A-10C open up and down as an airbrake", _turned("upper_l") < -40.0 and _turned("lower_l") > 40.0 and _turned("upper_r") < -40.0 and absf(_turned("rudder_l")) < 0.1)
+	player.model.set_control_surfaces(0.0, 1.0, 0.0, 0.0, 0.0, 10.0)
+	_check("Closed, both halves roll it together", _turned("upper_r") > 15.0 and _turned("lower_r") > 15.0 and _turned("upper_l") < -15.0 and absf(_turned("stabilator_l")) < 0.1)
+	var model: Node3D = player.model
+	player.apply_aircraft("b29")
+	var blade: Basis = player.model._parts.prop_l_inner.basis
+	player.model.spin_engines(1.0, 0.02)
+	_check("The propellers of a B-29 turn", not blade.is_equal_approx(player.model._parts.prop_l_inner.basis) and model != player.model)
 
 
 func _swing_wings() -> void:
@@ -506,7 +519,7 @@ func _gun_pass(level: int) -> void:
 	enemy.targeting.track(player)
 	enemy.pilot._attacks_left = 3
 	await _step(100)
-	var rounds: int = enemy.gun.MAX_AMMO - enemy.gun.ammo
+	var rounds: int = enemy.gun.max_ammo - enemy.gun.ammo
 	var minimum: int = [0, 1, 5, 8][level]
 	var maximum: int = [0, 2, 7, 12][level]
 	_check("%s fired %d rounds" % [PILOT.Difficulty.keys()[level], rounds], rounds >= minimum and rounds <= maximum)
@@ -1188,7 +1201,7 @@ func _holes_on(jet: CharacterBody3D) -> int:
 
 ## The hull boxes fit the aircraft as it is drawn: they cover it, and hardly reach beyond it.
 func _hull_fit() -> void:
-	for id in ["f14a", "f15c", "f35a", "mig21bis", "mig29a", "typhoon"]:
+	for id in ["f14a", "f15c", "f35a", "mig21bis", "mig29a", "typhoon", "a10c", "b29"]:
 		var model := MODEL.new()
 		model.configure(CATALOG.get_by_id(id))
 		add_child(model)
@@ -1197,7 +1210,7 @@ func _hull_fit() -> void:
 		var outside := 0
 		for part in model._painted:
 			# Swing wings are half swept in the boxes.
-			if model._gear_down.is_ancestor_of(part) or (id == "f14a" and (model._parts.wing_l.is_ancestor_of(part) or model._parts.wing_r.is_ancestor_of(part) or part in [model._parts.wing_l, model._parts.wing_r])):
+			if (model._gear_down and model._gear_down.is_ancestor_of(part)) or (id == "f14a" and (model._parts.wing_l.is_ancestor_of(part) or model._parts.wing_r.is_ancestor_of(part) or part in [model._parts.wing_l, model._parts.wing_r])):
 				continue
 			var pose: Transform3D = model._local_transform_to_self(part)
 			for point in part.mesh.get_faces():
@@ -1390,7 +1403,7 @@ func _pull_to_turn() -> void:
 			gun.far_fire(0.01)
 		else:
 			gun._fire()
-		_check("The cannon of a %s AI jet never runs out" % ("distant" if distant else "complete"), gun.ammo == gun.MAX_AMMO)
+		_check("The cannon of a %s AI jet never runs out" % ("distant" if distant else "complete"), gun.ammo == gun.max_ammo)
 	jets[0].fire_gun = false
 	_check("They launch missiles at each other from afar too: %s m" % [launches], not launches.is_empty() and launches.min() >= 1500)
 	_check("And all eight stay in the air", jets.all(func(jet): return is_instance_valid(jet) and not jet.dead))
@@ -1761,11 +1774,17 @@ func _film(sky: Node3D, seconds: float) -> Dictionary:
 func _hangar(hangar: Control) -> void:
 	_check("It lists every type once", hangar.type_buttons.size() == CATALOG.by_type().size())
 	var complete := true
-	for spec: Dictionary in CATALOG.get_all():
+	for spec: Dictionary in CATALOG.get_all().filter(func(entry): return CATALOG.is_playable(entry.id)):
 		hangar.choose(spec.id)
 		await _step(1)
 		complete = complete and Settings.selected_aircraft == spec.id and hangar.paint_buttons[spec.id].button_pressed and hangar.type_buttons[spec.model_path.get_base_dir()].button_pressed and not spec.features.is_empty()
 	_check("Every aircraft and paint scheme can be shown and is saved at once", complete)
+	var sortie := Global.sortie
+	for row: Array in [["endless_dogfight", "a10c", true], ["endless_dogfight", "f35a", false], ["free_flight", "a10c", false]]:
+		Global.sortie = {"scene": "res://scenes/flight/%s.tscn" % row[0]}
+		hangar.choose(row[1])
+		_check("%s %s a warning about dogfights in %s" % [row[1], "brings" if row[2] else "needs no", row[0]], hangar._warning.visible == row[2])
+	Global.sortie = sortie
 	hangar.choose("f14a_sundown")
 	hangar._confirm(CATALOG.get_by_id("f35a").model_path.get_base_dir())
 	hangar._confirm(CATALOG.get_by_id("f14a").model_path.get_base_dir())
@@ -1872,7 +1891,7 @@ func _wave_progression() -> void:
 	var position := player.position
 	for bandit in milestone_bandits:
 		bandit.take_damage(bandit.max_health, true)
-	_check("Clearing round 20 repairs and rearms in flight", player.position == position and player.health == player.max_health and player.gun.ammo == player.gun.MAX_AMMO and player.launcher.ammo == player.launcher.max_ammo and player.launcher.loaded_count() == 2)
+	_check("Clearing round 20 repairs and rearms in flight", player.position == position and player.health == player.max_health and player.gun.ammo == player.gun.max_ammo and player.launcher.ammo == player.launcher.max_ammo and player.launcher.loaded_count() == 2)
 	_check("Round 20 service includes the surviving wingman", world.allies[0].health == world.allies[0].max_health)
 	await _step(220)
 	_check("Round 21 continues with eight MiGs", world.round_number == 21 and world.enemies_remaining == 8)
@@ -1953,10 +1972,15 @@ func _custom_deployment() -> void:
 	var blue: Dictionary = editor._teams.allies
 	var red: Dictionary = editor._teams.enemies
 	_check("All registered aircraft and active pilot profiles are offered",
-		blue.controls[0].aircraft.item_count == SETUP.CATALOG.get_all().size()
+		blue.controls[0].aircraft.item_count == SETUP.CATALOG.get_all().filter(SETUP.offers).size()
 		and blue.controls[0].skill.item_count == PILOT.PROFILES.size()
 		and red.controls[0].skill.item_count == PILOT.PROFILES.size() + 1)
 	_check("Small battles show no performance note", not editor._performance.visible)
+	_choose(red.controls[0].aircraft, "a10c")
+	_check("An A-10C can be chosen, with a warning", editor._attackers.visible and editor._draft.enemies[0].aircraft == "a10c")
+	_check("A B-29 cannot be chosen", range(red.controls[0].aircraft.item_count).all(func(index): return red.controls[0].aircraft.get_item_metadata(index) != "b29"))
+	_choose(red.controls[0].aircraft, "mig21bis")
+	_check("Fighters need no such warning", not editor._attackers.visible)
 	for i in 36:
 		red.controls[0].plus.pressed.emit()
 	_check("Lopsided matchups warn but can still deploy", editor._balance.text.begins_with("Severely outmatched") and not editor._deploy.disabled)

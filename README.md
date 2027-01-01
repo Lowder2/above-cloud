@@ -36,10 +36,11 @@ In the last two you also pick the battleground: islands, open ocean, farmland or
 
 | Aircraft | Second paint scheme | Character |
 | --- | --- | --- |
+| A-10C Thunderbolt II | Timber | Armored ground attacker with a 30 mm cannon. Slow, and bad at dogfighting |
 | F-14A Tomcat | Sundown | Fleet interceptor with moving swing wings |
 | F-15C Eagle | Redline | Highest top speed and strongest acceleration |
 | F-35A Lightning II | | Sharpest turns |
-| MiG-21bis | Field | Older delta wing, turns best at low speed, slowest of the six |
+| MiG-21bis | Field | Older delta wing, turns best at low speed, slowest of the fighters |
 | MiG-29A Fulcrum | Splinter | Quick controls, even near a stall |
 | Eurofighter Typhoon | Kestrel | Turns almost as well as the F-35A, with more speed |
 

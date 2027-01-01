@@ -9,7 +9,10 @@ const BOUNDS := AABB(Vector3.ONE * -16.0, Vector3.ONE * 32.0)
 
 static var _quad: QuadMesh
 static var _glow: ShaderMaterial
+static var _heavy_glow: ShaderMaterial
 
+## From the gun of an A-10: shorter and redder, and it never reaches back past the muzzle. Set it before the round flies.
+var heavy := false
 var _start: Vector3
 var _prey: Variant # May be gone before the round arrives.
 var _spot: Vector3 # Where it lands, in the space of its prey.
@@ -77,7 +80,14 @@ func _light_up() -> void:
 		_quad.size = Vector2.ONE * 2.0
 		_glow = ShaderMaterial.new()
 		_glow.shader = SHADER
+		_heavy_glow = ShaderMaterial.new()
+		_heavy_glow.shader = SHADER
+		_heavy_glow.set_shader_parameter("half_length", 4.5)
+		_heavy_glow.set_shader_parameter("ahead", 5.0)
+		_heavy_glow.set_shader_parameter("core_radius", 0.15)
+		_heavy_glow.set_shader_parameter("core_color", Vector3(5.0, 2.1, 0.6))
+		_heavy_glow.set_shader_parameter("halo_color", Vector3(1.3, 0.3, 0.05))
 	mesh = _quad
-	material_override = _glow
+	material_override = _heavy_glow if heavy else _glow
 	custom_aabb = BOUNDS
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

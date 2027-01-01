@@ -5,13 +5,16 @@ extends RefCounted
 ## A mission can give orders with follow_route(), attack(), escort(), hold_formation() and
 ## patrol(). squadron.gd uses the last two to keep a squadron together.
 ## Avoiding the ground, dodging missiles and staying on the map always come first.
+##
+## attack_pilot.gd and bomber_pilot.gd build on this one for aircraft with other tactics. The
+## aircraft catalog decides which of them a jet gets.
 
 ## An order ended by itself: the route was flown, or its subject was lost. The pilot is
 ## FREE again by then, so the listener can give the next order.
 signal order_finished(ended: Order)
 
 enum Difficulty { OFF, NOVICE, PILOT, ACE }
-enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW, ORDER }
+enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW, ORDER, FLEE }
 enum Order { FREE, FOLLOW_ROUTE, ATTACK, ESCORT, FORMATION, PATROL }
 ## Preset moves flown for spectacle. They hold fire and never replace a dodge or a pullout.
 enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE }
@@ -245,6 +248,11 @@ func looks_for_targets() -> bool:
 	return order in [Order.FREE, Order.ATTACK, Order.ESCORT]
 
 
+## Whom a pilot without orders wants to fight, or null to pick a jet at random.
+func own_target(_jet: CharacterBody3D) -> Node3D:
+	return null
+
+
 ## Whether the order lets this pilot fight a contact.
 func may_fight(jet: CharacterBody3D, contact: Node3D) -> bool:
 	match order:
@@ -280,11 +288,25 @@ func _has_orders() -> bool:
 
 ## Only pilots who fight other jets on their own terms fly preset moves.
 func _shows_off() -> bool:
-	return order == Order.FREE or (order == Order.ATTACK and not _strikes_surface())
+	return order in [Order.FREE, Order.ATTACK] and not _strikes_surface()
+
+
+## The ground or naval unit under attack, or null.
+func _surface_prey() -> Node3D:
+	return subject if order == Order.ATTACK and is_instance_valid(subject) and not subject.is_aircraft else null
 
 
 func _strikes_surface() -> bool:
-	return order == Order.ATTACK and is_instance_valid(subject) and not subject.is_aircraft
+	return _surface_prey() != null
+
+
+## Whether to run from a fighter, and the way to do so.
+func _flees() -> bool:
+	return false
+
+
+func _flee_course(jet: CharacterBody3D, _profile: Dictionary) -> Vector3:
+	return -jet.global_basis.z
 
 
 ## Pilots never reach points beyond the edge of the map or inside a hill.
@@ -345,7 +367,7 @@ func _order_course(jet: CharacterBody3D, profile: Dictionary) -> Vector3:
 
 ## One pass after another over a surface unit. Its position is known without seeing it.
 func _strike_course(jet: CharacterBody3D, profile: Dictionary) -> Vector3:
-	var offset: Vector3 = subject.aim_point() - jet.global_position
+	var offset: Vector3 = _surface_prey().aim_point() - jet.global_position
 	var distance := Vector2(offset.x, offset.z).length()
 	var heading := -jet.global_basis.z
 	if _strike_away:
@@ -445,7 +467,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 			_contact = target.global_position
 			_motion = target.velocity
 			_age = 0.0
-		elif _age > 2.5 and order != Order.ATTACK:
+		elif _age > 2.5 and order != Order.ATTACK and not _strikes_surface():
 			jet.targeting.track(null)
 
 	var profile: Dictionary = jet.aircraft_spec.flight_profile
@@ -475,6 +497,11 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		_extend_left = 0.0
 		direction = _act_direction(jet)
 		desired_speed = _act_speed(jet, profile)
+	elif not returning and _flees():
+		mode = Mode.FLEE
+		_extend_left = 0.0
+		direction = _flee_course(jet, profile)
+		desired_speed = profile.speed_ab + FLAT_OUT
 	elif not returning and _strikes_surface():
 		_extend_left = 0.0
 		var course := _strike_course(jet, profile)
@@ -543,7 +570,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 		# Ease the throttle to hold a speed, which full power and idle would only bracket.
 		if absf(desired_speed - jet.speed) < ORDER_THROTTLE and not jet.stalling and jet.speed > profile.stall_speed + 55.0:
 			power = _steady_power(jet, desired_speed, profile)
-	elif mode in [Mode.PURSUE, Mode.EXTEND, Mode.SEARCH]:
+	elif mode in [Mode.PURSUE, Mode.EXTEND, Mode.SEARCH, Mode.FLEE]:
 		var rates: Vector3 = jet.turn_rates()
 		_level_wings(jet, direction, profile, 1.0 - smoothstep(STRAIGHT.x, STRAIGHT.y, Vector2(rates.x, rates.y).length()))
 	if mode == Mode.PURSUE and _age <= _skill.reaction and not hold_fire and not jet.battle.cease_fire:
@@ -557,7 +584,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 ## afterburner, which only burns at BURNER_MIN or more.
 func _steady_power(jet: CharacterBody3D, wanted: float, profile: Dictionary) -> float:
 	var error: float = (wanted - jet.speed) / ORDER_THROTTLE
-	if wanted <= profile.speed_max:
+	if wanted <= profile.speed_max or profile.speed_ab <= profile.speed_max:
 		_burning = false
 		return error
 	var level: float = (wanted - profile.speed_max) / (profile.speed_ab - profile.speed_max)
@@ -805,7 +832,7 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 	if act == Act.LOW and _act_left > 0.0 and obstacle < pos.y:
 		return false # The low pass follows the terrain by itself.
 	# A Novice only forgets the ground while chasing someone in a fight of their own.
-	var chasing := order == Order.FREE and act == Act.NONE and not _diving and _age <= 2.5
+	var chasing := order == Order.FREE and act == Act.NONE and not _diving and _age <= 2.5 and not _strikes_surface()
 	if difficulty == Difficulty.NOVICE and chasing:
 		return pos.y < 24.0 and forward.y < 0.0
 

@@ -174,7 +174,8 @@ func _pace() -> float:
 	var behind := 0.0
 	for jet in members:
 		var profile: Dictionary = jet.aircraft_spec.flight_profile
-		top = minf(top, lerpf(profile.speed_max, profile.speed_ab, BURNER_PACE))
+		var burner: bool = jet.aircraft_spec.get("afterburner", true)
+		top = minf(top, lerpf(profile.speed_max, profile.speed_ab, BURNER_PACE) if burner else profile.speed_max * SLOW_PACE)
 		dry = minf(dry, profile.speed_max)
 		behind = maxf(behind, jet.current_position().distance_to(members[0].current_position()))
 	return dry * SLOW_PACE if behind > STRAGGLER else top

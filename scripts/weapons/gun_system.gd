@@ -6,10 +6,11 @@ extends Node3D
 signal ammo_changed(count: int)
 
 const GLOW_SHADER := preload("res://shaders/glow.gdshader")
+const FLAME_SHADER := preload("res://shaders/muzzle_flame.gdshader")
 const TRACER := preload("res://scripts/fx/tracer.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
-const MAX_AMMO := 2400
-const FIRE_INTERVAL := 0.055
+const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
+const EARTH_BURST := preload("res://scripts/fx/earth_burst.gd")
 const MAX_RANGE := 3200.0
 const RETICLE_RANGE := 2000.0
 const ROUND_SPEED := TRACER.ROUND_SPEED
@@ -20,10 +21,18 @@ const ENEMY_DAMAGE := 0.6
 const ALLY_DAMAGE := 0.8
 ## Rounds fired past the player for show miss by this much, in metres.
 const PAST_MARGIN := Vector2(13.0, 24.0)
+const LEAST_BURST := 0.05 # Seconds the sound goes on after a round, for the fastest guns.
+## What only a "heavy" gun does, see GUN in the catalog.
+const RECOIL := 0.045 # Metres per second lost with each round.
+const EARTH_GAP := 5 # Rounds between two fountains of earth.
 
 @export var jet: Node3D
 
-var ammo := MAX_AMMO
+## The gun of this aircraft, see GUN in the catalog.
+var rules: Dictionary = CATALOG.GUN
+var max_ammo: int:
+	get: return rules.rounds
+var ammo: int = CATALOG.GUN.rounds
 
 var _timer := 0.0
 var _muzzle_index := 0
@@ -32,10 +41,13 @@ var _burst: AudioStreamPlayer3D
 var _burst_tail: AudioStreamPlayer3D
 var _burst_left := 0.0
 var _flash: OmniLight3D
-var _muzzle_flash_mesh: SphereMesh
+var _muzzle_flash_mesh: PrimitiveMesh
 var _flash_material: ShaderMaterial
 var _muzzle_points: Array[Marker3D] = []
 var _muzzle_flashes: Array[MeshInstance3D] = []
+var _gun_smoke: GPUParticles3D # Of a heavy gun only.
+var _effects: Array[Node] = []
+var _struck_earth := 0
 var _rounds: Array[Round] = []
 var _past_side := Vector2.RIGHT # Where the current burst passes the player.
 var _past_rng := RandomNumberGenerator.new() # Keeps the show out of the gameplay rolls.
@@ -54,6 +66,25 @@ class Round:
 func _ready() -> void:
 	if jet == null:
 		jet = get_parent() as Node3D
+
+
+## Fit the gun of an aircraft. An aircraft with a single muzzle fires all rounds from there.
+func mount(spec: Dictionary) -> void:
+	rules = CATALOG.gun(spec)
+	ammo = max_ammo
+	for node in _effects:
+		node.free()
+	_effects.clear()
+	_burst = null
+	_gun_smoke = null
+	_burst_left = 0.0
+	_muzzle_flashes.clear()
+	_muzzle_points.clear()
+	var muzzles: Array = spec.get("muzzle_offsets", [])
+	for child in get_children():
+		if child is Marker3D and _muzzle_points.size() < muzzles.size():
+			child.position = muzzles[_muzzle_points.size()]
+			_muzzle_points.append(child)
 	if jet.detailed:
 		build_effects()
 
@@ -63,45 +94,119 @@ func build_effects() -> void:
 	if _burst != null:
 		return
 	# A continuous burst while the trigger is held, then the echo of its last round.
-	_burst = _build_player("gun")
-	_burst_tail = _build_player("gun_tail")
+	_burst = _build_player(rules.sound)
+	_burst_tail = _build_player(rules.tail)
 
 	_flash = OmniLight3D.new()
 	_flash.light_color = Color(1.0, 0.8, 0.42)
 	_flash.light_energy = 0.0
-	_flash.omni_range = 14.0
+	_flash.omni_range = 26.0 if rules.heavy else 14.0
 	_flash.position = Vector3(0, -0.05, -5.2)
 	add_child(_flash)
+	_effects.append(_flash)
 
-	_muzzle_flash_mesh = SphereMesh.new()
-	_muzzle_flash_mesh.radius = 0.42
-	_muzzle_flash_mesh.height = 1.4
 	_flash_material = ShaderMaterial.new()
-	_flash_material.shader = GLOW_SHADER
-	_flash_material.set_shader_parameter("tint", Color(2.2, 1.55, 0.6, 0.9))
+	if rules.heavy:
+		_muzzle_flash_mesh = QuadMesh.new()
+		_muzzle_flash_mesh.size = Vector2.ONE * 2.0
+		_flash_material.shader = FLAME_SHADER
+	else:
+		var bulb := SphereMesh.new()
+		bulb.radius = 0.42
+		bulb.height = 1.4
+		_muzzle_flash_mesh = bulb
+		_flash_material.shader = GLOW_SHADER
+		_flash_material.set_shader_parameter("tint", Color(2.2, 1.55, 0.6, 0.9))
 
-	for child in get_children():
-		if child is Marker3D:
-			_muzzle_points.append(child)
-			var mf := MeshInstance3D.new()
-			mf.mesh = _muzzle_flash_mesh
-			mf.material_override = _flash_material
+	for point in _muzzle_points:
+		var mf := MeshInstance3D.new()
+		mf.mesh = _muzzle_flash_mesh
+		mf.material_override = _flash_material
+		if rules.heavy:
+			mf.custom_aabb = AABB(Vector3.ONE * -7.0, Vector3.ONE * 14.0)
+		else:
 			mf.rotation_degrees.x = 90.0
-			mf.visible = false
-			mf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			child.add_child(mf)
-			_muzzle_flashes.append(mf)
+		mf.visible = false
+		mf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		point.add_child(mf)
+		_muzzle_flashes.append(mf)
+		_effects.append(mf)
+	if rules.heavy and not _muzzle_points.is_empty():
+		_gun_smoke = _build_gun_smoke()
+		_muzzle_points[0].add_child(_gun_smoke)
+		_effects.append(_gun_smoke)
+
+
+## Powder gas that the slipstream carries back along the nose.
+func _build_gun_smoke() -> GPUParticles3D:
+	var smoke := GPUParticles3D.new()
+	smoke.amount = 64
+	smoke.lifetime = 0.55
+	smoke.emitting = false
+	smoke.local_coords = true
+	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	smoke.visibility_aabb = AABB(Vector3(-8, -8, -8), Vector3(16, 16, 50))
+	var process := ParticleProcessMaterial.new()
+	process.direction = Vector3(0.0, -0.12, 1.0)
+	process.spread = 7.0
+	process.initial_velocity_min = 34.0
+	process.initial_velocity_max = 60.0
+	process.gravity = Vector3.ZERO
+	process.scale_min = 1.8
+	process.scale_max = 3.6
+	var growth := CurveTexture.new()
+	growth.curve = Curve.new()
+	growth.curve.add_point(Vector2(0.0, 0.3))
+	growth.curve.add_point(Vector2(1.0, 1.0))
+	process.scale_curve = growth
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = Gradient.new()
+	ramp.gradient.set_color(0, Color(0.86, 0.80, 0.70, 0.2))
+	ramp.gradient.set_color(1, Color(0.72, 0.72, 0.72, 0.0))
+	process.color_ramp = ramp
+	smoke.process_material = process
+	var puff := StandardMaterial3D.new()
+	puff.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	puff.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	puff.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	puff.billboard_keep_scale = true
+	puff.vertex_color_use_as_albedo = true
+	puff.albedo_texture = _puff_texture()
+	puff.render_priority = 101
+	puff.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA # Never in the face of the camera.
+	puff.distance_fade_min_distance = 5.0
+	puff.distance_fade_max_distance = 18.0
+	var quad := QuadMesh.new()
+	quad.material = puff
+	smoke.draw_pass_1 = quad
+	return smoke
+
+
+static func _puff_texture() -> Texture2D:
+	var puff := GradientTexture2D.new()
+	puff.width = 64
+	puff.height = 64
+	puff.fill = GradientTexture2D.FILL_RADIAL
+	puff.fill_from = Vector2(0.5, 0.5)
+	puff.fill_to = Vector2(1.0, 0.5)
+	puff.gradient = Gradient.new()
+	puff.gradient.set_color(0, Color.WHITE)
+	puff.gradient.set_color(1, Color(1, 1, 1, 0))
+	puff.gradient.add_point(0.35, Color(1, 1, 1, 0.55))
+	puff.gradient.add_point(0.7, Color(1, 1, 1, 0.12))
+	return puff
 
 
 func _build_player(sound: String) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
 	player.bus = &"SFX"
 	player.stream = AudioBank.stream(sound)
-	player.unit_size = 34.0
-	player.max_distance = 1600.0
+	player.unit_size = rules.reach
+	player.max_distance = rules.reach * 47.0
 	player.volume_db = -2.0 if jet.pilot else -7.0
 	player.max_db = 3.0 if jet.pilot else -1.0
 	add_child(player)
+	_effects.append(player)
 	return player
 
 
@@ -111,6 +216,8 @@ func _physics_process(delta: float) -> void:
 		if _burst_left <= 0.0:
 			_burst.stop()
 			_burst_tail.play()
+			if _gun_smoke:
+				_gun_smoke.emitting = false
 	_flash_time = maxf(_flash_time - delta, 0.0)
 	var flash_on := _flash_time > 0.0
 	_flash.visible = flash_on
@@ -133,6 +240,8 @@ func _physics_process(delta: float) -> void:
 
 func cease_fire() -> void:
 	_burst_left = 0.0
+	if _gun_smoke:
+		_gun_smoke.emitting = false
 	_burst.stop()
 	_flash_time = 0.0
 	_flash.visible = false
@@ -148,7 +257,7 @@ func far_fire(delta: float) -> void:
 		return
 	var target: Variant = jet.targeting.tracked
 	while _timer <= 0.0 and ammo > 0:
-		_timer += FIRE_INTERVAL
+		_timer += rules.interval
 		_spend_round()
 		if not is_instance_valid(target) or target.dead:
 			return
@@ -171,13 +280,14 @@ func _spot_on(target: Node3D, at: Vector3) -> Vector3:
 func _spend_round() -> void:
 	ammo -= 1
 	if ammo == 0 and jet.pilot:
-		ammo = MAX_AMMO
+		ammo = max_ammo
 
 
 func _damage(target: Node3D) -> float:
+	var weight: float = rules.damage if target.is_aircraft else rules.surface_damage
 	if not jet.pilot:
-		return DAMAGE
-	return TARGET.damage_to(target, ENEMY_DAMAGE if jet.is_enemy else ALLY_DAMAGE, true)
+		return DAMAGE * weight
+	return TARGET.damage_to(target, (ENEMY_DAMAGE if jet.is_enemy else ALLY_DAMAGE) * weight, true)
 
 
 func get_aim_ray() -> Dictionary:
@@ -206,7 +316,7 @@ func _step_rounds(delta: float) -> void:
 	for shot in _rounds:
 		bounds = bounds.expand(shot.from + shot.direction * shot.travelled)
 		bounds = bounds.expand(shot.from + shot.direction * minf(shot.travelled + step, shot.reach))
-	bounds = bounds.grow(TARGET.JET_REACH)
+	bounds = bounds.grow(TARGET.LARGEST_REACH)
 	var targets: Array[Node3D] = []
 	for node in get_tree().get_nodes_in_group(jet.target_group):
 		var area := bounds if node.is_aircraft else bounds.grow(node.hit_radius + node.half_length)
@@ -245,14 +355,21 @@ func _step_rounds(delta: float) -> void:
 
 
 func _strike_ground(hit: Dictionary) -> void:
-	_spawn_spark(hit.position, hit.normal)
+	if rules.heavy:
+		_struck_earth += 1
+		if _struck_earth % EARTH_GAP == 1:
+			var burst := EARTH_BURST.new()
+			burst.position = hit.position
+			get_tree().current_scene.add_child(burst)
+	else:
+		_spawn_spark(hit.position, hit.normal)
 	AudioBank.play_at("bullet_ground", hit.position, 80.0)
 
 
 func _fire() -> void:
 	if ammo <= 0:
 		return
-	_timer = FIRE_INTERVAL
+	_timer = rules.interval
 	_spend_round()
 	ammo_changed.emit(ammo)
 
@@ -261,7 +378,7 @@ func _fire() -> void:
 	var from: Vector3 = aim.origin
 	var forward: Vector3 = aim.direction
 	var aim_basis := Basis.looking_at(forward, jet.global_basis.y if absf(forward.dot(jet.global_basis.y)) < 0.98 else jet.global_basis.x)
-	var spread := Vector3(randf_range(-0.0028, 0.0028), randf_range(-0.0028, 0.0028), 0.0)
+	var spread := Vector3(randf_range(-rules.spread, rules.spread), randf_range(-rules.spread, rules.spread), 0.0)
 	var dir := (forward + aim_basis * spread).normalized()
 	var end_pos := from + dir * MAX_RANGE
 
@@ -293,6 +410,7 @@ func _fire() -> void:
 	var start := muzzle.global_position
 	if jet.pilot and hit_target:
 		var tracer := TRACER.new()
+		tracer.heavy = rules.heavy
 		get_tree().current_scene.add_child(tracer)
 		var spot := _spot_on(hit_target, end_pos)
 		tracer.chase(start, hit_target, spot, _damage(hit_target), start.distance_to(end_pos) / ROUND_SPEED)
@@ -333,7 +451,7 @@ func _lead_miss(from: Vector3, dir: Vector3) -> Vector3:
 
 ## A round that streaks close past the player and never hurts. It costs no ammunition.
 func _fire_past(prey: Node3D) -> void:
-	_timer = FIRE_INTERVAL
+	_timer = rules.interval
 	var from: Vector3 = get_aim_ray().origin
 	var spot: Vector3 = prey.current_position()
 	spot += prey.path_ahead(from.distance_to(spot) / ROUND_SPEED)
@@ -357,11 +475,21 @@ func _fire_past(prey: Node3D) -> void:
 func _show_shot(muzzle: Node3D) -> void:
 	_flash.position = muzzle.position
 	_flash_time = 0.055
-	_burst_left = FIRE_INTERVAL * 1.8
+	_burst_left = maxf(rules.interval * 1.8, LEAST_BURST)
 	if not _burst.playing:
 		_burst.pitch_scale = randf_range(0.97, 1.03)
 		_burst.play()
-	jet.add_camera_shake(0.14)
+	if not rules.heavy:
+		jet.add_camera_shake(0.14)
+		return
+	jet.add_camera_shake(0.3)
+	jet.recoil(RECOIL)
+	_gun_smoke.emitting = true
+	if not jet.pilot:
+		Settings.rumble(0.35, 0.75, 0.1)
+	# The flame never stands still, so that single rounds can be made out.
+	for mf in _muzzle_flashes:
+		mf.scale = Vector3(_past_rng.randf_range(0.8, 1.2), 1.0, _past_rng.randf_range(0.6, 1.15))
 
 
 func _crack_past_camera(from: Vector3, to: Vector3) -> void:
@@ -377,6 +505,7 @@ func _crack_past_camera(from: Vector3, to: Vector3) -> void:
 
 func _spawn_tracer(start: Vector3, dir: Vector3, distance: float, flight_time: float) -> MeshInstance3D:
 	var tracer := TRACER.new()
+	tracer.heavy = rules.heavy
 	get_tree().current_scene.add_child(tracer)
 	tracer.fly(start, dir, distance, flight_time)
 	return tracer
@@ -397,5 +526,5 @@ func _next_muzzle() -> Node3D:
 
 
 func refill() -> void:
-	ammo = MAX_AMMO
+	ammo = max_ammo
 	ammo_changed.emit(ammo)

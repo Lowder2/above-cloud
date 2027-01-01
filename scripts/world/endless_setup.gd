@@ -4,6 +4,7 @@ extends RefCounted
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const PROGRESSIVE := "progressive"
+const ATTACKER_WARNING := "Ground attack aircraft such as the A-10C are slow and bad at dogfighting."
 const DEFAULTS := {
 	"allies": [{"count": 1, "aircraft": "f35a", "skill": "PILOT"}],
 	"enemies": [{"count": 4, "aircraft": "mig21bis", "skill": PROGRESSIVE}],
@@ -21,11 +22,23 @@ static func skills(hostile: bool) -> Dictionary:
 	return choices
 
 
+## Whether an aircraft can take part.
+static func offers(model: Dictionary) -> bool:
+	return model.get("tactics", "fight") != "bomb"
+
+
+## Whether either side, or the player, brings aircraft that are made for attacking the ground.
+static func has_attackers(setup: Dictionary, player_aircraft: String) -> bool:
+	return CATALOG.tactics(player_aircraft) == "attack" \
+		or (setup.allies + setup.enemies).any(func(flight): return CATALOG.tactics(flight.aircraft) == "attack")
+
+
 static func normalize(saved: Variant) -> Dictionary:
 	if not saved is Dictionary:
 		saved = {}
 	var setup := {"grow": saved.grow if saved.get("grow") is bool else DEFAULTS.grow}
-	var models := CATALOG.get_all().map(func(model): return model.id)
+	# Bombers need ground targets, which there are none of here.
+	var models := CATALOG.get_all().filter(offers).map(func(model): return model.id)
 	for side in ["allies", "enemies"]:
 		var default_flight: Dictionary = DEFAULTS[side][0]
 		var fallback: String = default_flight.aircraft

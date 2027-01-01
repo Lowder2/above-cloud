@@ -4,7 +4,7 @@ extends RefCounted
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const MAX_ERROR := 0.9 # Metres of deviation. Hardly more than a pixel from 1 km away.
-const SKIPPED := ["cockpit", "chase_target"]
+const SKIPPED := ["cockpit", "flightdeck", "chase_target", "fan_", "_pitch"] # Inside, or too small to see.
 
 
 static func build(spec: Dictionary) -> ArrayMesh:
@@ -39,7 +39,7 @@ static func build(spec: Dictionary) -> ArrayMesh:
 				most_triangles = lod.size()
 				paint = material
 			# A negative U marks parts the shader fills with dark glass.
-			var glass := label.contains("canopy") or label.contains("glass")
+			var glass := label.contains("canopy") or label.contains("glass") or label.contains("glazing")
 			var remap := {}
 			for index in lod:
 				if not remap.has(index):
