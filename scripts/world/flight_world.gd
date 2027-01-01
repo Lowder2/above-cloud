@@ -18,10 +18,12 @@ const SURFACE_UNIT := preload("res://scripts/surface/surface_unit.gd")
 const AIR_BATTLE := preload("res://scripts/world/air_battle.gd")
 const CLOUD_VOLUME := preload("res://scripts/world/cloud_volume.gd")
 const DAYLIGHT := preload("res://scripts/world/daylight.gd")
+const COLOR_GRADING := preload("res://scripts/world/color_grading.gd")
+const LOOK := preload("res://scripts/world/look.gd")
 const BATTLEGROUND := preload("res://scripts/world/battleground.gd")
 const HOME_STAGE := preload("res://stages/archipelago.tres")
 
-## Share of the stage's fog at Low to Ultra quality.
+## Share of the stage's fog at a Low to Ultra view distance.
 const FOG_QUALITY := [0.34 / 0.19, 0.25 / 0.19, 1.0, 0.15 / 0.19]
 # Finger-four, leader first. Metres to the side of and behind the leader.
 const WING_FORMATION: Array[Vector2] = [Vector2.ZERO, Vector2(-110, 90), Vector2(110, 90), Vector2(220, 180)]
@@ -29,6 +31,8 @@ const WING_FORMATION: Array[Vector2] = [Vector2.ZERO, Vector2(-110, 90), Vector2
 ## Where the shadow maps hand over, in metres. The first is for jets near the camera: it has to be
 ## short, or a fin is too small in it to cast a shadow on the wing.
 const SHADOW_STEPS := Vector3(70.0, 280.0, 1000.0)
+## How far from the camera shadows show, for each choice from Off to Ultra.
+const SHADOW_REACH: Array[float] = [1200.0, 1200.0, 1800.0, 2600.0, 3200.0]
 const SPAWN_MARGIN := 900.0 # Jets start at least this far inside the map.
 
 @export var mode_name: String
@@ -37,12 +41,15 @@ const SPAWN_MARGIN := 900.0 # Jets start at least this far inside the map.
 @export_range(-1.0, 24.0, 0.05) var hour := -1.0
 ## The weather, from CLOUDS in battleground.gd.
 @export_enum("clear", "few", "scattered", "broken", "deck", "storm") var cloud_cover := "scattered"
+## Overrides the color grading and exposure of the stage.
+@export var look: LOOK
 
 var jet: Node3D
 var hud: CanvasLayer
 var pause_menu: CanvasLayer
 var battle: AIR_BATTLE
 var daylight: DAYLIGHT
+var grading: COLOR_GRADING
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
 var environment: Environment
@@ -55,7 +62,7 @@ var _ambience: AudioStreamPlayer
 
 
 func _ready() -> void:
-	add_to_group("quality")
+	add_to_group("graphics")
 	Global.reset_run()
 	_build_environment()
 	_build_world()
@@ -63,7 +70,7 @@ func _ready() -> void:
 	_build_ui()
 	_start_mode()
 	_build_audio()
-	on_quality_changed(Settings.quality)
+	on_graphics_changed()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -125,6 +132,10 @@ func _build_environment() -> void:
 
 	daylight = DAYLIGHT.new(stage, environment, sky_material)
 	add_child(daylight)
+	grading = COLOR_GRADING.new(world_environment)
+	add_child(grading)
+	daylight.grading = grading
+	_start_look()
 	sun = daylight.sun
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -146,6 +157,28 @@ func _build_environment() -> void:
 	probe.cull_mask &= ~CLOUD_VOLUME.RENDER_LAYER
 	add_child(probe)
 	daylight.probes.append(probe)
+
+
+## To try any: godot --path . res://scenes/flight/free_flight.tscn -- --look=high_noon
+## The names are those of the files in looks/, and "none" shows the picture as it is rendered.
+func _start_look() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--look="):
+			var file := "res://looks/%s.tres" % argument.trim_prefix("--look=")
+			if ResourceLoader.exists(file):
+				look = load(file)
+			else:
+				look = LOOK.new()
+				look.brighten = 0.0
+				look.darken = 0.0
+	set_look()
+
+
+## Change the color grading and exposure, at once or over some seconds. Without a look the one
+## that the scene started with returns.
+func set_look(new_look: LOOK = null, seconds := 0.0) -> void:
+	var own := look if look else stage.look
+	grading.set_look(new_look if new_look else own, seconds)
 
 
 func _build_world() -> void:
@@ -170,11 +203,11 @@ func _set_weather() -> void:
 	clouds.set_cover(weather.cover)
 	daylight.gloom = weather.gloom
 	ocean.set_water(minf(stage.sea_state * weather.sea, 1.5), stage.water_color, stage.bed_color)
-	_set_fog(Settings.quality)
+	_set_fog()
 
 
-func _set_fog(level: int) -> void:
-	environment.fog_density = stage.fog_density * FOG_QUALITY[clampi(level, 0, 3)] * BATTLEGROUND.CLOUDS[cloud_cover].haze
+func _set_fog() -> void:
+	environment.fog_density = stage.fog_density * FOG_QUALITY[Settings.graphics.distance] * BATTLEGROUND.CLOUDS[cloud_cover].haze
 
 
 ## Change the weather in flight, to an entry of CLOUDS in battleground.gd.
@@ -376,18 +409,21 @@ func _on_jet_respawned() -> void:
 	Global.jet = jet
 	Global.registry = jet
 	clouds.forget_history() # The view jumps back to the start.
+	grading.settle()
 
 
-func on_quality_changed(level: int) -> void:
+func on_graphics_changed() -> void:
+	var options := Settings.graphics
 	if clouds:
-		clouds.set_quality(level)
+		clouds.set_quality(options.clouds, options.rays > 0)
 	if sun:
-		var reach: float = [1200.0, 1800.0, 2600.0, 3200.0][clampi(level, 0, 3)]
+		sun.shadow_enabled = options.shadows > 0
+		var reach: float = SHADOW_REACH[options.shadows]
 		sun.directional_shadow_max_distance = reach
 		sun.directional_shadow_split_1 = SHADOW_STEPS.x / reach
 		sun.directional_shadow_split_2 = SHADOW_STEPS.y / reach
 		sun.directional_shadow_split_3 = SHADOW_STEPS.z / reach
 	if environment:
-		environment.glow_enabled = level > 0
-		_set_fog(level)
+		environment.glow_enabled = options.glow > 0
+		_set_fog()
 		daylight.refresh_fog()

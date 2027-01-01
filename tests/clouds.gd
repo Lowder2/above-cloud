@@ -31,24 +31,23 @@ var _size := Vector2i(2560, 1440)
 
 
 func _ready() -> void:
+	var preset := -1
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--out="):
 			_out = argument.trim_prefix("--out=")
 		elif argument.begins_with("--quality="):
-			Settings.quality = clampi(int(argument.trim_prefix("--quality=")), 0, 3)
+			preset = int(argument.trim_prefix("--quality="))
 		elif argument.begins_with("--only="):
 			_only = argument.trim_prefix("--only=").split(",")
 		elif argument.begins_with("--size="):
 			var parts := argument.trim_prefix("--size=").split("x")
 			_size = Vector2i(int(parts[0]), int(parts[1]))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
-	Settings.fullscreen = false
 	Settings.battlegrounds.free_flight = {}
-	Settings.apply_settings()
+	Settings.prepare_capture(preset)
 	get_window().borderless = true
 	get_window().size = _size
 	get_window().position = Vector2i.ZERO
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	_run.call_deferred()
 
 

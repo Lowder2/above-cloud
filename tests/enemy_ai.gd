@@ -808,6 +808,7 @@ func _damage_smoke() -> void:
 	_check("A distant jet near the view keeps smoking", burning.call() == 1)
 	enemy.global_position = player.global_position + Vector3(0, 0, 5000)
 	burning.call()
+	world.battle._tick = 0 # Every twelfth tick makes a lone jet complete again.
 	await _step(1)
 	_check("One far away stops", burning.call() == 0)
 	enemy.global_position = player.global_position + Vector3(0, 0, 900)

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cf268fe8y3rfu"
+path="res://.godot/imported/light_meter.glsl-102d19fee5698e6b3579315175599969.res"
+
+[deps]
+
+source_file="res://shaders/light_meter.glsl"
+dest_files=["res://.godot/imported/light_meter.glsl-102d19fee5698e6b3579315175599969.res"]
+
+[params]
+

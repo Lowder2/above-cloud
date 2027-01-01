@@ -9,6 +9,8 @@ const FIELD_SQUARES := 12
 const MOVE := 128.0 # Metres the view travels before the squares are chosen again.
 const TREE_DETAIL := 1200.0 # Simpler trees take over from here.
 const TREE_RANGE := 4200.0
+## Share of both distances at the Low to Ultra setting for trees.
+const TREE_SHARE: Array[float] = [0.5, 0.75, 1.0, 1.35]
 const HOUSE_RANGE := 8000.0
 ## Kinds of field_spots, as in stages/source/bake.py.
 enum Spot {TREE, HOUSE, BARN}
@@ -24,7 +26,9 @@ var _eye := Vector2.INF
 class Layer:
 	var squares: Array[MultiMesh] = [] # In rows, repeated across the land.
 	var material: ShaderMaterial
+	var between: Vector2 # Distances at the High setting.
 	var reach: float
+	var scales: bool # With the setting for trees.
 	var turned: bool # Turn each square another way, so that the repetition does not show.
 	var drawn := {} # Place of a square to its node.
 	var spare: Array[MultiMeshInstance3D] = []
@@ -41,6 +45,17 @@ func _ready() -> void:
 		_add_trees([spots], Ground.WILD_BETWEEN_FIELDS if stage.fields else Ground.WILD)
 	if stage.field_spots:
 		_add_fields(rng)
+	add_to_group("graphics")
+	on_graphics_changed()
+
+
+func on_graphics_changed() -> void:
+	for layer in _layers:
+		var between := layer.between * (TREE_SHARE[Settings.graphics.trees] if layer.scales else 1.0)
+		layer.reach = between.y
+		layer.material.set_shader_parameter("visible_range", between)
+	_eye = Vector2.INF # Choose the squares again, also while the game is paused.
+	_process(0.0)
 
 
 func _process(_delta: float) -> void:
@@ -80,18 +95,18 @@ func _add_fields(rng: RandomNumberGenerator) -> void:
 func _add_trees(squares: Array, ground: Ground) -> void:
 	var broad := terrain.stage.broadleaf
 	var shader := preload("res://shaders/tree.gdshader")
-	_add_layer(squares, _broadleaf_mesh(7) if broad else _tree_mesh(7), shader, ground, Vector2(0.0, TREE_DETAIL))
-	_add_layer(squares, _broadleaf_mesh(4) if broad else _tree_mesh(4), shader, ground, Vector2(TREE_DETAIL, TREE_RANGE))
+	_add_layer(squares, _broadleaf_mesh(7) if broad else _tree_mesh(7), shader, ground, Vector2(0.0, TREE_DETAIL), true)
+	_add_layer(squares, _broadleaf_mesh(4) if broad else _tree_mesh(4), shader, ground, Vector2(TREE_DETAIL, TREE_RANGE), true)
 
 
-func _add_layer(squares: Array, mesh: Mesh, shader: Shader, ground: Ground, between: Vector2) -> void:
+func _add_layer(squares: Array, mesh: Mesh, shader: Shader, ground: Ground, between: Vector2, scales := false) -> void:
 	var layer := Layer.new()
-	layer.reach = between.y
+	layer.between = between
+	layer.scales = scales
 	layer.turned = ground != Ground.FIELDS
 	layer.material = ShaderMaterial.new()
 	layer.material.shader = shader
 	layer.material.set_shader_parameter("ground_kind", ground)
-	layer.material.set_shader_parameter("visible_range", between)
 	layer.material.set_shader_parameter("snow_line", terrain.stage.snow_line)
 	terrain.share_heights(layer.material)
 	terrain.share_forest(layer.material)

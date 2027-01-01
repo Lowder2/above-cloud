@@ -118,6 +118,16 @@ The first line fits `start_player()` and the second `add_surface()`. Both keys w
 - **After a cutscene** the player should fly level toward what comes next. Give `fly_player()` a point far enough ahead that the jet is still on its way when the scene ends.
 - **Hide the marker** close to the targets with `on_area(point, 2500.0, mark)`.
 
+## Set the mood
+
+`hour` and `cloud_cover` on the root of the scene set the light and the weather, and `look` the colors and the exposure. To change the look as the story turns, make one, such as `looks/storm.tres`, and call this in a phase:
+
+```gdscript
+change_look(preload("res://looks/storm.tres"), 4.0) # Fades over four seconds.
+```
+
+A retry starts with the mission's own look, so every phase that needs another one calls it. Then it is there at once, without the fade. `change_look()` alone goes back. [Looks and exposure](PROJECT_GUIDE.md#looks-and-exposure) explains how to make one.
+
 ## Set the difficulty
 
 - **Hull:** set `max_health` on any unit after adding it. AI jets start with 6 and the player has 18. A missile takes 3 and an enemy cannon round 0.6. Between two AI jets both do half of that.

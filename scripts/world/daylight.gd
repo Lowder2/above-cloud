@@ -54,6 +54,7 @@ var sky_material: ShaderMaterial
 ## What else is lit by hand.
 var ocean: Node3D
 var clouds: Node3D
+var grading: Node
 var probes: Array[ReflectionProbe] = []
 
 ## True directions, also below the horizon.
@@ -232,7 +233,11 @@ func _paint(height: float, moonlit: float) -> void:
 	# The sky's own map is too coarse for so little light, so its color takes over.
 	environment.ambient_light_color = colors.horizon_color
 	environment.ambient_light_sky_contribution = day
-	environment.tonemap_exposure = _exposure * lerpf(NIGHT_EXPOSURE, 1.0, day)
+	var exposure := _exposure * lerpf(NIGHT_EXPOSURE, 1.0, day)
+	if grading:
+		grading.set_light(exposure, (direct.get_luminance() + ambient.get_luminance()) * 0.5, day)
+	else:
+		environment.tonemap_exposure = exposure
 	environment.adjustment_contrast = lerpf(1.0, _contrast, day)
 	environment.adjustment_saturation = lerpf(NIGHT_SATURATION, _saturation, day)
 	environment.background_energy_multiplier = 1.0

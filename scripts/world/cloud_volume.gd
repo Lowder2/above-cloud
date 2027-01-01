@@ -27,7 +27,7 @@ const RAY_ENERGY := 1.1
 
 ## Buffer scale, step length, most steps, light samples and god ray steps for Low to Ultra.
 const QUALITY := [
-	[0.34, 1.7, 56, 3, 0],
+	[0.34, 1.7, 56, 3, 8],
 	[0.5, 1.35, 72, 4, 10],
 	[0.5, 1.0, 96, 5, 14],
 	[0.6, 0.85, 120, 6, 18],
@@ -174,7 +174,7 @@ func _render() -> void:
 	var camera := view.get_camera_3d() if view else null
 	if camera == null or not is_visible_in_tree():
 		return
-	var screen: Vector2i = view.get("size")
+	var screen := Vector2i(Vector2(view.get("size")) * view.scaling_3d_scale)
 	var size := Vector2i((Vector2(screen) * _scale).ceil()).max(Vector2i.ONE * 8)
 	if _buffers[0].size != size:
 		_settled = 0
@@ -260,14 +260,14 @@ func set_lighting(sun_direction: Vector3, sun_color: Color, direct := Color.WHIT
 		_lit_from = toward
 
 
-func set_quality(level: int) -> void:
+func set_quality(level: int, with_rays := true) -> void:
 	var preset: Array = QUALITY[clampi(level, 0, 3)]
 	_scale = preset[0]
 	for march in _marches:
 		march.set_shader_parameter("stride_scale", preset[1])
 		march.set_shader_parameter("max_steps", preset[2])
 		march.set_shader_parameter("light_steps", preset[3])
-	_ray_steps = preset[4]
+	_ray_steps = preset[4] if with_rays else 0
 	for rays in _rays:
 		rays.set_shader_parameter("steps", maxi(_ray_steps, 1))
 	_material.set_shader_parameter("ray_energy", RAY_ENERGY if _ray_steps > 0 else 0.0)
