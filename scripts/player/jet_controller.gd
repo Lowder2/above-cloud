@@ -8,6 +8,7 @@ signal state_changed
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
+const TRAIL := preload("res://scripts/fx/missile_trail.gd")
 const AIRCRAFT_CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const GLB_JET_MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const AI_PILOT := preload("res://scripts/ai/enemy_pilot.gd")
@@ -28,6 +29,7 @@ const SPEED_MAX := 372.0
 const SPEED_AB := 505.0
 ## Pushing the nose down turns slower than pulling it up, and only pulling allows High-G.
 const PITCH_DOWN_RATE := 0.6
+const SMOKE_HEALTH := 0.5 # Jets trail black smoke at this share of their hull or less.
 const HOMING_RATE := 0.35 # How hard the edge of the map turns jets back, in radians per second.
 const BODY_VAPOR_SPEED_START := 150.0
 const BODY_VAPOR_SPEED_FULL := 240.0
@@ -162,6 +164,7 @@ var _yaw_cmd := 0.0
 var _mouse_stick := Vector2.ZERO
 var _gun_safe := false # Until the trigger is released, so skipping a cutscene never fires.
 var _respawn_left := 0.0
+var _smoke_source: Node3D # Where a badly damaged jet burns.
 var _engine: AudioStreamPlayer3D
 var _turbine: AudioStreamPlayer3D
 var _afterburner: AudioStreamPlayer3D
@@ -454,6 +457,7 @@ func _physics_process(delta: float) -> void:
 	if drop_flares and is_zero_approx(flare_cooldown):
 		_release_flares()
 	_update_effects(delta)
+	_update_smoke()
 
 
 ## One simulation step for a distant jet. Finish the motion that was drawn since the
@@ -476,6 +480,7 @@ func far_step(delta: float) -> void:
 	gun.far_fire(delta)
 	if drop_flares and is_zero_approx(flare_cooldown):
 		_release_flares()
+	_update_smoke()
 
 
 ## Distant jets move between steps. Use this for anything the player sees or aims at.
@@ -736,6 +741,26 @@ func _update_effects(delta: float) -> void:
 	add_camera_shake((g_load - 1.0) * 0.002 + afterburner_level * 0.02 + buffet)
 
 
+## Black smoke shows that a jet has lost half its hull.
+func _update_smoke() -> void:
+	var smoking := _smoke_source != null
+	var burning: bool = not dead and health <= max_health * SMOKE_HEALTH and battle.shows_smoke(self, smoking)
+	if burning == smoking:
+		return
+	if smoking:
+		_smoke_source.queue_free() # The trail disperses by itself.
+		_smoke_source = null
+		return
+	_smoke_source = Node3D.new()
+	_smoke_source.position = Vector3(1.1 if get_instance_id() % 2 else -1.1, 0.35, 2.6)
+	_smoke_source.add_to_group("damage_smoke")
+	add_child(_smoke_source)
+	var smoke := TRAIL.new()
+	smoke.kind = TRAIL.Kind.DAMAGE if pilot else TRAIL.Kind.OWN_DAMAGE
+	smoke.source = _smoke_source
+	get_parent().add_child(smoke)
+
+
 func _release_flares() -> void:
 	flare_cooldown = FLARE_COOLDOWN
 	if not detailed:
@@ -830,6 +855,7 @@ func _crash() -> void:
 	fire_gun = false
 	fire_past = false
 	drop_flares = false
+	_update_smoke()
 	set_deferred("collision_layer", 0)
 	var impact_speed := speed
 	afterburner_level = 0.0

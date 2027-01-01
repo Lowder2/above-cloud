@@ -22,6 +22,8 @@ const MAX_STEPS := 160
 const MISSILE_STEP_TICKS := 3
 const MAX_FULL_MISSILES := 10
 const VAPOR_RANGE := 1200.0 # In large battles. Trails fade out over the last quarter.
+const SMOKE_RANGE := 3500.0 # Distant jets farther from the view show no damage smoke.
+const MAX_SMOKE := 32 # Once this many jets smoke, distant ones no longer start.
 const BURNER := 0.4 # Matches battle_motion.gdshaderinc.
 const PLAYER_HUNTERS := 2
 const ORDERED_RANK := 100 # Above every skill level.
@@ -378,6 +380,15 @@ func vapor_level(jet: CharacterBody3D) -> float:
 	return 1.0 - smoothstep(VAPOR_RANGE * 0.75, VAPOR_RANGE, jet.global_position.distance_to(_eye()))
 
 
+## Damaged complete jets always smoke. Distant ones do near the view, up to a limit.
+func shows_smoke(jet: CharacterBody3D, smoking: bool) -> bool:
+	if jet.detailed:
+		return true
+	if jet.global_position.distance_to(_eye()) > SMOKE_RANGE:
+		return false
+	return smoking or get_tree().get_node_count_in_group("damage_smoke") < MAX_SMOKE
+
+
 func take_model(id: String) -> Node3D:
 	var spares: Array = _models.get(id, [])
 	return spares.pop_back() if not spares.is_empty() else null
@@ -463,6 +474,11 @@ func launch(from: Transform3D, speed: float, target: Node3D, hit_scale := 1.0, f
 	missile.slot = _missile_batch.take()
 	_missiles.append(missile)
 	_draw_missile(missile)
+
+
+## Every missile in the air, complete or not. All have a direction and a target.
+func missiles() -> Array:
+	return get_tree().get_nodes_in_group("missiles") + _missiles
 
 
 func _draw_missile(missile: FarMissile) -> void:

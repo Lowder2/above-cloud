@@ -10,13 +10,17 @@ const DIM := Color("b0e7c1")
 const WHITE := Color("edf9f7")
 const AMBER := Color("ffbf4c")
 const RED := Color("ff5149")
+const SOFT_RED := Color("ff8a80e6") # The selected target.
 const CYAN := Color("65dfff")
 const INK := Color("031711")
 const PANEL := Color("041b1bcb")
 const MARGIN := Vector2(92, 52)
 const RADAR_SIZE := 304.0
-const RADAR_RANGE := 6000.0
+const RADAR_SCOPE := Rect2(0.0, 0.0, RADAR_SIZE, RADAR_SIZE)
+const RADAR_CENTER := Vector2(RADAR_SIZE * 0.5, 192.0) # Toward the rear, for more space ahead.
 const RADAR_PX_PER_KM := 50.0
+const RADAR_REACH := 6.0 * RADAR_PX_PER_KM
+const RADAR_RATE := 20.0 # Updates per second. Nobody sees the difference to every frame.
 # How badly a hit upsets the display, and how many seconds until a third of that remains.
 const CANNON_GLITCH := 0.32
 const CANNON_GLITCH_FADE := 0.10
@@ -24,6 +28,10 @@ const MISSILE_GLITCH := 1.0
 const MISSILE_GLITCH_FADE := 0.38
 const GLITCH_RATE := 26.0 # Fault patterns per second.
 const GLITCH_SHAKE := 26.0 # Pixels at full strength on a 1080p screen.
+
+const GUN_RADIUS := 33.0 # Leaves room for the W inside.
+const GUN_KICK := 5.0 # Pixels the gun sight jumps with each round.
+const GUN_KICK_FADE := 0.07
 
 const GUARD_BAR := Vector2(220.0, 9.0)
 const GUARD_FLASH := 0.7 # Seconds after a hit.
@@ -57,10 +65,11 @@ var _inbound := false
 var _result_time := 0.0
 var _missile_hit := false
 var _damage_flash := 0.0
+var _gun_kick := Vector2.ZERO
 var _last_health: float
-var _far_radar := Control.new()
-var _far_allies: PackedVector2Array
-var _far_hostiles: PackedVector2Array
+var _scope := Control.new()
+var _blips := Control.new()
+var _radar_wait := 0.0
 
 var _icon: AIRFRAME_ICON
 var _icon_id := ""
@@ -84,10 +93,19 @@ func _ready() -> void:
 	add_child(_glass)
 	_glass.add_child(canvas)
 	canvas.draw.connect(_draw_hud)
-	_far_radar.clip_contents = true
-	_far_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_far_radar.draw.connect(_draw_far_radar)
-	canvas.add_child(_far_radar)
+	_scope.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_scope.offset_left = MARGIN.x
+	_scope.offset_right = MARGIN.x + RADAR_SIZE
+	_scope.offset_top = -MARGIN.y - RADAR_SIZE
+	_scope.offset_bottom = -MARGIN.y
+	_scope.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scope.draw.connect(_draw_scope)
+	canvas.add_child(_scope)
+	_blips.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_blips.clip_contents = true
+	_blips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_blips.draw.connect(_draw_blips)
+	_scope.add_child(_blips)
 	get_tree().root.size_changed.connect(_redraw)
 	camera = jet.get_node("CameraRig")
 	_missile_alarm = AudioStreamPlayer.new()
@@ -95,6 +113,7 @@ func _ready() -> void:
 	_missile_alarm.stream = AudioBank.stream("missile_warning")
 	add_child(_missile_alarm)
 	jet.launcher.missile_result.connect(_show_missile_result)
+	jet.gun.ammo_changed.connect(_kick_gun_sight)
 	_last_health = jet.health
 
 
@@ -103,6 +122,12 @@ func _show_missile_result(hit: bool) -> void:
 		return
 	_missile_hit = hit
 	_result_time = 1.25
+
+
+## Each round throws the sight a little to a random side.
+func _kick_gun_sight(_ammo: int) -> void:
+	if jet.fire_gun: # Not when rearming.
+		_gun_kick = Vector2.from_angle(_glitch_rng.randf() * TAU) * GUN_KICK
 
 
 func _physics_process(_delta: float) -> void:
@@ -180,9 +205,14 @@ func _process(delta: float) -> void:
 	help_time = maxf(help_time - delta, 0.0)
 	_result_time = maxf(_result_time - delta, 0.0)
 	_damage_flash = maxf(_damage_flash - delta, 0.0)
+	_gun_kick *= exp(-delta / GUN_KICK_FADE)
 	_flicker += delta
 	_update_glitch(delta)
-	_far_radar.visible = not jet.dead and jet.battle.is_large()
+	_scope.visible = not jet.dead
+	_radar_wait -= delta
+	if _radar_wait <= 0.0:
+		_radar_wait = maxf(_radar_wait + 1.0 / RADAR_RATE, 0.0)
+		_blips.queue_redraw()
 	canvas.queue_redraw()
 
 
@@ -199,14 +229,13 @@ func _draw_hud() -> void:
 	if jet.dead:
 		_draw_crash(view)
 		return
-	_draw_center(view)
-	_draw_gun_reticle(view)
-	_draw_ladder(view)
+	_draw_attitude(view)
 	_draw_heading(view)
 	_draw_flight_data(view)
 	_draw_target(view)
+	_draw_turn_arrow(view)
+	_draw_gun_reticle(view)
 	_draw_waypoint(view)
-	_draw_radar(view)
 	_draw_stores(view)
 	_draw_warnings(view)
 	_draw_score(view)
@@ -214,9 +243,9 @@ func _draw_hud() -> void:
 	_draw_help(view)
 
 
-func _text(pos: Vector2, text: String, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
-	canvas.draw_string_outline(font, pos, text, align, width, size, 3, Color(INK, color.a))
-	canvas.draw_string(font, pos, text, align, width, size, color)
+func _text(pos: Vector2, text: String, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, on: Control = canvas) -> void:
+	on.draw_string_outline(font, pos, text, align, width, size, 3, Color(INK, color.a))
+	on.draw_string(font, pos, text, align, width, size, color)
 
 
 func _line(start: Vector2, end: Vector2, color: Color, width: float) -> void:
@@ -233,18 +262,26 @@ func _wrap_deg(value: float) -> float:
 	return fposmod(value, 360.0)
 
 
-func _draw_center(view: Vector2) -> void:
-	var c := view * 0.5
-	var color := GREEN
-	var targeting := jet.get_node("Targeting")
-	if targeting.tracked != null and is_instance_valid(targeting.tracked):
-		color = RED if targeting.lock_strength >= 1.0 else AMBER
+## Where the nose points, which is off center while the camera lags or looks around.
+## INF when that is out of view.
+func _nose_point(view: Vector2) -> Vector2:
+	var ahead := camera.global_position - jet.global_basis.z * 1000.0
+	if camera.is_position_behind(ahead):
+		return Vector2.INF
+	var nose := camera.unproject_position(ahead)
+	return nose if Rect2(Vector2.ZERO, view).has_point(nose) else Vector2.INF
 
-	_arc(c, 15.0, 0.0, TAU, 32, color, 1.4)
-	canvas.draw_circle(c, 2.0, color)
-	for side in [-1.0, 1.0]:
-		_line(c + Vector2(side * 24.0, 0.0), c + Vector2(side * 44.0, 0.0), color, 1.6)
-		_line(c + Vector2(side * 9.0, 24.0), c + Vector2(side * 17.0, 24.0), color, 1.6)
+
+## A W on the nose, with the pitch ladder and horizon around it.
+func _draw_attitude(view: Vector2) -> void:
+	var nose := _nose_point(view)
+	if nose == Vector2.INF:
+		return
+	_draw_ladder(view, nose)
+	# The cannon fires along the nose. Without a target in range, the W is its sight.
+	var at := nose if _get_gun_target(jet.gun.RETICLE_RANGE, -jet.global_basis.z) else nose + _gun_kick
+	var w := PackedVector2Array([Vector2(-27, 0), Vector2(-14, 0), Vector2(-7, 11), Vector2(0, 0), Vector2(7, 11), Vector2(14, 0), Vector2(27, 0)])
+	_stroke(Transform2D(0.0, at) * w, GREEN, 2.2)
 
 
 ## The selected target if it is roughly ahead, otherwise the contact closest to the nose.
@@ -274,55 +311,42 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	var gun := jet.get_node("Gun")
 	var gun_range: float = float(gun.RETICLE_RANGE)
 	var aim: Dictionary = gun.get_aim_ray()
-	var origin: Vector3 = aim.origin
-	var dir: Vector3 = aim.direction
-
-	var gun_target := _get_gun_target(gun_range, dir)
-	var target_dist := gun_range
-	if gun_target != null:
-		target_dist = gun_target.global_position.distance_to(jet.global_position)
-
-	# With a target in range, show where rounds fired now will pass relative to it.
-	# Otherwise show the nose line, even when the camera is looking off-axis.
-	var aim_world: Vector3 = gun.predict_impact(gun_target) if gun_target != null else origin + dir * gun_range
+	var gun_target := _get_gun_target(gun_range, aim.direction)
+	if gun_target == null:
+		return
+	# Show where rounds fired now will pass relative to the target.
+	var aim_world: Vector3 = gun.predict_impact(gun_target)
 	if camera.is_position_behind(aim_world):
 		return
 	var pipper := camera.unproject_position(aim_world)
 	if pipper.x < -30.0 or pipper.y < -30.0 or pipper.x > view.x + 30.0 or pipper.y > view.y + 30.0:
 		return
 
-	if gun_target == null:
-		var base_color := GREEN
-		var targeting := jet.get_node("Targeting")
-		if targeting.tracked != null and is_instance_valid(targeting.tracked):
-			base_color = RED if targeting.lock_strength >= 1.0 else AMBER
-		_line(pipper + Vector2(0, 26), pipper + Vector2(0, 44), base_color, 1.1)
-		_arc(pipper + Vector2(0, 45), 7.0, 0.0, TAU, 18, base_color, 1.1)
-		return
+	pipper += _gun_kick
 
 	# Amber means a round fired now will hit if the target holds its turn.
 	var aligned: bool = aim_world.distance_to(TARGET.hull_point(gun_target, aim_world, aim_world)) <= gun_target.hit_radius
 	var color := AMBER if aligned else GREEN
-	var r := 16.0 if aligned else 13.0
+	var target_dist := gun_target.global_position.distance_to(jet.global_position)
+	var r := GUN_RADIUS * (1.15 if aligned else 1.0) + _gun_kick.length() * 0.6
 	var range_frac := clampf(1.0 - (target_dist / gun_range), 0.05, 1.0)
 
 	# Concentric gun aiming ring + range arc + crosshair ticks + center dot.
-	_arc(pipper, r, 0.0, TAU, 28, Color(color.r, color.g, color.b, 0.35), 1.2)
-	_arc(pipper, r, -PI * 0.5, -PI * 0.5 + TAU * range_frac, 28, color, 2.0)
-	canvas.draw_circle(pipper, 2.2, color)
+	_arc(pipper, r, 0.0, TAU, 48, Color(color.r, color.g, color.b, 0.35), 1.4)
+	_arc(pipper, r, -PI * 0.5, -PI * 0.5 + TAU * range_frac, 48, color, 2.4)
+	canvas.draw_circle(pipper, 2.6, color)
 	for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-		_line(pipper + axis * (r - 4.0), pipper + axis * (r + 5.0), color, 1.4)
+		_line(pipper + axis * (r - 4.0), pipper + axis * (r + 9.0), color, 1.7)
 
-	_text(pipper + Vector2(-36.0, -r - 7.0), "GUN", 11, color, HORIZONTAL_ALIGNMENT_CENTER, 72.0)
+	_text(pipper + Vector2(-36.0, r + 22.0), "GUN", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 72.0)
 
 
-func _draw_ladder(view: Vector2) -> void:
+func _draw_ladder(view: Vector2, c: Vector2) -> void:
 	var forward: Vector3 = -jet.global_basis.z
 	var pitch := asin(clampf(forward.y, -1.0, 1.0))
 	var pitch_deg := rad_to_deg(pitch)
 	var bank := atan2(jet.global_basis.x.y, jet.global_basis.y.y)
 	var px_per_deg := (view.y * 0.5) / tan(deg_to_rad(clampf(camera.fov, 20.0, 110.0) * 0.5)) / 57.2958
-	var c := view * 0.5
 	var color := Color(GREEN, 0.78)
 
 	for deg in range(-60, 61, 5):
@@ -422,90 +446,123 @@ func _stroke(points: PackedVector2Array, color: Color, width := 1.6) -> void:
 	canvas.draw_polyline(points, color, width, true)
 
 
-func _draw_radar(view: Vector2) -> void:
-	var scope := Rect2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE, RADAR_SIZE, RADAR_SIZE)
-	# Offset ownship toward the rear to give the forward sector more space.
-	var c := scope.position + Vector2(RADAR_SIZE * 0.5, 192)
+## The part of the radar that never changes. Godot keeps it after the first time.
+func _draw_scope() -> void:
+	var scope := Rect2(Vector2.ZERO, _scope.size)
+	var c := RADAR_CENTER
 	var grid := Color(GREEN, 0.56)
-	canvas.draw_rect(scope, Color(INK, 0.65))
-	canvas.draw_rect(scope.grow(1), INK, false, 2.0)
-	canvas.draw_rect(scope, GREEN, false, 1.8)
-	canvas.draw_line(Vector2(scope.position.x, c.y), Vector2(scope.end.x, c.y), grid, 1.2)
-	canvas.draw_line(Vector2(c.x, scope.position.y), Vector2(c.x, scope.end.y), grid, 1.2)
+	_scope.draw_rect(scope, Color(INK, 0.65))
+	_scope.draw_rect(scope.grow(1), INK, false, 2.0)
+	_scope.draw_rect(scope, GREEN, false, 1.8)
+	_scope.draw_line(Vector2(0.0, c.y), Vector2(scope.end.x, c.y), grid, 1.2)
+	_scope.draw_line(Vector2(c.x, 0.0), Vector2(c.x, scope.end.y), grid, 1.2)
 	for km in range(1, 4):
 		var radius := km * RADAR_PX_PER_KM
 		var cut := acos(minf((scope.end.y - c.y) / radius, 1.0))
-		canvas.draw_arc(c, radius, PI * 0.5 + cut, TAU + PI * 0.5 - cut, 96, grid, 1.3, true)
+		_scope.draw_arc(c, radius, PI * 0.5 + cut, TAU + PI * 0.5 - cut, 96, grid, 1.3, true)
 	for side in [-1, 1]:
-		canvas.draw_line(c, c + Vector2(side * scope.size.x * 0.5, scope.position.y - c.y), grid, 1.3, true)
+		_scope.draw_line(c, c + Vector2(side * scope.size.x * 0.5, -c.y), grid, 1.3, true)
+	_text(Vector2(0, -9), "RADAR   6 KM", 14, GREEN, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _scope)
+	_scope.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -10), c + Vector2(7, 8), c + Vector2(0, 5), c + Vector2(-7, 8)]), GREEN)
 
+
+## Everything that moves on the radar, RADAR_RATE times a second. All filled marks go to the
+## GPU in one call and all strokes of a kind in another, which matters with a hundred jets.
+func _draw_blips() -> void:
+	if jet.dead:
+		return
 	var heading := deg_to_rad(jet.get_heading_degrees())
 	for i in 4:
 		var axis := Vector2.UP.rotated(i * PI * 0.5 - heading)
-		_text(c + axis * 86 + Vector2(-10, 6), "NESW"[i], 16, GREEN, HORIZONTAL_ALIGNMENT_CENTER, 20)
-	_text(scope.position + Vector2(0, -9), "RADAR   6 KM", 14, GREEN)
-	var ownship := PackedVector2Array([c + Vector2(0, -10), c + Vector2(7, 8), c + Vector2(0, 5), c + Vector2(-7, 8)])
-	canvas.draw_colored_polygon(ownship, GREEN)
-	if _far_radar.visible:
-		_place_far_blips(scope, c, heading)
+		_text(RADAR_CENTER + axis * 86 + Vector2(-10, 6), "NESW"[i], 16, GREEN, HORIZONTAL_ALIGNMENT_CENTER, 20, _blips)
+	var to_scope := _to_scope(heading)
+	var battle: Node3D = jet.battle
+	if battle.is_large():
+		for far in [[battle.allied_blips, CYAN], [battle.hostile_blips, RED]]:
+			if not far[0].is_empty():
+				_blips.draw_multiline(to_scope * far[0], far[1], 2.0)
+
 	var tracked: Node3D = jet.targeting.tracked
-	var contacts := _contacts("targets")
-	contacts.append_array(_contacts("allies"))
-	for node in contacts:
+	var fills := PackedVector2Array() # Three points and three colors for each triangle.
+	var fill_colors := PackedColorArray()
+	var strokes := PackedVector2Array() # Two points and one color for each line.
+	var stroke_colors := PackedColorArray()
+	var ring := Vector2.INF
+	for node in _contacts("targets") + _contacts("allies"):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
-		var offset: Vector3 = node.global_position - jet.global_position
-		if offset.length_squared() > RADAR_RANGE * RADAR_RANGE:
+		var at: Vector3 = node.global_position
+		var place := to_scope * Vector2(at.x, at.z)
+		if place.distance_squared_to(RADAR_CENTER) > RADAR_REACH * RADAR_REACH:
 			continue
-		var relative := Vector2(offset.x, offset.z).rotated(-heading) * (RADAR_PX_PER_KM / 1000.0)
-		var pos := _radar_position(c, scope, relative)
-		var clipped := not pos.is_equal_approx(c + relative)
+		var pos := _radar_position(RADAR_CENTER, RADAR_SCOPE, place - RADAR_CENTER)
+		var clipped := not pos.is_equal_approx(place)
 		var color := CYAN if node.is_in_group("allies") else RED
+		var shape: PackedVector2Array
 		if node.is_aircraft:
-			var axis := Vector2.UP.rotated(deg_to_rad(node.get_heading_degrees()) - heading)
+			var nose: Vector3 = -node.global_basis.z
+			var axis := to_scope.basis_xform(Vector2(nose.x, nose.z)).normalized()
 			var wing := axis.orthogonal() * 4.0
-			var triangle := PackedVector2Array([pos + axis * 7, pos - axis * 5 + wing, pos - axis * 5 - wing])
-			if clipped:
-				triangle.append(triangle[0])
-				canvas.draw_polyline(triangle, color, 1.6, true)
-			else:
-				canvas.draw_colored_polygon(triangle, color)
+			shape = [pos + axis * 7, pos - axis * 5 + wing, pos - axis * 5 - wing]
 		else:
-			var square := Rect2(pos - Vector2(4, 4), Vector2(8, 8))
-			canvas.draw_rect(square, color if node.needs_lock or node == tracked else AMBER, not clipped)
+			if not node.needs_lock and node != tracked:
+				color = AMBER
+			shape = [pos + Vector2(-4, -4), pos + Vector2(4, -4), pos + Vector2(4, 4), pos + Vector2(-4, 4)]
+		if clipped:
+			for i in shape.size():
+				strokes.append(shape[i])
+				strokes.append(shape[(i + 1) % shape.size()])
+				stroke_colors.append(color)
+		else:
+			for i in range(1, shape.size() - 1):
+				for corner in [0, i, i + 1]:
+					fills.append(shape[corner])
+					fill_colors.append(color)
 		if node == tracked:
-			_arc(pos, 8, 0, TAU, 32, WHITE, 1.4)
+			ring = pos
+	if not fills.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(_blips.get_canvas_item(), PackedInt32Array(range(fills.size())), fills, fill_colors)
+	if not strokes.is_empty():
+		_blips.draw_multiline_colors(strokes, stroke_colors, 1.6)
+	if ring != Vector2.INF:
+		_blips.draw_arc(ring, 8.0, 0.0, TAU, 24, WHITE, 1.6)
+	var missiles := _missile_strokes(to_scope)
+	if not missiles.is_empty():
+		_blips.draw_multiline(missiles, WHITE, 3.0)
 	if waypoint != null:
-		var offset: Vector3 = waypoint - jet.global_position
-		var relative := Vector2(offset.x, offset.z).rotated(-heading) * (RADAR_PX_PER_KM / 1000.0)
-		_diamond(_radar_position(c, scope, relative), 6.0, AMBER, 1.8)
+		var pos := _radar_position(RADAR_CENTER, RADAR_SCOPE, to_scope * Vector2(waypoint.x, waypoint.z) - RADAR_CENTER)
+		_blips.draw_polyline([pos + Vector2(0, -6), pos + Vector2(6, 0), pos + Vector2(0, 6), pos + Vector2(-6, 0), pos + Vector2(0, -6)], AMBER, 2.0)
+
+
+## Turns a place in the world, seen from above, into one on the radar.
+func _to_scope(heading: float) -> Transform2D:
+	var here := Vector2(jet.global_position.x, jet.global_position.z)
+	return Transform2D(-heading, Vector2.ONE * RADAR_PX_PER_KM * 0.001, 0.0, RADAR_CENTER) * Transform2D(0.0, -here)
+
+
+## Two points for every missile on the scope, whoever fired it. One that chases the player
+## stays at the edge when it is farther out.
+func _missile_strokes(to_scope: Transform2D) -> PackedVector2Array:
+	var strokes := PackedVector2Array()
+	for missile in jet.battle.missiles():
+		var at: Vector3 = missile.global_position if missile is Node3D else missile.position
+		var place := to_scope * Vector2(at.x, at.z)
+		if not RADAR_SCOPE.has_point(place):
+			if not is_same(missile.target, jet):
+				continue
+			place = _radar_position(RADAR_CENTER, RADAR_SCOPE, place - RADAR_CENTER)
+		var axis := to_scope.basis_xform(Vector2(missile.direction.x, missile.direction.z)).normalized() * 6.5
+		strokes.append(place - axis)
+		strokes.append(place + axis)
+	return strokes
 
 
 ## Contacts to draw one by one. In a large battle that is the detailed jets and the surface units.
-## The rest use far_marker.gdshader in the view and _draw_far_radar on the scope.
+## The rest use far_marker.gdshader in the view and the blips of the battle on the radar.
 func _contacts(group: StringName) -> Array:
 	if not jet.battle.is_large():
 		return get_tree().get_nodes_in_group(group)
 	return (jet.battle.near + get_tree().get_nodes_in_group("surface")).filter(func(node): return node.is_in_group(group))
-
-
-func _place_far_blips(scope: Rect2, center: Vector2, heading: float) -> void:
-	var battle: Node3D = jet.battle
-	# Transform every contact natively and let the scope's own canvas clip them.
-	var scale_px := RADAR_PX_PER_KM / 1000.0
-	var here := Vector2(jet.global_position.x, jet.global_position.z)
-	var to_scope := Transform2D(-heading, Vector2.ONE * scale_px, 0.0, center - scope.position) * Transform2D(0.0, -here)
-	_far_radar.position = scope.position
-	_far_radar.size = scope.size
-	_far_allies = to_scope * battle.allied_blips
-	_far_hostiles = to_scope * battle.hostile_blips
-	_far_radar.queue_redraw()
-
-
-func _draw_far_radar() -> void:
-	for blips in [[_far_allies, CYAN], [_far_hostiles, RED]]:
-		if not blips[0].is_empty():
-			_far_radar.draw_multiline(blips[0], blips[1], 2.0)
 
 
 func _radar_position(center: Vector2, scope: Rect2, offset: Vector2) -> Vector2:
@@ -558,44 +615,64 @@ func _draw_target(view: Vector2) -> void:
 		if pos.x < -20.0 or pos.y < -20.0 or pos.x > view.x + 20.0 or pos.y > view.y + 20.0:
 			continue
 		var alpha := clampf(1.0 - smoothstep(HUD_TARGET_RANGE * 0.82, HUD_TARGET_RANGE, dist), 0.35, 1.0)
-		var marker_color := Color(RED, alpha) if bandit else Color(GREEN, 0.88 * alpha)
+		var marker_color := Color(GREEN, 0.88 * alpha)
 		var range_fraction := dist / HUD_TARGET_RANGE
 		var box_half := lerpf(18.0, 10.0, range_fraction) if bandit else lerpf(22.0, 13.0, range_fraction)
 		var box := Rect2(pos - Vector2.ONE * box_half, Vector2.ONE * box_half * 2.0)
-		var stroke := 2.6 if bandit else 1.6
-		canvas.draw_rect(box, Color(INK, marker_color.a), false, stroke + 2.0)
-		canvas.draw_rect(box, marker_color, false, stroke)
+		canvas.draw_rect(box, Color(INK, marker_color.a * 0.45), false, 2.8)
+		canvas.draw_rect(box, marker_color, false, 1.4)
 		if bandit and not node.is_aircraft:
 			_text(pos + Vector2(-60.0, box_half + 13.0), node.short_name, 11, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
 		elif not bandit:
 			_text(pos + Vector2(-46.0, box_half + 13.0), "%d m" % int(dist), 10, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 92.0)
 
-	if not is_instance_valid(tracked) or tracked.get("alive") == false:
-		return
-	if camera.is_position_behind(tracked.global_position):
+	if not is_instance_valid(tracked) or tracked.get("alive") == false or not _in_view(tracked.global_position, view):
 		return
 	var pos := camera.unproject_position(tracked.global_position)
-	if pos.x < 0.0 or pos.y < 0.0 or pos.x > view.x or pos.y > view.y:
-		return
 	var locked: bool = targeting.lock_strength >= 1.0
-	var color := RED if locked else (AMBER if targeting.lock_strength > 0.0 else GREEN)
+	var color := SOFT_RED
 	var size := 28.0 if locked else 32.0
 	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		var p: Vector2 = pos + corner * size
-		_line(p, p - Vector2(corner.x * 12.0, 0.0), color, 1.9)
-		_line(p, p - Vector2(0.0, corner.y * 12.0), color, 1.9)
+		_line(p, p - Vector2(corner.x * 12.0, 0.0), color, 1.5)
+		_line(p, p - Vector2(0.0, corner.y * 12.0), color, 1.5)
 	var distance: float = tracked.global_position.distance_to(jet.global_position)
+	# Beside the target, where it leaves the gun sight and the nose symbol clear.
+	var label := pos + Vector2(size + 18.0, -3.0)
 	if fighting:
-		# Keep the range and hull legible when crossing the horizon line.
-		canvas.draw_rect(Rect2(pos + Vector2(-71, size + 10), Vector2(142, 37)), PANEL)
-	_text(pos + Vector2(-70.0, size + 24.0), "%d m" % int(distance), 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
-	if fighting:
-		var status := "%s   %d%%" % [tracked.short_name, roundi(100.0 * tracked.health / tracked.max_health)]
-		_text(pos + Vector2(-71, size + 41), status, 13, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 142)
+		_text(label, tracked.short_name, 14, WHITE)
+	_text(label + Vector2(0, 16), "%d m" % int(distance), 14, color)
 	if locked:
-		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, RED, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
+		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
 	if targeting.lock_strength > 0.0:
-		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * targeting.lock_strength, 40, color, 2.2)
+		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * targeting.lock_strength, 40, color, 1.6)
+
+
+func _in_view(point: Vector3, view: Vector2) -> bool:
+	return not camera.is_position_behind(point) and Rect2(Vector2.ZERO, view).has_point(camera.unproject_position(point))
+
+
+## Which way the selected target lies from the nose while it is out of view, as seen by the
+## pilot: up means pull. ZERO when no arrow is needed.
+func _turn_direction(view: Vector2) -> Vector2:
+	var tracked: Variant = jet.targeting.tracked
+	if not is_instance_valid(tracked) or tracked.get("alive") == false or _in_view(tracked.global_position, view):
+		return Vector2.ZERO
+	var offset: Vector3 = (tracked.global_position - jet.global_position) * jet.global_basis
+	var side := Vector2(offset.x, -offset.y)
+	# Straight behind, every way is as good. Pulling up is the fastest.
+	return side.normalized() if side.length() > offset.length() * 0.02 else Vector2.UP
+
+
+func _draw_turn_arrow(view: Vector2) -> void:
+	var side := _turn_direction(view)
+	if side == Vector2.ZERO:
+		return
+	var nose := _nose_point(view)
+	var center := nose if nose != Vector2.INF else view * 0.5
+	var arrow := Transform2D(side.angle(), center + side * 84.0) * PackedVector2Array([Vector2(32, 0), Vector2(-4, 16), Vector2(4, 0), Vector2(-4, -16)])
+	arrow.append(arrow[0])
+	_stroke(arrow, GREEN, 2.0)
 
 
 ## Where to go next. Off-screen points sit at the edge of the view, on the side to turn to.

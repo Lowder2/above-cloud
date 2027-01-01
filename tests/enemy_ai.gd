@@ -226,6 +226,9 @@ func _teams() -> void:
 	await _player_attack()
 	await _player_damage()
 	await _hit_feedback()
+	await _damage_smoke()
+	await _sights()
+	await _finding()
 	await _salvo_warning()
 	await _team_targeting()
 	await _team_combat()
@@ -759,6 +762,125 @@ func _player_damage() -> void:
 	await _step(215)
 	_check("Combat death respawns with fresh hull", not player.dead and player.health == player.max_health and world.hud.damage_percent() == 0)
 	_check("Spawn protection rejects missile damage", not player.take_damage(3, true) and player.health == 18)
+	await _clear_fight()
+
+
+## Smoke tells the player that a jet has lost half its hull, since the HUD no longer does.
+func _damage_smoke() -> void:
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "f15c")
+	for jet: CharacterBody3D in [player, enemy]:
+		jet.set_physics_process(false)
+	var burning := func() -> int:
+		enemy._update_smoke()
+		player._update_smoke()
+		return get_tree().get_node_count_in_group("damage_smoke")
+	enemy.health = 3.1
+	_check("A jet with more than half its hull does not smoke", burning.call() == 0)
+	enemy.take_damage(0.1)
+	_check("At half its hull it does", burning.call() == 1 and enemy._smoke_source != null)
+	world.battle._swap(enemy)
+	_check("A distant jet near the view keeps smoking", burning.call() == 1)
+	enemy.global_position = player.global_position + Vector3(0, 0, 5000)
+	burning.call()
+	await _step(1)
+	_check("One far away stops", burning.call() == 0)
+	enemy.global_position = player.global_position + Vector3(0, 0, 900)
+	_check("And starts again when it returns", burning.call() == 1)
+	world.battle._swap(enemy)
+	enemy.health = enemy.max_health
+	burning.call()
+	await _step(1)
+	_check("Repairs put it out", burning.call() == 0)
+	player.health = player.max_health * 0.5 + 0.1
+	_check("The player's jet does not smoke above half its hull", burning.call() == 0)
+	player.health = player.max_health * 0.5
+	_check("At half it does", burning.call() == 1 and player._smoke_source != null)
+	player.repair_and_rearm()
+	burning.call()
+	await _step(1)
+	_check("A resupply puts that out", burning.call() == 0)
+	player.health = 1.0
+	burning.call()
+	player.take_damage(1.0)
+	await _step(1)
+	_check("So does losing the aircraft", player.dead and player._smoke_source == null and get_tree().get_node_count_in_group("damage_smoke") == 0)
+	player.respawn()
+	player.invulnerable = 0.0
+	enemy.health = 1.0
+	burning.call()
+	enemy.take_damage(1.0)
+	await _step(1)
+	_check("A jet shot down leaves the smoke to its wreck", get_tree().get_node_count_in_group("damage_smoke") == 0)
+	player.set_physics_process(true)
+	await _clear_fight()
+
+
+## The W follows the nose, and the gun sight jumps with every round.
+func _sights() -> void:
+	player.respawn()
+	player.set_physics_process(false)
+	await _step(60)
+	var hud: CanvasLayer = world.hud
+	var view: Vector2 = hud.canvas.size
+	_check("The W is in the center when the camera looks along the nose", hud._nose_point(view).distance_to(view * 0.5) < 3.0)
+	player.rotate_object_local(Vector3.RIGHT, 0.1)
+	_check("It moves with the nose before the camera follows", hud._nose_point(view).y < view.y * 0.5 - 30.0)
+	player.rotate_y(PI)
+	_check("It is hidden when the camera looks the other way", hud._nose_point(view) == Vector2.INF)
+	hud._gun_kick = Vector2.ZERO
+	player.gun.refill()
+	_check("Rearming leaves the gun sight still", hud._gun_kick == Vector2.ZERO)
+	player.fire_gun = true
+	player.gun._fire()
+	_check("A round makes it jump", hud._gun_kick.length() > 3.0)
+	player.fire_gun = false
+	await get_tree().create_timer(0.5).timeout
+	_check("Then it settles", hud._gun_kick.length() < 0.1)
+	player.respawn()
+	player.set_physics_process(true)
+	await _step(2)
+
+
+## The arrow to a target out of view, and every missile on the radar.
+func _finding() -> void:
+	var enemy := _spawn(PILOT.Difficulty.PILOT, "f15c")
+	for jet: CharacterBody3D in [player, enemy]:
+		jet.set_physics_process(false)
+	player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 2000, 1800))
+	await _step(60)
+	var hud: CanvasLayer = world.hud
+	var view: Vector2 = hud.canvas.size
+	for spot: Array in [["ahead", Vector3(0, 0, -900), Vector2.ZERO], ["to the right", Vector3(900, 0, 0), Vector2.RIGHT], ["behind and to the left", Vector3(-900, 0, 900), Vector2.LEFT],
+			["below", Vector3(0, -900, 0), Vector2.DOWN], ["right behind", Vector3(0, 0, 900), Vector2.UP]]:
+		enemy.global_position = player.global_position + spot[1]
+		player.targeting.track(enemy)
+		_check("The arrow fits a target %s" % spot[0], hud._turn_direction(view).is_equal_approx(spot[2]))
+	player.rotate_object_local(Vector3.BACK, PI * 0.5)
+	enemy.global_position = player.global_position + Vector3(900, 0, 900)
+	_check("It allows for the bank: pull to turn right", absf(hud._turn_direction(view).y) > 0.99)
+	player.targeting.track(null)
+	_check("Without a target there is none", hud._turn_direction(view) == Vector2.ZERO)
+
+	player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 2000, 1800))
+	var center: Vector2 = hud.RADAR_CENTER
+	var shown := func() -> PackedVector2Array: return hud._missile_strokes(hud._to_scope(0.0))
+	_check("An empty sky has no missiles on the radar", shown.call().is_empty())
+	enemy.global_transform = Transform3D(Basis.IDENTITY, player.global_position + Vector3(0, 0, 1000))
+	enemy.launcher.refill()
+	enemy.launcher._launch()
+	player.launcher._launch()
+	var marks: PackedVector2Array = shown.call()
+	_check("An enemy missile and the player's own are on the radar", marks.size() == 4 and Array(marks).any(func(point): return absf(point.y - center.y - 50.0) < 8.0) and range(0, 4, 2).all(func(i): return marks[i].direction_to(marks[i + 1]).is_equal_approx(Vector2.UP)))
+	world.battle.clear_missiles()
+	await _step(1)
+	world.battle.launch(Transform3D(Basis.IDENTITY, player.global_position + Vector3(1000, 0, 0)), 500.0, enemy)
+	_check("So is one between distant jets", shown.call().size() == 2 and ((shown.call()[0] + shown.call()[1]) * 0.5).distance_to(center + Vector2(50, 0)) < 1.0)
+	world.battle.clear_missiles()
+	for target: Node3D in [player, enemy]:
+		world.battle.launch(Transform3D(Basis.IDENTITY, player.global_position + Vector3(0, 0, 3000)), 500.0, target)
+	_check("Beyond the scope, only one that chases the player shows, at the edge", shown.call().size() == 2 and hud.RADAR_SCOPE.has_point(shown.call()[1]))
+	world.battle.clear_missiles()
+	player.set_physics_process(true)
 	await _clear_fight()
 
 
