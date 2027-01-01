@@ -72,11 +72,6 @@ func raises_troops() -> bool:
 	return kind in ["headquarters", "base", "harbor", "platform"] and not contested and progress == 0.0 and _works()
 
 
-## Whether jets are repaired and rearmed above it.
-func serves_jets() -> bool:
-	return kind in ["headquarters", "base", "harbor"] and not contested
-
-
 func factory_runs() -> bool:
 	return kind == "factory" and _works()
 

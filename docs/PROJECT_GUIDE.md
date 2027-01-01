@@ -631,8 +631,8 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 
 | Action | Keyboard and mouse | Xbox-style gamepad |
 | --- | --- | --- |
-| Pitch up / down | S / W or Down / Up arrows | Left stick back / forward or D-pad down / up |
-| Roll left / right | A / D or Left / Right arrows | Left stick or D-pad left / right |
+| Pitch up / down | S / W or Down / Up arrows | Left stick back / forward |
+| Roll left / right | A / D or Left / Right arrows | Left stick left / right |
 | Yaw left / right | Q / E | LB / RB |
 | Throttle / airbrake | Shift / Ctrl | RT / LT |
 | Cannon / missile | F or right click / Space or left click | A / B |
@@ -643,6 +643,8 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 | Chase or cockpit camera | C | Back / Select |
 | Select target / track it with the camera | Tab tap / hold | Y tap / hold |
 | Next call for support in Endless Warfare | T | Y while the area map is open |
+| Radio in Endless Warfare | B, then 1 to 3 | D-pad down, then a direction |
+| Landing gear in Endless Warfare, once cleared to land | H | D-pad up |
 | Free look | | Right stick |
 | Toggle mouse steering | M | |
 | Respawn after crash | R | Back / Select |

@@ -1,6 +1,7 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/warfare.tscn.
-## Add -- --part=maps, units, digging, capture, operation, support, air, player or menu to run one part.
+## Add -- --part=maps, units, digging, capture, operation, support, air, losses, airports, traffic,
+## traffic_bomber, traffic_attacker, crowd, gather, landing, service, radio, player or menu to run one part.
 ##
 ## war_watch.gd plays whole wars to judge the balance, and war_shots.gd takes pictures.
 
@@ -11,6 +12,10 @@ const WAR_MAP := preload("res://scripts/warfare/war_map.gd")
 const MODELS := preload("res://scripts/warfare/placeholder_models.gd")
 const CATALOG := preload("res://scripts/surface/surface_catalog.gd")
 const SUPPORT := preload("res://scripts/warfare/support.gd")
+const PLAN := preload("res://scripts/warfare/airfield_plan.gd")
+const RUN := preload("res://scripts/warfare/ground_run.gd")
+const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
+const AIRCRAFT := preload("res://scripts/player/aircraft_catalog.gd")
 const TERRAIN := preload("res://scripts/world/terrain.gd")
 const MENU := "res://scenes/ui/main_menu.tscn"
 const SECOND := 60
@@ -40,7 +45,8 @@ func _run() -> void:
 	Settings.config_path = "user://test_settings.cfg"
 	Settings.selected_aircraft = "f35a"
 	for part: Array in [["maps", _maps], ["units", _units], ["digging", _digging], ["capture", _capture], ["operation", _operation],
-			["support", _support], ["air", _air], ["player", _player], ["menu", _menu]]:
+			["support", _support], ["air", _air], ["losses", _losses], ["airports", _airports], ["traffic", _traffic], ["traffic_bomber", _traffic_bomber], ["traffic_attacker", _traffic_attacker], ["crowd", _crowd], ["gather", _gather], ["landing", _landing],
+			["service", _service], ["radio", _radio], ["player", _player], ["menu", _menu]]:
 		if _wants(part[0]):
 			await part[1].call()
 			await _unload()
@@ -123,11 +129,25 @@ func _maps() -> void:
 		var fair := true
 		var linked := true
 		var reachable := true
+		var counts := {}
+		var fields_ok := true
+		var apart := true
+		var closest := INF
 		for war_seed in 6:
 			map.lay_out(rules.land, rules.sea, war_seed)
 			fewest = mini(fewest, map.sites.size())
 			var hostile := map.sites.filter(func(site): return site.hostile).size()
 			fair = fair and absi(hostile * 2 - map.sites.size()) <= 2
+			for side: bool in [false, true]:
+				fields_ok = fields_ok and map.airfields.any(func(field): return map.sites[field.site].hostile == side and map.sites[field.site].kind in ["headquarters", "harbor"])
+			for field in map.airfields:
+				counts[field.runways] = true
+				for other in map.airfields:
+					apart = apart and (other == field or other.at.distance_to(field.at) >= WAR_MAP.AIRFIELD_GAPS[-1])
+					closest = minf(closest, INF if other == field else other.at.distance_to(field.at))
+				for site in map.sites:
+					var place: Vector2 = ((site.at - field.at) as Vector2).rotated(field.yaw).abs() - PLAN.half_size(field.runways)
+					apart = apart and place.max(Vector2.ZERO).length() > 650.0
 			for naval: bool in [false, true]:
 				var own: Array[int] = []
 				for i in map.sites.size():
@@ -144,12 +164,45 @@ func _maps() -> void:
 						reachable = reachable and map.find_way(site.at, map.sites[other].at, naval) != null
 		_check("%s always has room for %d sectors, at least %d" % [GROUND.MAPS[id].name, rules.land + rules.sea, fewest], fewest >= 7)
 		_check("  on dry or open ground, shared fairly, connected and within reach", placed and fair and linked and reachable)
+		_check("  airfields are spread out, never closer than %.1f km" % (closest * 0.001), closest > (10000.0 if id == "farmland" else 4500.0))
+		_check("  both headquarters have an airfield, clear of sectors and other airfields, with %s runways" % str(counts.keys()), fields_ok and apart and counts.keys().all(func(count): return count >= 1 and count <= 4))
 		map.lay_out(rules.land, rules.sea, 3)
-		var first := map.sites.map(func(site): return [site.at, site.kind, site.hostile])
+		var print_of := func(): return [map.sites.map(func(site): return [site.at, site.kind, site.hostile]), map.airfields.map(func(field): return [field.at, field.yaw, field.runways])]
+		var first: Array = print_of.call()
 		map.lay_out(rules.land, rules.sea, 3)
-		_check("  the same seed gives the same front", first == map.sites.map(func(site): return [site.at, site.kind, site.hostile]))
+		_check("  the same seed gives the same front", first == print_of.call())
+		_level_ground(terrain, map)
 		terrain.queue_free()
 		await _step(1)
+
+
+## The ground under the airfields, and the ways of jets over the land around them.
+func _level_ground(terrain: Node3D, map: RefCounted) -> void:
+	var spots: Array[Vector2] = []
+	for i in 300:
+		spots.append(Vector2(randf_range(-12000, 12000), randf_range(-12000, 12000)))
+	var before := spots.map(func(at): return terrain.surface_height(at.x, at.y))
+	var fields: Array = map.airfields.filter(func(field): return not field.naval)
+	terrain.level(fields.map(func(field): return field.ground()))
+	var level := true
+	var clear := 1.0e6
+	for field in map.airfields:
+		var half := PLAN.half_size(field.runways)
+		for i in 300:
+			var at: Vector2 = field.at + (Vector2(randf_range(-1, 1), randf_range(-1, 1)) * half).rotated(-field.yaw)
+			level = level and (field.naval or absf(terrain.surface_height(at.x, at.y) - field.height) < 0.01)
+			level = level and (not field.naval or terrain.surface_height(at.x, at.y) < -8.0)
+		var frame := Transform3D(Basis(Vector3.UP, field.yaw), Vector3(field.at.x, field.height, field.at.y))
+		for runway: int in field.runways:
+			var ways := [PLAN.departure(field.runways, runway, 450.0), PLAN.approach(field.runways, runway, PLAN.holding(field.runways, runway)[-1], Vector3.FORWARD)]
+			for way: Curve3D in ways:
+				for along in range(0, int(way.get_baked_length()), 60):
+					var at: Vector3 = frame * way.sample_baked(along)
+					if at.y > field.height + 25.0:
+						clear = minf(clear, at.y - maxf(terrain.surface_height(at.x, at.z), 0.0))
+	_check("  the ground under every airfield is level, and jets clear the land on their way by %d m" % clear, level and clear > 15.0)
+	terrain.level([])
+	_check("  and it can be put back", range(spots.size()).all(func(i): return terrain.surface_height(spots[i].x, spots[i].y) == before[i]))
 
 
 func _units() -> void:
@@ -335,6 +388,7 @@ func _operation() -> void:
 	group.sector = base
 	await _step_until(func(): return not front.running, 10.0)
 	_check("Taking the headquarters wins the operation", world._won and world.interlude > 0.0 and world.hud.message.begins_with("OPERATION 1 WON"))
+	await _step(1)
 	_check("Every jet has left", world.wings.values().all(func(wing): return wing.flights.all(func(flight): return flight.jets.is_empty())))
 	var income: float = front.commanders[true].income
 	await _step_until(func(): return front.running, 15.0)
@@ -345,7 +399,8 @@ func _operation() -> void:
 		var batch = front._batches[look]
 		batches[look] = batch
 	drawn = front.units.size()
-	_check("Nothing of the first is left", get_tree().get_nodes_in_group("surface").size() == drawn and front.losses[false] == 0)
+	_check("Nothing of the first is left", get_tree().get_nodes_in_group("surface").size() == drawn and front.losses[false] == 0
+		and front.get_children().filter(func(node): return node.get_script() == front.AIRPORT).size() == front.airports.size())
 
 	front.headquarters(false).progress = 1.0
 	_fell(front.headquarters(false).garrison.units)
@@ -422,14 +477,23 @@ func _support() -> void:
 func _air() -> void:
 	await _load("farmland", {"air": "normal"})
 	for side: bool in world.wings:
+		world.wings[side].disband()
 		for flight in world.wings[side].flights:
-			flight.wait = 0.0
+			if flight.is_heavy():
+				flight.wait = 0.0
+			else:
+				world.wings[side]._call_in(flight)
 	await _step(SECOND * 3)
 	var wings: Dictionary = world.wings
-	_check("Both sides fly fighters, attackers and bombers", [false, true].all(func(side): return ["fighter", "attacker", "bomber"].all(func(role): return not wings[side].flying(role).is_empty())))
+	_check("The general calls fighters and attackers of both sides out of nowhere", [false, true].all(func(side): return ["fighter", "attacker"].all(func(role): return not wings[side].flying(role).is_empty())))
+	_check("Bombers have to come from an airport", [false, true].all(func(side): return wings[side].flying("bomber").is_empty() \
+		and wings[side].flights.any(func(flight): return flight.role == "bomber" and flight.state == wings[side].State.GATHERING and not flight.jets.is_empty())))
 	var count: int = world.get_children().filter(func(node): return node is CharacterBody3D).size() - 1
 	_check("%d jets at once are few enough to fly in detail" % count, count <= 24)
 	_check("  at every setting", SETUP.FLIGHTS.values().all(func(flights): return [false, true].reduce(func(sum, side): return sum + flights[side].reduce(func(jets, flight): return jets + flight[2], 0), 0) <= 24))
+	var away: RefCounted = wings[true].flights.filter(func(flight): return flight.role == "bomber")[0]
+	_skip_take_off(wings[true], away)
+	await _step(SECOND * 2)
 	var bombers: RefCounted = wings[true].flights.filter(func(flight): return flight.role == "bomber")[0]
 	_check("Bombers go for a building of the other side", is_instance_valid(bombers.prey) and not bombers.prey.is_enemy and bombers.prey.spec.speed == 0.0)
 	var fighters: RefCounted = wings[false].flights.filter(func(flight): return flight.role == "fighter")[0]
@@ -438,8 +502,8 @@ func _air() -> void:
 	for jet in fighters.jets.duplicate():
 		jet.queue_free()
 	await _step(SECOND * 2)
-	_check("A lost flight is replaced after a while", fighters.jets.is_empty() and fighters.wait > 40.0)
-	fighters.wait = 0.0
+	_check("A lost flight is replaced after a while", fighters.jets.is_empty() and fighters.wait > 40.0 * (wings[false].HOME_WAIT if fighters.from_home else 1.0))
+	wings[false]._call_in(fighters)
 	await _step(SECOND * 2)
 	_check("  from behind the own headquarters", fighters.jets.size() == 3 and fighters.jets[0].global_position.z > front.headquarters(false).at.y)
 
@@ -465,6 +529,555 @@ func _air() -> void:
 	_check("A bomber flight destroys what it aims for, in %.0f s" % took, took < 189.0)
 
 
+## Put a flight that is on the ground into the air, with everybody there.
+func _skip_take_off(wing: RefCounted, flight: RefCounted) -> void:
+	for airport in front.airports_of(wing.is_enemy):
+		for run in airport.movers.duplicate():
+			if flight.jets.has(run.jet):
+				airport._forget(run)
+	var at: Vector3 = front.headquarters(wing.is_enemy).position
+	while not flight.hangar.is_empty():
+		flight.jets.append(world._spawn_ai(flight.level, flight.hangar.pop_front(), Transform3D(Basis.IDENTITY, at), wing.is_enemy))
+	for i in flight.jets.size():
+		var jet: CharacterBody3D = flight.jets[i]
+		jet.run = null
+		jet.set_gear(false)
+		jet.global_transform = Transform3D(Basis.looking_at(Vector3.BACK if wing.is_enemy else Vector3.FORWARD), at + Vector3(90.0 * i, 2600.0, 90.0 * i))
+		jet.speed = minf(200.0, jet._speed_max)
+
+
+## An airport with this many runways in place of the one at the headquarters.
+func _airport(hostile: bool, runways: int) -> Node3D:
+	var old: Node3D = front.airports_of(hostile).filter(func(airport): return airport.sector == front.headquarters(hostile))[0]
+	var field := WAR_MAP.Airfield.new()
+	field.at = Vector2(old.position.x, old.position.z)
+	field.height = old.position.y
+	field.yaw = old.rotation.y
+	field.runways = runways
+	var airport: Node3D = front.AIRPORT.new()
+	airport.setup(front, old.sector, field)
+	front.airports[front.airports.find(old)] = airport
+	old.close()
+	front.add_child(airport)
+	airport._guest_in = INF
+	return airport
+
+
+func _quiet() -> void:
+	for airport in front.airports:
+		airport._guest_in = INF
+	for unit in front.units:
+		if unit.defense:
+			unit.defense.set_physics_process(false)
+
+
+func _losses() -> void:
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	var wing: RefCounted = world.wings[false]
+	wing.add_flight("fighter", ["f15c", "f15c", "f15c"], PILOT.Difficulty.PILOT)
+	wing.add_flight("fighter", ["f15c", "f15c", "f15c"], PILOT.Difficulty.ACE)
+	for flight in wing.flights:
+		wing._call_in(flight)
+		await _step(2)
+		flight.jets[2].invulnerable = 0.0
+		flight.jets[2].take_damage(99.0)
+	await _step(SECOND * 3)
+	_check("Two are left of each flight", wing.flights.all(func(flight): return flight.jets.size() == 2))
+	var took := await _step_until(func(): return wing.flights[0].jets.size() == 3, 80.0)
+	_check("The general makes up for the loss out of nowhere after %.0f s" % took, wing.flights[0].jets.size() == 3 and took > 20.0 and wing.flights[0].squad.members.size() == 3)
+	_check("  but not among Aces", wing.flights[1].jets.size() == 2)
+	# Jets that leave are nobody's target any more.
+	var enemy: CharacterBody3D = world._spawn_ai(PILOT.Difficulty.PILOT, "mig29a", Transform3D(Basis.IDENTITY, world.jet.global_position + Vector3(0, 0, -2000)), true)
+	await _step(2)
+	world.jet.targeting.track(enemy)
+	world.dismiss(enemy)
+	_check("A jet that parks is no longer anybody's target", world.jet.targeting.tracked == null or world.jet.targeting.tracked != enemy)
+
+
+func _airports() -> void:
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	_check("Airports belong to the side that holds their sector", front.airports.size() >= 2 and front.airports.all(func(airport): return airport.is_enemy == airport.sector.is_enemy))
+	var base: RefCounted = front.airports[0].sector
+	var was: bool = base.is_enemy
+	base.is_enemy = not was
+	_check("  and change hands with it", front.airports_of(not was).has(front.airports[0]))
+	base.is_enemy = was
+	base.contested = true
+	_check("  and are closed while the enemy is there", not front.airports[0].is_open())
+	base.contested = false
+	for runways in range(1, 5):
+		var airport := _airport(false, runways)
+		var granted := 0
+		for i in 5:
+			var run := RUN.new(airport, world._spawn_ai(2, "f15c", Transform3D(Basis.IDENTITY, Vector3(0, 4000 + i * 200, 0)), false))
+			granted += 1 if airport.claim(run) >= 0 else 0
+			run.jet.queue_free()
+		var mine: int = airport.claim_for_player()
+		if runways == 1:
+			_check("A single runway is shared, so the player has to wait for it", granted == 1 and mine == -1 and airport.player_waits)
+			airport._holders.fill(null)
+			var run := RUN.new(airport, world._spawn_ai(2, "f15c", Transform3D(Basis.IDENTITY, Vector3(0, 4000, 0)), false))
+			_check("  but is next", airport.claim(run) == -1 and airport.claim_for_player() == 0 and airport.claim(run) == -1)
+			airport.release(world.jet)
+			_check("  and gives it back", airport.claim(run) == 0)
+			run.jet.queue_free()
+		else:
+			_check("Of %d runways, AI jets use %d and one is always free for the player" % [runways, granted], granted == runways - 1 and mine == runways - 1)
+		airport._holders.fill(null)
+		await _step(2)
+
+
+func _traffic() -> void:
+	await _round_trip("f15c", 1)
+
+
+func _traffic_bomber() -> void:
+	await _round_trip("b29", 2)
+
+
+func _traffic_attacker() -> void:
+	await _round_trip("a10c", 1)
+
+
+## From a hangar into the air and back.
+func _round_trip(id: String, runways: int) -> void:
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	var airport := _airport(false, runways)
+	await _step(2)
+	var jet: CharacterBody3D = airport.launch(PILOT.Difficulty.PILOT, id)
+	var run: RefCounted = airport.movers[0]
+	await _step(5)
+	var wheels: float = jet.global_position.y + jet.model.wheel_height() - airport.global_position.y
+	_check("%s starts to roll from a stand" % jet.short_name, jet.speed < 1.0)
+	_check("%s stands in its hangar on its wheels" % jet.short_name, jet.gear_down and absf(wheels) < 0.05 and airport.to_local(jet.global_position).distance_to(PLAN.hangar(airport.runways, 0)) < 12.0)
+	var seen := {}
+	var on_paving := true
+	var steady := true
+	var last: Vector3 = jet.global_position
+	var took := 0.0
+	while jet.run and took < 200.0:
+		seen[run.phase] = true
+		if run.on_ground() and run.phase != run.Phase.TAKE_OFF:
+			on_paving = on_paving and absf(jet.global_position.y + jet.model.wheel_height() - airport.global_position.y) < 0.05
+		await _step(1)
+		took += 1.0 / SECOND
+		steady = steady and is_instance_valid(jet) and jet.global_position.distance_to(last) < maxf(jet.speed, 5.0) / SECOND * 1.6
+		last = jet.global_position
+	_check("  it taxies to the runway, lines up and takes off in %.0f s" % took, seen.size() == 4 and on_paving and steady and jet.run == null and not jet.dead)
+	_check("  and is %d m up at %d km/h with its gear in" % [jet.global_position.y - airport.global_position.y, jet.get_speed_kph()], jet.global_position.y - airport.global_position.y > 150.0
+		and not jet.gear_down and jet.speed > jet._stall_speed * 1.3)
+	_check("  the runway is free again", airport.holder(0) == null and airport.movers.is_empty() and airport.has_room())
+	await _step(SECOND * 12)
+	_check("  its pilot flies on", is_instance_valid(jet) and not jet.dead and not jet.stalling)
+
+	jet.pilot.follow_route(airport.holding(), 800.0, 0.0, true)
+	took = await _step_until(func(): return not is_instance_valid(jet) or jet.dead or airport.accept(jet), 260.0)
+	_check("  it comes back and gets the runway after %.0f s" % took, is_instance_valid(jet) and jet.run != null and airport.holder(0) == jet.run)
+	run = jet.run
+	seen = {}
+	var touched := INF
+	steady = true
+	last = jet.global_position
+	took = 0.0
+	while is_instance_valid(jet) and took < 220.0:
+		if run.phase == run.Phase.TAXI_IN and touched == INF:
+			touched = jet.speed
+		steady = steady and jet.global_position.distance_to(last) < maxf(jet.speed, 5.0) / SECOND * 1.6
+		last = jet.global_position
+		await _step(1)
+		took += 1.0 / SECOND
+	_check("  lands at %d km/h and taxies into a hangar in %.0f s" % [touched * 3.6, took], steady and touched < run._touch_speed * 1.15 and airport.housed == 1 and airport.holder(0) == null)
+
+
+## Many at once, a loss on the ground, and visitors.
+func _crowd() -> void:
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	var airport := _airport(true, 3)
+	await _step(2)
+	for i in 6:
+		airport.launch(PILOT.Difficulty.PILOT, "mig29a")
+	_check("Six hangars are full with six jets", not airport.has_room() and airport.launch(PILOT.Difficulty.PILOT, "mig29a") == null)
+	var closest := INF
+	var jets: Array = airport.movers.map(func(run): return run.jet)
+	var both := false
+	var took := 0.0
+	while not airport.movers.is_empty() and took < 260.0:
+		both = both or (airport.holder(0) != null and airport.holder(1) != null)
+		for a in airport.movers:
+			for b in airport.movers:
+				if a != b and a.is_taxiing() and b.is_taxiing():
+					var gap: float = a.jet.global_position.distance_to(b.jet.global_position)
+					closest = minf(closest, gap)
+		_check_quietly(airport.holder(2) == null, "the player's runway was used")
+		await _step(6)
+		took += 0.1
+	_check("All take off one after another in %.0f s, on both runways for them" % took, both and airport.movers.is_empty() and jets.all(func(jet): return is_instance_valid(jet) and not jet.dead))
+	_check("  and never come closer than %d m on the taxiway" % closest, closest > 30.0)
+	# One that is shot on the ground.
+	for jet in jets:
+		jet.queue_free()
+	var victim: CharacterBody3D = airport.launch(PILOT.Difficulty.PILOT, "mig29a")
+	await _step(SECOND * 6)
+	victim.take_damage(99.0)
+	await _step(SECOND)
+	_check("A jet can be destroyed on the taxiway, which clears the way", airport.movers.is_empty() and airport.has_room() and airport.holder(0) == null)
+	# Visitors for a player who watches.
+	airport = _airport(false, 2)
+	world.jet.global_position = airport.global_position + Vector3(0.0, 900.0, 0.0)
+	airport._guest_in = 0.0
+	await _step(3)
+	for i in 6:
+		airport._guest_in = 0.0
+		await _step(3)
+	_check("While the player is near, others land or take off", not airport.movers.is_empty() and airport.movers.size() <= airport.GUEST_MOVERS)
+
+
+func _check_quietly(fine: bool, complaint: String) -> void:
+	if not fine:
+		_check(complaint, false)
+
+
+func _gather() -> void:
+	await _load("farmland", {"skill": "ACE"})
+	await _peace()
+	_quiet()
+	var wing: RefCounted = world.wings[true]
+	wing.add_flight("fighter", ["mig29a", "mig29a", "mig29a"], PILOT.Difficulty.ACE)
+	wing.add_flight("bomber", ["b29", "b29"], PILOT.Difficulty.PILOT)
+	wing.add_flight("fighter", ["mig29a"], PILOT.Difficulty.PILOT)
+	var aces: RefCounted = wing.flights[0]
+	_check("Aces, Devils and bombers need an airport, others do not", aces.is_heavy() and wing.flights[1].is_heavy() and not wing.flights[2].is_heavy())
+	wing.flights.resize(1)
+	for airport in front.airports_of(true):
+		airport.sector.contested = true
+	wing._launch(aces)
+	_check("Without an open one they stay on the ground", aces.state == wing.State.WAITING and aces.jets.is_empty())
+	for airport in front.airports_of(true):
+		airport.sector.contested = false
+	wing._launch(aces)
+	_check("They start in their hangars", aces.state == wing.State.GATHERING and aces.jets.size() == 3 and aces.jets.all(func(jet): return jet.run != null))
+	await _step_until(func(): return wing.flying("fighter").size() == 1, 200.0)
+	await _step(SECOND * 8)
+	var first: CharacterBody3D = wing.flying("fighter")[0]
+	_check("The first one up waits for the others", aces.state == wing.State.GATHERING)
+	var farthest := 0.0
+	var took := 0.0
+	while aces.state == wing.State.GATHERING and took < 300.0:
+		farthest = maxf(farthest, Vector2(first.global_position.x - aces.airport.position.x, first.global_position.z - aces.airport.position.z).length())
+		await _step(6)
+		took += 0.1
+	_check("  circling within %.1f km of the airport" % (farthest * 0.001), farthest < 7500.0)
+	_check("They leave together, %.0f s later" % took, aces.state == wing.State.FLYING and aces.jets.size() == 3 and aces.squad.members.size() == 3
+		and aces.jets.all(func(jet): return jet.run == null and jet.global_position.distance_to(aces.jets[0].global_position) < 2700.0))
+	# Home again.
+	aces.sortie = 0.0
+	await _step_until(func(): return aces.state == wing.State.RETURNING, 20.0)
+	_check("After a while in the air they go home", aces.state == wing.State.RETURNING and aces.squad == null)
+	took = await _step_until(func(): return aces.state == wing.State.WAITING, 420.0)
+	_check("  land one by one within %.0f s, and get ready for the next sortie" % took, aces.state == wing.State.WAITING and aces.wait <= wing.TURNAROUND.y and aces.jets.is_empty())
+
+	# The general cannot wait.
+	wing._launch(aces)
+	await _step_until(func(): return wing.flying("fighter").size() == 1, 200.0)
+	var general: RefCounted = front.commanders[true]
+	_check("The general is in no hurry by itself", not general.needs_haste())
+	general._push_until = INF
+	await _step(SECOND * 2)
+	_check("  but sends them off early if it has to", general.needs_haste() and aces.state == wing.State.FLYING and wing.flying("fighter").size() < 3)
+	took = await _step_until(func(): return wing.flying("fighter").size() == 3 and aces.squad.members.size() == 3, 150.0)
+	_check("  and the rest follow", aces.squad.members.size() == 3)
+	general._push_until = -INF
+	front.headquarters(true).contested = true
+	_check("An enemy in the headquarters is reason enough", general.needs_haste())
+	front.headquarters(true).contested = false
+
+
+func _press_pad(button: JoyButton) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+		await _step(2)
+
+
+## Put the jet somewhere seen from an airport, flying along the runway.
+func _on_final(airport: Node3D, at: Vector3, speed: float, turned := false) -> void:
+	var jet: CharacterBody3D = world.jet
+	jet.global_transform = airport.global_transform * Transform3D(Basis(Vector3.UP, PI if turned else 0.0), at)
+	jet.speed = speed
+	jet._update_velocity()
+
+
+func _landing() -> void:
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	var jet: CharacterBody3D = world.jet
+	var landing: Node = world.landing
+	for action: String in ["pitch_up", "pitch_down", "roll_left", "roll_right"]:
+		_check_quietly(not InputMap.action_get_events(action).any(func(event): return event is InputEventJoypadButton), "the D-pad still steers")
+	_check("The D-pad has the radio below and the gear above", InputMap.action_has_event("radio_menu", Settings._btn(JOY_BUTTON_DPAD_DOWN)) and InputMap.action_has_event("landing_gear", Settings._btn(JOY_BUTTON_DPAD_UP)))
+	var airport := _airport(false, 3)
+	for other in front.airports_of(false).duplicate():
+		if other != airport:
+			front.airports.erase(other)
+			other.close()
+	await _step(2)
+	_on_final(airport, Vector3(0.0, 800.0, 20000.0), 200.0)
+	await _press_pad(JOY_BUTTON_DPAD_UP)
+	_check("Without clearance the gear stays up", not jet.gear_down and world.hud.message.contains("REQUEST LANDING"))
+	await _press_pad(JOY_BUTTON_DPAD_DOWN)
+	_check("D-pad down opens the radio", world.radio_menu.is_open)
+	await _press_pad(JOY_BUTTON_DPAD_UP)
+	_check("  where up asks for a runway, and gets the free one", not world.radio_menu.is_open and landing.state == landing.State.CLEARED and landing.runway == 2 and airport.holder(2) == jet)
+	await _step(2)
+	_check("The HUD leads to it", world.hud.waypoint != null and world.hud.waypoint.distance_to(landing.aim_point()) < 1.0 and world.hud.waypoint_title.begins_with("RUNWAY 3"))
+	await _press_pad(JOY_BUTTON_DPAD_UP)
+	_check("Far from the airfield the gear stays up", not jet.gear_down and world.hud.message.contains("TOO FAR"))
+	_on_final(airport, Vector3(0.0, 500.0, 5000.0), 260.0)
+	await _press_pad(JOY_BUTTON_DPAD_UP)
+	_check("  and above 800 km/h too", not jet.gear_down and world.hud.message.contains("800"))
+	jet.speed = 800.0 / 3.6
+	await _press_pad(JOY_BUTTON_DPAD_UP)
+	_check("At 800 km/h it comes down", jet.gear_down and jet.model._gear_down.visible and landing.state == landing.State.CLEARED)
+	await _press_pad(JOY_BUTTON_DPAD_UP)
+	_check("Raising it cancels the landing", not jet.gear_down and landing.state == landing.State.NONE and airport.holder(2) == null)
+	await _press_pad(JOY_BUTTON_DPAD_UP)
+	_check("  and it stays up until the next request", not jet.gear_down)
+	landing.request()
+	landing.toggle_gear()
+	_check("  after which it works again", jet.gear_down)
+
+	# As fast as it goes, and then as steep.
+	jet.set_physics_process(true)
+	_on_final(airport, Vector3(0.0, 3500.0, 7000.0), 210.0)
+	Input.action_press("throttle_up")
+	await _step(SECOND * 6)
+	var level_speed: float = jet.speed
+	jet.global_basis = Basis.looking_at(Vector3(0.0, -1.0, -0.6))
+	await _step(SECOND * 3)
+	Input.action_release("throttle_up")
+	_check("With the gear down no jet passes 800 km/h, with full throttle (%d) or in a dive (%d)" % [level_speed * 3.6, jet.speed * 3.6], level_speed > 215.0 and level_speed < 222.5 and jet.speed < 222.5)
+	_check("Flaps let it fly slower", jet._stall_speed < jet.aircraft_spec.flight_profile.stall_speed * 0.8)
+
+	# Touching down for real, from either side.
+	for turned: bool in [false, true]:
+		var way := -1.0 if turned else 1.0
+		if landing.state != landing.State.CLEARED:
+			landing.request()
+		_on_final(airport, Vector3(PLAN.runway_x(3, 2), 40.0, 900.0 * way), 110.0, turned)
+		if not jet.gear_down:
+			landing.toggle_gear()
+		jet.health = 3.0
+		jet.invulnerable = 0.0
+		jet.global_basis = jet.global_basis * Basis(Vector3.RIGHT, -0.08)
+		var took := await _step_until(func(): return landing.state == landing.State.ROLLING or jet.dead, 15.0)
+		_check("The jet touches down %s after %.0f s" % ["from the other side" if turned else "on its runway", took], landing.state == landing.State.ROLLING and not jet.dead)
+		await _step_until(func(): return landing.state == landing.State.PARKED, 4.0)
+		_check("  the view fades out, and the jet stands at the base", landing.state == landing.State.PARKED and jet.speed == 0.0 and not world.hud.visible and landing.screen.is_open())
+		await _step(SECOND * 2)
+		_check("  the view is back, and nothing is repaired before the choice", landing.screen.darkness == 0.0 and jet.health == 3.0 and airport.holder(2) == null)
+		landing.screen.service_button.pressed.emit()
+		await _step(SECOND * 2)
+		_check("  it fades out again for the repairs", landing.state == landing.State.WORKING and landing.screen.darkness == 1.0)
+		await _step_until(func(): return landing.state == landing.State.READY, 5.0)
+		await _step(SECOND * 2)
+		var here: Vector3 = airport.to_local(jet.global_position)
+		_check("  and the jet is ready on the runway, repaired and rearmed", landing.state == landing.State.READY and landing.screen.darkness == 0.0 and jet.health == jet.max_health and world.hud.visible
+			and absf(here.x - PLAN.runway_x(3, 2)) < 1.0 and absf(here.z - PLAN.LINE_UP) < 1.0 and jet.speed == 0.0 and airport.holder(2) == jet)
+		Input.action_press("throttle_up")
+		took = await _step_until(func(): return landing.state == landing.State.DEPARTING, 20.0)
+		_check("  full throttle takes it into the air in %.0f s" % took, landing.state == landing.State.DEPARTING and jet.gear_down)
+		if turned:
+			await _press_pad(JOY_BUTTON_DPAD_UP)
+			_check("  the player may raise the gear at once", not jet.gear_down and landing.state == landing.State.NONE)
+		await _step(SECOND * 3)
+		Input.action_release("throttle_up")
+		_check("  the jet climbs away", jet.run == null and not jet.dead and jet.get_altitude_m() > airport.position.y + 10.0)
+		_check("  with its gear up by itself, and the runway is free", not jet.gear_down and landing.state == landing.State.NONE and airport.holder(2) == null)
+
+	# What goes wrong.
+	landing.request()
+	_on_final(airport, Vector3(PLAN.runway_x(3, 2), 30.0, 600.0), 110.0)
+	jet.invulnerable = 0.0
+	jet.global_basis = jet.global_basis * Basis(Vector3.RIGHT, -0.2)
+	await _step_until(func(): return jet.dead, 6.0)
+	_check("Without the gear a landing is a crash", jet.dead)
+	await _step(2)
+	_check("  which gives the runway back", landing.state == landing.State.NONE and airport.holder(2) == null)
+	jet.respawn()
+	jet.set_physics_process(false)
+	jet.invulnerable = INF
+	landing.request()
+	jet.set_gear(true)
+	airport.sector.contested = true
+	await _step(2)
+	_check("An airport under attack cancels the landing, and the gear comes up", landing.state == landing.State.NONE and not jet.gear_down)
+	landing.request()
+	_check("  and with all of them closed there is no clearance", landing.state == landing.State.NONE)
+	airport.sector.contested = false
+
+	# A single runway.
+	airport = _airport(false, 1)
+	await _step(2)
+	var user: CharacterBody3D = airport.launch(PILOT.Difficulty.PILOT, "f15c")
+	await _step_until(func(): return airport.holder(0) != null, 120.0)
+	landing.request()
+	_check("With one runway in use the player has to wait", landing.state == landing.State.WAITING and airport.player_waits)
+	await _step(2)
+	_check("  and the HUD says so", world.hud.waypoint_title.begins_with("HOLD"))
+	var took := await _step_until(func(): return landing.state == landing.State.CLEARED, 90.0)
+	_check("  until it is free, %.0f s later" % took, landing.state == landing.State.CLEARED and airport.holder(0) == jet and not user.dead)
+	# The operation ends while the player is at the base.
+	landing._touch_down()
+	await _step_until(func(): return landing.state == landing.State.PARKED, 4.0)
+	var spot: Vector3 = jet.global_position
+	world._on_decided(true)
+	front.running = false
+	world.interlude = 0.1
+	await _step(SECOND)
+	_check("The next operation starts in the air, wherever the player was", landing.state == landing.State.NONE and jet.run == null and not landing.screen.is_open() and landing.screen.darkness == 0.0
+		and world.hud.visible and jet.global_position.distance_to(spot) > 300.0 and not jet.gear_down and front.running)
+
+
+func _service() -> void:
+	var complete := true
+	var most := 0
+	for schemes: Array in AIRCRAFT.by_type().values():
+		for spec: Dictionary in schemes:
+			var list := AIRCRAFT.specials(spec)
+			var names := {}
+			for rules in list:
+				names[rules.name] = true
+				complete = complete and rules.has_all(AIRCRAFT.SPECIAL.keys()) and rules.rounds > 0 and not rules.text.is_empty()
+			complete = complete and list.size() == 3 and names.size() == 3 and list[0].code == AIRCRAFT.special(spec).code
+			most = maxi(most, list.size())
+	_check("Every aircraft has %d special weapons to choose from, its own first" % most, complete)
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	var jet: CharacterBody3D = world.jet
+	var landing: Node = world.landing
+	var airport := _airport(false, 2)
+	await _step(2)
+	jet.set_physics_process(true)
+	landing.airport = airport
+	landing.runway = airport.claim_for_player()
+	_on_final(airport, Vector3(PLAN.runway_x(2, 1), 3.0, 500.0), 100.0)
+	jet.set_gear(true)
+	landing._touch_down()
+	await _step_until(func(): return landing.state == landing.State.PARKED, 4.0)
+	await _step(SECOND * 2)
+	var screen: CanvasLayer = landing.screen
+	_check("The first choice is repair and rearm", screen.service_button.has_focus() and not screen._change.visible)
+	screen.change_button.pressed.emit()
+	await _step(2)
+	_check("The second opens the list of aircraft", screen._change.visible and screen.type_choice.has_focus() and screen.type_choice.text == "F-35A" and screen.type_choice.choices.size() == 7)
+	screen.type_choice.chosen.emit(screen.type_choice.choices.find("F-14A"))
+	await _step_until(func(): return jet.aircraft_spec.id == "f14a", 120.0) # Loading takes real time.
+	_check("The chosen one rolls onto the stand", jet.aircraft_spec.id == "f14a" and jet.gear_down and absf(jet.global_position.y + jet.model.wheel_height() - airport.global_position.y) < 0.05 and jet.speed == 0.0)
+	screen.paint_choice.chosen.emit(1)
+	await _step_until(func(): return jet.aircraft_spec.id == "f14a_sundown", 120.0)
+	_check("  in either paint", jet.aircraft_spec.id == "f14a_sundown")
+	screen._close_change()
+	await _step_until(func(): return jet.aircraft_spec.id == "f35a", 120.0)
+	_check("Going back brings the old one back", jet.aircraft_spec.id == "f35a" and Settings.selected_aircraft == "f35a")
+	screen.change_button.pressed.emit()
+	screen.type_choice.chosen.emit(screen.type_choice.choices.find("A-10C"))
+	screen.weapon_choice.chosen.emit(1)
+	_check("The weapons are those of the chosen aircraft", screen.weapon_choice.text == "HYDRA 70 ROCKETS")
+	screen.go_button.pressed.emit()
+	await _step_until(func(): return landing.state == landing.State.READY, 8.0)
+	_check("The player goes on in it, with that weapon and full stocks", jet.aircraft_spec.id == "a10c" and jet.special.rules.code == "RKT" and jet.special.ammo == 224 and jet.health == jet.max_health
+		and jet.max_health == 30.0 and Settings.selected_aircraft == "a10c")
+	Input.action_press("throttle_up")
+	await _step_until(func(): return landing.state == landing.State.DEPARTING, 20.0)
+	await _step(SECOND * 4)
+	Input.action_release("throttle_up")
+	_check("  and it flies", not jet.dead and not jet.stalling and jet.global_position.y > airport.position.y + 15.0)
+	jet.respawn()
+	_check("A crash later changes neither", jet.aircraft_spec.id == "a10c" and jet.special.rules.code == "RKT" and not jet.gear_down)
+	Settings.selected_aircraft = "f35a"
+
+
+func _radio() -> void:
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	var jet: CharacterBody3D = world.jet
+	var wing: RefCounted = world.wings[false]
+	wing.add_flight("fighter", ["f15c", "f15c"], PILOT.Difficulty.PILOT)
+	wing.add_flight("attacker", ["a10c"], PILOT.Difficulty.PILOT)
+	for flight in wing.flights:
+		wing._call_in(flight)
+	var fighters: RefCounted = wing.flights[0]
+	await _step(3)
+	world.radio.clear()
+	jet.global_position = Vector3(6000.0, 2500.0, 3000.0)
+	await _press_pad(JOY_BUTTON_DPAD_DOWN)
+	await _press_pad(JOY_BUTTON_DPAD_LEFT)
+	await _step(SECOND * 2)
+	_check("Left on the radio calls fighters to the player", fighters.cover > 90.0 and fighters.squad.station.distance_to(jet.global_position) < 200.0 and world.radio.on_air != null and world.radio.on_air.speaker == fighters.title)
+	var far: float = fighters.jets[0].global_position.distance_to(jet.global_position)
+	await _step(SECOND * 15)
+	_check("  and they come", fighters.jets[0].global_position.distance_to(jet.global_position) < far - 1500.0)
+	var bandit: CharacterBody3D = world._spawn_ai(PILOT.Difficulty.NOVICE, "mig21bis", Transform3D(Basis.IDENTITY, jet.global_position + Vector3(0, 300, -5000)), true)
+	await _step(2)
+	jet.targeting.tracked = bandit
+	world.radio_call("attack")
+	await _step(SECOND * 2)
+	_check("Right sends them after the target of the player", fighters.mark == bandit and fighters.jets.all(func(other): return other.pilot.order == PILOT.Order.ATTACK and other.pilot.subject == bandit))
+	bandit.take_damage(99.0)
+	await _step(SECOND * 2)
+	_check("  until it is gone", fighters.mark == null and fighters.jets.all(func(other): return other.pilot.order != PILOT.Order.ATTACK))
+	var tank: Node3D = front._raise("tank", true, front.headquarters(true).at + Vector2(900, 0), 0.0)
+	await _step(1)
+	jet.targeting.tracked = tank
+	world.radio_call("attack")
+	_check("Ground targets are for the attackers", wing.flights[1].mark == tank)
+	await _press_pad(JOY_BUTTON_DPAD_DOWN)
+	await _press_pad(JOY_BUTTON_DPAD_DOWN)
+	_check("Down closes the radio again", not world.radio_menu.is_open)
+	await _press_pad(JOY_BUTTON_DPAD_DOWN)
+	await _step(SECOND * 8)
+	_check("  and so does waiting", not world.radio_menu.is_open)
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_B
+	key.pressed = true
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	await _step(2)
+	_check("B opens it on the keyboard", world.radio_menu.is_open and world.radio_menu._title("land").begins_with("REQUEST LANDING"))
+	world.radio_menu.close()
+	# The hint.
+	world.landing._hint_in = 100.0
+	world.landing._hint_left = 0.0
+	await _step(2)
+	world.landing._hint_in = 0.0
+	await _step(2)
+	_check("The player hears of the airfields once", world.landing.hint.contains("request landing at"))
+	world.landing._hint_left = 0.0
+	world.landing._hint_in = 0.0
+	await _step(5)
+	_check("  but is not told to land again without a reason", world.landing.hint.is_empty())
+	jet.health = jet.max_health * 0.3
+	world.landing._hint_in = 0.0
+	await _step(2)
+	_check("A worn jet gets a hint to call the nearest airfield", world.landing.hint.contains("request landing at"))
+	await _step(SECOND * 10)
+	_check("  which goes away by itself", world.landing.hint.is_empty())
+
+
 func _player() -> void:
 	await _load("highlands")
 	var jet: CharacterBody3D = world.jet
@@ -473,24 +1086,6 @@ func _player() -> void:
 	_check("The player starts behind the own headquarters, facing the enemy", Vector2(jet.global_position.x, jet.global_position.z).distance_to(home.at) < 4000.0
 		and (-jet.global_basis.z).angle_to(Vector3(toward.x, 0.0, toward.z)) < 0.35)
 	_check("  well above the ground", jet.global_position.y > world.terrain.clearance_height(jet.global_position.x, jet.global_position.z) + 500.0)
-	world._service_in = 0.0
-	jet.invulnerable = 0.0
-	jet.health = 1.0
-	jet.global_position = home.position + Vector3.UP * 3000.0
-	world._serve_player()
-	var high: bool = jet.health == 1.0
-	jet.global_position = home.position + Vector3.UP * 600.0
-	home.contested = true
-	world._serve_player()
-	var contested: bool = jet.health == 1.0
-	home.contested = false
-	world._serve_player()
-	_check("A low pass over a quiet base repairs the jet", high and contested and jet.health == jet.max_health)
-	jet.health = 1.0
-	world._serve_player()
-	_check("  but not twice in a row", jet.health == 1.0)
-	jet.invulnerable = INF
-
 	# Hundreds of units must not get in the way of finding a jet.
 	_check("Distant ground units are left to their groups", world.hud.area_map.contacts().all(func(contact): return contact[3].is_aircraft))
 	var enemy: RefCounted = front.headquarters(true)

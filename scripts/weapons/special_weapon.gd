@@ -60,7 +60,12 @@ func _ready() -> void:
 
 
 func mount(spec: Dictionary) -> void:
-	rules = CATALOG.special(spec)
+	mount_rules(CATALOG.special(spec))
+
+
+## One of CATALOG.specials().
+func mount_rules(new_rules: Dictionary) -> void:
+	rules = new_rules
 	_reloads.resize(rules.rails)
 	refill()
 

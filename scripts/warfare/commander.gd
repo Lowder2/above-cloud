@@ -23,6 +23,9 @@ const PLAN_TIME := 200.0 # Seconds before a post may look for another target.
 const CROWD := 2600.0 # Metres that each group already at a post makes it look farther away.
 const THREAT_RANGE := 3600.0
 const GATHERED := 1500.0 # A group this close to its sector has arrived.
+## Squadrons that gather over their airfield are sent off early if the enemy has come this far with
+## taking a sector, and always if that is the headquarters.
+const ALARM := 0.35
 const VALUES := {"headquarters": 1.1, "base": 1.5, "factory": 1.6, "strongpoint": 1.0, "harbor": 1.1, "platform": 1.0}
 
 var front: Node3D
@@ -94,6 +97,13 @@ func _limit(naval: bool) -> int:
 
 func is_pushing() -> bool:
 	return front.battle.now < _push_until
+
+
+## Whether jets have to go now, even if their squadron is not complete: for a push of the army, and
+## when a sector is about to fall. Then flights also come from elsewhere instead of an airfield.
+func needs_haste() -> bool:
+	return is_pushing() or front.sectors_of(is_enemy).any(func(sector): return sector.contested \
+		and (sector.progress > ALARM or sector == front.headquarters(is_enemy)))
 
 
 func step(delta: float) -> void:

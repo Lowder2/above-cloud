@@ -59,6 +59,7 @@ const GEAR_UP := "gear_up"
 var aircraft_spec: Dictionary = {}
 var _gear_down: Node3D
 var _gear_up: Node3D
+var _plain_gear := false # Made here, since the model has none.
 
 var _model_root: Node3D
 var _loaded_ok := false
@@ -297,14 +298,57 @@ func clear_bullet_holes() -> void:
 
 
 func has_gear() -> bool:
-	return _gear_down != null
+	return _gear_down != null and not _plain_gear
 
 
 func lower_gear(down: bool) -> void:
+	if down and _gear_down == null and _loaded_ok:
+		_build_plain_gear()
 	if _gear_down:
 		_gear_down.visible = down
 	if _gear_up:
 		_gear_up.visible = not down
+
+
+## Simple legs and wheels for a model without any, such as the B-29.
+func _build_plain_gear() -> void:
+	_plain_gear = true
+	_gear_down = Node3D.new()
+	_gear_down.name = "PlainGear"
+	add_child(_gear_down)
+	var nozzles: Array = aircraft_spec.get("exhaust_offsets", [])
+	var side: float = nozzles.reduce(func(least, at): return minf(least, absf(at.x)), 4.3) if nozzles else 2.0
+	var length: float = aircraft_spec.collision_size.z
+	var belly: float = aircraft_spec.collision_offset.y - aircraft_spec.collision_size.y * 0.5
+	var ground := belly - 2.1
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.42, 0.44, 0.46)
+	metal.roughness = 0.5
+	var rubber := StandardMaterial3D.new()
+	rubber.albedo_color = Color(0.03, 0.03, 0.03)
+	for spot: Vector3 in [Vector3(0.0, 0.52, -length * 0.3), Vector3(side, 0.72, 0.8), Vector3(-side, 0.72, 0.8)]:
+		var leg := CylinderMesh.new()
+		leg.top_radius = 0.16
+		leg.bottom_radius = 0.16
+		leg.height = 0.6 - ground - spot.y
+		leg.material = metal
+		_add_gear_part(leg, Vector3(spot.x, ground + spot.y + leg.height * 0.5, spot.z), 0.0)
+		for twin: float in [-0.42, 0.42]:
+			var wheel := CylinderMesh.new()
+			wheel.top_radius = spot.y
+			wheel.bottom_radius = spot.y
+			wheel.height = 0.4
+			wheel.radial_segments = 20
+			wheel.material = rubber
+			_add_gear_part(wheel, Vector3(spot.x + twin, ground + spot.y, spot.z), PI * 0.5)
+
+
+func _add_gear_part(mesh: Mesh, at: Vector3, turn: float) -> void:
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.position = at
+	part.rotation.z = turn
+	_gear_down.add_child(part)
 
 
 ## The height of the ground under the wheels, in the aircraft's space.

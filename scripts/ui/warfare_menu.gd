@@ -12,7 +12,7 @@ const BRIEFING := [
 	["CONQUER", "Both armies advance from sector to sector. Ground troops capture a place once its garrison is gone, and the side that takes the enemy headquarters wins the operation."],
 	["SUPPORT", "Groups under pressure dig in and call for you. Pick a call with T and help them out: tanks in the open, jets overhead, or a bunker that needs bombs."],
 	["STRIKE", "Bases raise new groups and factories pay for them. Bombed ones are out of action until they are rebuilt, so hit the enemy's and guard your own."],
-	["REARM", "Fly low over one of your bases to repair and rearm."],
+	["REARM", "Call the nearest airfield on the radio, with B or D-pad down, and land there. The crew repairs and rearms your jet, or gives you another one."],
 ]
 
 var choices := {} # Option ID to its button.

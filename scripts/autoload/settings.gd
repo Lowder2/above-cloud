@@ -87,14 +87,15 @@ func _register_actions() -> void:
 	# LT/RT (L2/R2): analog airbrake / throttle & afterburner
 	# LT and RT together (L2+R2): AoA limiter off, read in jet_controller.gd
 	# A: cannon, B: selected missile, X: switch between missiles and special weapon, Y: target camera, LSB/L3: flares, RSB/R3: area map
+	# D-pad down: radio to the team, D-pad up: landing gear. While the radio menu is open, the D-pad chooses, see radio_menu.gd
 	# Select/View: camera view, or respawn after a crash
 	var bindings := {
 		"ui_accept": [_btn(JOY_BUTTON_A)],
 		"ui_cancel": [_btn(JOY_BUTTON_B)],
-		"pitch_up": [_key(KEY_S), _key(KEY_DOWN), _axis(JOY_AXIS_LEFT_Y, 1.0), _btn(JOY_BUTTON_DPAD_DOWN)],
-		"pitch_down": [_key(KEY_W), _key(KEY_UP), _axis(JOY_AXIS_LEFT_Y, -1.0), _btn(JOY_BUTTON_DPAD_UP)],
-		"roll_left": [_key(KEY_A), _key(KEY_LEFT), _axis(JOY_AXIS_LEFT_X, -1.0), _btn(JOY_BUTTON_DPAD_LEFT)],
-		"roll_right": [_key(KEY_D), _key(KEY_RIGHT), _axis(JOY_AXIS_LEFT_X, 1.0), _btn(JOY_BUTTON_DPAD_RIGHT)],
+		"pitch_up": [_key(KEY_S), _key(KEY_DOWN), _axis(JOY_AXIS_LEFT_Y, 1.0)],
+		"pitch_down": [_key(KEY_W), _key(KEY_UP), _axis(JOY_AXIS_LEFT_Y, -1.0)],
+		"roll_left": [_key(KEY_A), _key(KEY_LEFT), _axis(JOY_AXIS_LEFT_X, -1.0)],
+		"roll_right": [_key(KEY_D), _key(KEY_RIGHT), _axis(JOY_AXIS_LEFT_X, 1.0)],
 		"yaw_left": [_key(KEY_Q), _btn(JOY_BUTTON_LEFT_SHOULDER)],
 		"yaw_right": [_key(KEY_E), _btn(JOY_BUTTON_RIGHT_SHOULDER)],
 		"throttle_up": [_key(KEY_SHIFT), _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)],
@@ -104,6 +105,8 @@ func _register_actions() -> void:
 		"drop_flares": [_key(KEY_G), _btn(JOY_BUTTON_LEFT_STICK)],
 		"area_map": [_key(KEY_N), _btn(JOY_BUTTON_RIGHT_STICK)],
 		"next_call": [_key(KEY_T)],
+		"radio_menu": [_key(KEY_B), _btn(JOY_BUTTON_DPAD_DOWN)],
+		"landing_gear": [_key(KEY_H), _btn(JOY_BUTTON_DPAD_UP)],
 		"switch_weapon": [_mouse(MOUSE_BUTTON_MIDDLE), _key(KEY_X), _btn(JOY_BUTTON_X)],
 		"limiter_off": [_key(KEY_V)],
 		"camera_toggle": [_key(KEY_C), _btn(JOY_BUTTON_BACK)],

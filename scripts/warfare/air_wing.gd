@@ -4,6 +4,11 @@ extends RefCounted
 ##
 ## Fighters patrol over the sector that is being fought for, attackers go for ground units there,
 ## and bombers for bunkers, factories and bases.
+##
+## The general can bring in most flights from beyond the map at once. Bombers, Aces and Devils have
+## to take off from an airport, one by one, and circle over it until all of them are up. In an
+## emergency the general sends them off as they are. Any other flight may start there as well, and
+## all of them come back to land after a while.
 
 const SQUADRON := preload("res://scripts/warfare/patrol_squadron.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
@@ -18,18 +23,57 @@ const SQUAD_STEP := 0.25
 
 const TARGET_VALUES := {"bunker": 1.5, "factory": 1.3, "barracks": 1.1, "command_post": 1.0, "platform": 1.2, "destroyer": 1.2, "trench": 0.7}
 
+## Share of the other flights that take off from an airport instead of coming in from elsewhere.
+const HOME_START := 0.3
+const GATHER_HEIGHT := 950.0 # Above the airport, where a squadron circles until it is complete.
+const GATHER_HALF := 2300.0 # Half the side of the square that it flies.
+const GATHERED := 2600.0 # Metres from the leader that count as there.
+const GATHER_LIMIT := 420.0 # Seconds. Nobody waits longer for the last ones.
+## Seconds in the air before a flight goes home, and how long it takes to turn it around.
+const SORTIES := {"fighter": Vector2(320.0, 480.0), "attacker": Vector2(300.0, 460.0), "bomber": Vector2(320.0, 460.0)}
+const TURNAROUND := Vector2(8.0, 20.0)
+## Share of the usual wait for flights that come from an airport, since taking off takes long.
+const HOME_WAIT := 0.25
+const HOLDING_RADIUS := 800.0
+const LANDING_LIMIT := 300.0 # Seconds. Whoever has not landed by then goes back to the front.
+
+const MAKE_UP := Vector2(35.0, 60.0) # Seconds until a flight gets new jets for those it has lost.
+const COVER_TIME := 100.0 # Seconds that a flight stays with the player.
+const ATTACK_TIME := 90.0
+const CALLSIGNS := {"fighter": "RAVEN", "attacker": "MALLET", "bomber": "ATLAS"}
+
+## WAITING   Nobody is there.
+## GATHERING Some are still on the ground, or circling above the airport.
+## FLYING    They do their job.
+## RETURNING On the way home, landing or taxiing.
+enum State { WAITING, GATHERING, FLYING, RETURNING }
+
 
 class Flight:
 	var role: String
 	var aircraft: Array # IDs, one for each jet.
 	var level: int
+	var title: String
+	var state := State.WAITING
 	var jets: Array[CharacterBody3D] = []
 	var squad: SQUADRON # Of fighters only.
 	var wait := 0.0
+	var from_home := false # Takes off from an airport, if there is time.
 	var goal: RefCounted # The sector that attackers go to.
 	var idle := 0.0
 	var prey: Node3D # Of bombers. May be gone.
-	var flown := false
+	var airport: Node3D # Where it starts or lands.
+	var hangar: Array = [] # IDs that have not left theirs yet.
+	var clock := 0.0 # Seconds in this state.
+	var sortie := 0.0 # Seconds left until it goes home.
+	var landed := 0
+	var cover := 0.0 # Seconds left at the side of the player.
+	var mark: Node3D # What the player wants gone. May be.
+	var mark_time := 0.0
+
+	## Whether only an airport can send it.
+	func is_heavy() -> bool:
+		return role == "bomber" or level >= PILOT.Difficulty.ACE
 
 
 var front: Node3D
@@ -52,20 +96,25 @@ func add_flight(role: String, aircraft: Array, level: int, wait := 0.0) -> void:
 	flight.aircraft = aircraft
 	flight.level = level
 	flight.wait = wait
+	flight.title = "%s %d" % [CALLSIGNS[role], flights.filter(func(other): return other.role == role).size() + 1]
 	flights.append(flight)
 
 
-## The jets of one role that are in the air.
+## The jets of one role that are in the air, without those that are landing or taking off.
 func flying(role: String) -> Array[CharacterBody3D]:
 	var found: Array[CharacterBody3D] = []
 	for flight in flights:
 		if flight.role == role:
-			found.append_array(flight.jets.filter(_flies))
+			found.append_array(flight.jets.filter(func(jet): return _flies(jet) and _is_up(jet)))
 	return found
 
 
 static func _flies(jet: Variant) -> bool:
-	return is_instance_valid(jet) and not jet.dead
+	return is_instance_valid(jet) and not jet.dead and not jet.is_queued_for_deletion()
+
+
+static func _is_up(jet: CharacterBody3D) -> bool:
+	return jet.run == null
 
 
 ## "rivals" is the wing of the other side.
@@ -77,7 +126,7 @@ func step(delta: float, rivals: RefCounted) -> void:
 		_squad_in = SQUAD_STEP
 		var hostile: Array = rivals._squads()
 		for flight in flights:
-			if flight.squad and not flight.jets.is_empty():
+			if flight.squad and not flight.squad.is_lost() and not flight.squad.members.is_empty() and flight.mark_time <= 0.0:
 				flight.squad.step(SQUAD_STEP, hostile, [], world.jet)
 	_think_in -= delta
 	if _think_in > 0.0:
@@ -85,46 +134,330 @@ func step(delta: float, rivals: RefCounted) -> void:
 	_think_in = 1.0
 	for flight in flights:
 		flight.jets = flight.jets.filter(_flies)
-		if flight.jets.is_empty():
-			if flight.flown:
-				flight.flown = false
-				flight.squad = null
-				flight.wait = randf_range(WAITS[flight.role].x, WAITS[flight.role].y)
-			flight.wait -= 1.0
-			if flight.wait <= 0.0:
-				_launch(flight)
-			continue
-		match flight.role:
-			"fighter":
-				flight.squad.station = _station()
-			"attacker":
-				_guide_attackers(flight)
-			"bomber":
-				_guide_bombers(flight)
+		flight.clock += 1.0
+		match flight.state:
+			State.WAITING:
+				flight.wait -= 1.0
+				if flight.wait <= 0.0:
+					_launch(flight)
+			State.GATHERING:
+				_gather(flight)
+			State.FLYING:
+				_lead(flight)
+			State.RETURNING:
+				_bring_home(flight)
+
+
+func _enter(flight: Flight, state: State) -> void:
+	flight.state = state
+	flight.clock = 0.0
 
 
 func _squads() -> Array:
-	return flights.filter(func(flight): return flight.squad != null and not flight.squad.is_lost()).map(func(flight): return flight.squad)
+	return flights.filter(func(flight): return flight.squad != null and not flight.squad.is_lost() and not flight.squad.members.is_empty()) \
+		.map(func(flight): return flight.squad)
+
+
+## Until the next one takes its place.
+func _stand_down(flight: Flight, wait: Vector2) -> void:
+	_enter(flight, State.WAITING)
+	flight.squad = null
+	flight.goal = null
+	flight.prey = null
+	flight.mark = null
+	flight.mark_time = 0.0
+	flight.cover = 0.0
+	flight.airport = null
+	flight.hangar.clear()
+	flight.from_home = flight.is_heavy() or randf() < HOME_START
+	flight.wait = randf_range(wait.x, wait.y) * (HOME_WAIT if flight.from_home and wait != TURNAROUND else 1.0)
 
 
 func _launch(flight: Flight) -> void:
+	var haste: bool = front.commanders[is_enemy].needs_haste()
+	var airport: Node3D = _start_airport()
+	if airport and (flight.is_heavy() or (not haste and flight.from_home)):
+		_start_from(flight, airport)
+	elif not flight.is_heavy():
+		_call_in(flight)
+	# Otherwise it stays in its hangars until an airport is open.
+
+
+## The open airport with the most runways for jets, and of those the one nearest to the front.
+func _start_airport() -> Node3D:
+	var fight: Vector3 = _contested().position
+	var open: Array = front.airports_of(is_enemy).filter(func(airport): return airport.is_open())
+	var score := func(airport): return maxi(airport.runways - 1, 1) * 6000.0 - airport.position.distance_to(fight)
+	return open.reduce(func(best, airport): return airport if best == null or score.call(airport) > score.call(best) else best, null)
+
+
+## Out of nowhere, in formation and already in the air.
+func _call_in(flight: Flight) -> void:
+	_bring_in(flight, flight.aircraft)
+	_set_out(flight)
+
+
+func _bring_in(flight: Flight, aircraft: Array) -> void:
 	var home: Vector2 = front.headquarters(is_enemy).at
 	var aim := _station()
 	var away := (home - Vector2(aim.x, aim.z)).normalized()
 	var start: Vector2 = world.stage.within(home + away.rotated(randf_range(-0.5, 0.5)) * START_BEHIND, EDGE)
-	var poses: Array[Transform3D] = world._wing_poses(start, flight.aircraft.size(), aim, HEIGHTS[flight.role])
-	if flight.role == "fighter":
+	var poses: Array[Transform3D] = world._wing_poses(start, aircraft.size(), aim, HEIGHTS[flight.role])
+	for i in poses.size():
+		_join(flight, world._spawn_ai(flight.level, aircraft[i], poses[i], is_enemy), aim)
+		_rise(flight, flight.jets[-1])
+
+
+func _join(flight: Flight, jet: CharacterBody3D, aim: Vector3) -> void:
+	flight.jets.append(jet)
+	if flight.role == "fighter" and flight.squad == null:
 		flight.squad = SQUADRON.new(world.WING_FORMATION)
 		flight.squad.station = aim
-	for i in poses.size():
-		var jet: CharacterBody3D = world._spawn_ai(flight.level, flight.aircraft[i], poses[i], is_enemy)
-		flight.jets.append(jet)
-		if flight.squad:
-			flight.squad.add(jet)
-	flight.flown = true
+
+
+## A jet that is in the air takes its place.
+func _rise(flight: Flight, jet: CharacterBody3D) -> void:
+	if flight.squad and not flight.squad.members.has(jet):
+		flight.squad.add(jet)
+
+
+func _set_out(flight: Flight) -> void:
+	_enter(flight, State.FLYING)
 	flight.goal = null
 	flight.prey = null
-	world.flight_launched(flight.role, is_enemy, flight.jets)
+	flight.wait = randf_range(MAKE_UP.x, MAKE_UP.y)
+	flight.sortie = randf_range(SORTIES[flight.role].x, SORTIES[flight.role].y)
+	if flight.squad:
+		flight.squad.station = _station()
+	world.flight_launched(flight, is_enemy)
+
+
+# --- From an airport ---
+
+## Airports change hands with their sector.
+func _may_use(airport: Node3D) -> bool:
+	return airport.is_open() and airport.is_enemy == is_enemy
+
+
+func _start_from(flight: Flight, airport: Node3D) -> void:
+	_enter(flight, State.GATHERING)
+	flight.airport = airport
+	flight.hangar = flight.aircraft.duplicate()
+	_gather(flight)
+
+
+func _gather_point(flight: Flight) -> Vector3:
+	return flight.airport.position + Vector3.UP * (GATHER_HEIGHT + (500.0 if flight.role == "bomber" else 0.0))
+
+
+## Jets leave their hangars, take off and circle above the airport. The flight departs when all
+## of them are there, or when the general cannot wait.
+func _gather(flight: Flight) -> void:
+	var airport := flight.airport
+	while not flight.hangar.is_empty() and _may_use(airport) and airport.has_room() and world.battle.jets.size() < world.battle.DETAILED:
+		_join(flight, airport.launch(flight.level, flight.hangar.pop_front()), _gather_point(flight))
+	if flight.jets.is_empty() and (flight.hangar.is_empty() or not _may_use(airport)):
+		_stand_down(flight, WAITS[flight.role])
+		return
+	var up := flight.jets.filter(_is_up)
+	if up.is_empty():
+		return
+	for jet: CharacterBody3D in up:
+		_rise(flight, jet)
+	var leader: CharacterBody3D = up[0]
+	if flight.squad == null:
+		_circle(flight, up)
+	if not _may_use(airport):
+		flight.hangar.clear() # Whoever is not out yet is lost with it.
+	var complete: bool = flight.hangar.is_empty() and up.size() == flight.jets.size() \
+		and up.all(func(jet): return jet.global_position.distance_to(leader.global_position) < GATHERED)
+	var hurried: bool = front.commanders[is_enemy].needs_haste()
+	if complete or hurried or flight.clock > GATHER_LIMIT:
+		if not complete:
+			flight.hangar.clear() # Those on their way out follow as soon as they are up.
+			if hurried and flight.is_heavy():
+				world.flight_hurried(flight, is_enemy)
+		_set_out(flight)
+
+
+func _circle(flight: Flight, up: Array) -> void:
+	var leader: CharacterBody3D = up[0]
+	if leader.pilot.order != leader.pilot.Order.FOLLOW_ROUTE:
+		var middle := _gather_point(flight)
+		var box := []
+		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			box.append(middle + Vector3(corner.x, 0.0, corner.y) * GATHER_HALF)
+		leader.pilot.follow_route(box, 900.0, 0.0, true)
+	_follow_leader(flight, up)
+
+
+func _follow_leader(flight: Flight, up: Array) -> void:
+	for i in range(1, up.size()):
+		var pilot = up[i].pilot
+		if pilot.order != pilot.Order.FORMATION or not is_same(pilot.subject, up[0]):
+			pilot.hold_formation(up[0], pilot.BOX[(i - 1) % pilot.BOX.size()] if flight.role == "bomber" else Vector3(110.0 * i, 20.0, 90.0 * i))
+
+
+# --- At work ---
+
+func _lead(flight: Flight) -> void:
+	if flight.jets.is_empty():
+		_stand_down(flight, WAITS[flight.role])
+		return
+	var up := flight.jets.filter(_is_up)
+	if up.is_empty():
+		return
+	for jet: CharacterBody3D in up: # Latecomers.
+		_rise(flight, jet)
+	flight.sortie -= 1.0
+	flight.cover -= 1.0
+	_reinforce(flight)
+	if flight.mark_time > 0.0:
+		_attack_mark(flight, up)
+		return
+	if flight.sortie <= 0.0 and flight.cover <= 0.0 and up.size() == flight.jets.size() and not _is_busy(flight) \
+			and not flights.any(func(other): return other.state == State.RETURNING): # One at a time, to keep the sky busy.
+		var airport: Node3D = front.nearest_airport(is_enemy, up[0].global_position)
+		if airport:
+			_send_home(flight, airport)
+			return
+	match flight.role:
+		"fighter":
+			flight.squad.station = world.jet.global_position + Vector3.UP * 150.0 if flight.cover > 0.0 and not world.jet.dead else _station()
+		"attacker":
+			_guide_attackers(flight, up)
+		"bomber":
+			_guide_bombers(flight, up)
+
+
+## The general makes up for losses out of nowhere as well, except among Aces, Devils and bombers.
+func _reinforce(flight: Flight) -> void:
+	if flight.is_heavy() or flight.jets.size() >= flight.aircraft.size():
+		flight.wait = randf_range(MAKE_UP.x, MAKE_UP.y)
+		return
+	flight.wait -= 1.0
+	if flight.wait <= 0.0:
+		_bring_in(flight, flight.aircraft.slice(flight.jets.size()))
+		flight.sortie = maxf(flight.sortie, SORTIES[flight.role].x * 0.5)
+
+
+func _is_busy(flight: Flight) -> bool:
+	match flight.role:
+		"fighter":
+			return not flight.squad.formed
+		"bomber": # Not in the middle of a run.
+			return is_instance_valid(flight.prey) and flight.jets[0].global_position.distance_to(flight.prey.global_position) < 6000.0
+	return false
+
+
+# --- Homeward ---
+
+func _send_home(flight: Flight, airport: Node3D) -> void:
+	_enter(flight, State.RETURNING)
+	flight.airport = airport
+	flight.squad = null # From now on, each flies alone.
+	flight.goal = null
+	flight.prey = null
+	flight.landed = airport.housed
+	for jet in flight.jets:
+		_approach(jet, airport)
+
+
+func _approach(jet: CharacterBody3D, airport: Node3D) -> void:
+	jet.pilot.follow_route(airport.holding(), HOLDING_RADIUS, 0.0, true)
+
+
+func _bring_home(flight: Flight) -> void:
+	var airport := flight.airport
+	if flight.jets.is_empty(): # Landed or lost.
+		_stand_down(flight, TURNAROUND if airport.housed > flight.landed else WAITS[flight.role])
+		return
+	var up := flight.jets.filter(_is_up)
+	if up.is_empty():
+		return
+	if not _may_use(airport) or flight.clock > LANDING_LIMIT:
+		var other: Node3D = front.nearest_airport(is_enemy, up[0].global_position)
+		if other and other != airport:
+			_send_home(flight, other)
+		else:
+			if flight.role == "fighter":
+				flight.squad = SQUADRON.new(world.WING_FORMATION)
+				for jet: CharacterBody3D in up:
+					flight.squad.add(jet)
+			_set_out(flight)
+		return
+	for jet: CharacterBody3D in up:
+		if jet.pilot.order != jet.pilot.Order.FOLLOW_ROUTE:
+			_approach(jet, airport)
+
+
+## Called in every physics step, since jets pass the entry to the runway quickly.
+func land_jets() -> void:
+	for flight in flights:
+		if flight.state != State.RETURNING or not _may_use(flight.airport):
+			continue
+		for jet in flight.jets:
+			if _flies(jet) and _is_up(jet) and flight.airport.accept(jet):
+				break
+
+
+# --- Wishes of the player ---
+
+## The nearest flight of these roles that has somebody in the air and nothing better to do.
+func _nearest(roles: Array, to: Vector3) -> Flight:
+	var best: Flight
+	var least := INF
+	for flight in flights:
+		if not roles.has(flight.role) or flight.state != State.FLYING:
+			continue
+		for jet in flight.jets:
+			if _flies(jet) and _is_up(jet) and jet.global_position.distance_to(to) < least:
+				least = jet.global_position.distance_to(to)
+				best = flight
+	return best
+
+
+## Fighters come to the player and stay for a while. Returns the flight or null.
+func ask_for_cover() -> Flight:
+	var flight := _nearest(["fighter"], world.jet.global_position)
+	if flight:
+		flight.mark = null
+		flight.mark_time = 0.0
+		flight.cover = COVER_TIME
+		flight.squad.station = world.jet.global_position
+	return flight
+
+
+## The flight that suits a target best goes after it. Returns it or null.
+func ask_to_attack(target: Node3D) -> Flight:
+	var flight: Flight
+	if target.is_aircraft:
+		flight = _nearest(["fighter"], target.global_position)
+	else:
+		flight = _nearest(["attacker"], target.global_position)
+		if flight == null:
+			flight = _nearest(["fighter"], target.global_position)
+	if flight:
+		flight.mark = target
+		flight.mark_time = ATTACK_TIME
+		flight.cover = 0.0
+		flight.goal = null
+	return flight
+
+
+func _attack_mark(flight: Flight, up: Array) -> void:
+	flight.mark_time -= 1.0
+	if flight.mark_time <= 0.0 or not is_instance_valid(flight.mark) or not flight.mark.alive or flight.mark.is_enemy == is_enemy:
+		flight.mark = null
+		flight.mark_time = 0.0
+		for jet: CharacterBody3D in up:
+			jet.pilot.go_free()
+		if flight.squad:
+			flight.squad.formed = false # It forms up again by itself.
+		return
+	for jet: CharacterBody3D in up:
+		if jet.pilot.order != jet.pilot.Order.ATTACK or not is_same(jet.pilot.subject, flight.mark):
+			jet.pilot.attack(flight.mark)
 
 
 ## Over the sector that is being fought for, a little to this side of it.
@@ -152,20 +485,19 @@ func _contested() -> RefCounted:
 
 # --- Attackers ---
 
-func _guide_attackers(flight: Flight) -> void:
-	var leader := flight.jets[0]
+func _guide_attackers(flight: Flight, up: Array) -> void:
+	var leader: CharacterBody3D = up[0]
 	if flight.goal == null:
 		flight.goal = _contested()
 		flight.idle = 0.0
 		var at: Vector3 = flight.goal.position
 		leader.pilot.follow_route([Vector3(at.x, at.y + HEIGHTS.attacker, at.z)], STRIKE_RANGE * 0.9)
-		for i in range(1, flight.jets.size()):
-			flight.jets[i].pilot.hold_formation(leader, Vector3(110.0 * i, 20.0, 90.0 * i))
+		_follow_leader(flight, up)
 		return
 	if leader.pilot.order == leader.pilot.Order.FOLLOW_ROUTE and leader.global_position.distance_to(flight.goal.position) > STRIKE_RANGE:
 		return
 	var busy := false
-	for jet in flight.jets:
+	for jet: CharacterBody3D in up:
 		if jet.pilot.order != jet.pilot.Order.FREE:
 			jet.pilot.go_free()
 		busy = busy or is_instance_valid(jet.pilot.ground)
@@ -176,12 +508,9 @@ func _guide_attackers(flight: Flight) -> void:
 
 # --- Bombers ---
 
-func _guide_bombers(flight: Flight) -> void:
-	var leader := flight.jets[0]
-	for i in range(1, flight.jets.size()):
-		var pilot = flight.jets[i].pilot
-		if pilot.order != pilot.Order.FORMATION or not is_same(pilot.subject, leader):
-			pilot.hold_formation(leader, pilot.BOX[(i - 1) % pilot.BOX.size()])
+func _guide_bombers(flight: Flight, up: Array) -> void:
+	var leader: CharacterBody3D = up[0]
+	_follow_leader(flight, up)
 	if is_instance_valid(flight.prey) and flight.prey.alive and flight.prey.is_enemy != is_enemy:
 		if leader.pilot.order != leader.pilot.Order.ATTACK:
 			leader.pilot.attack(flight.prey)
@@ -212,10 +541,6 @@ func disband() -> void:
 	for flight in flights:
 		for jet in flight.jets:
 			if _flies(jet):
-				world._drop_contact(jet)
-				jet.queue_free()
+				world.dismiss(jet)
 		flight.jets.clear()
-		flight.squad = null
-		flight.goal = null
-		flight.flown = false
-		flight.wait = randf_range(2.0, 10.0)
+		_stand_down(flight, Vector2(2.0, 10.0))

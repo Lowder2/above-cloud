@@ -10,7 +10,7 @@ It is a playable prototype. There is no download yet, but it [runs from the Godo
 
 - **Campaign:** story missions with objectives, radio calls, cutscenes and checkpoints.
 - **Endless Dogfight:** wave after wave of enemy squadrons, arriving from up to 50 km away while allied squadrons fight their own battles across the map. You choose the number, aircraft and skill of both sides.
-- **Endless Warfare:** two armies fight for the map, on land, at sea and in the air. They take bases, factories and bunkers from each other, dig in, and call for your help. Ground units are still simple shapes. The [warfare guide](docs/WARFARE_GUIDE.md) has the rules.
+- **Endless Warfare:** two armies fight for the map, on land, at sea and in the air. They take bases, factories and bunkers from each other, dig in, and call for your help. Land at an airfield to repair, rearm or change your jet. Ground units are still simple shapes. The [warfare guide](docs/WARFARE_GUIDE.md) has the rules.
 - **Free Flight:** a relaxed course of nine gates and twelve practice balloons.
 
 In the last three you also pick the battleground: islands, open ocean, farmland or snowy mountains, at any date and hour, from a clear sky to a storm. Nine presets, such as Golden Hour, Sea of Clouds and Full Moon, set the scene in one click.
@@ -66,6 +66,8 @@ Each has its own speed, turn rate, stall and control weight.
 | Area map | N | Click right stick |
 | Switch target | Tap Tab | Tap Y |
 | Look at target | Hold Tab | Hold Y |
+| Radio (Endless Warfare) | B | D-pad down |
+| Landing gear (Endless Warfare) | H | D-pad up |
 | Look around | | Right stick |
 | Chase or cockpit view | C | Select (Back) |
 | Mouse flight on / off | M | |

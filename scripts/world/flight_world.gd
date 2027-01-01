@@ -311,6 +311,12 @@ func _on_surface_destroyed(unit: SURFACE_UNIT) -> void:
 
 
 ## Tell every jet that may have been after a unit that it is gone.
+## A jet leaves without being shot down. It goes first, or others could pick it as their next target.
+func dismiss(aircraft: CharacterBody3D) -> void:
+	aircraft.queue_free()
+	_drop_contact(aircraft)
+
+
 func _drop_contact(unit: Node3D) -> void:
 	for opponent in get_tree().get_nodes_in_group(unit.target_group):
 		if opponent.is_aircraft:

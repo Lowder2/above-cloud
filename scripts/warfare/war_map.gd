@@ -18,6 +18,20 @@ const GAP := 3600.0 # Between two sectors.
 const TIGHT_GAP := 2300.0 # When there is little room.
 const DETOUR := 2.6 # No link where the way is this much longer than a straight line.
 
+## Airfields lie this far from their sector.
+const AIRFIELD_REACH := Vector2(1400.0, 6400.0)
+const AIRFIELD_CLEAR := 720.0 # Metres between the edge of an airfield and any sector.
+const AIRFIELD_BLEND := Vector2(160.0, 420.0) # Width of the slope around it.
+## Metres between any two airfields. The first that leaves room for one counts.
+const AIRFIELD_GAPS: Array[float] = [12000.0, 10500.0, 9000.0, 7500.0, 6000.0, 4500.0]
+## Sectors that may have the second airfield of a side, and how much less they suit than a base.
+const SECOND_AIRFIELD := {"base": 0.0, "factory": 8.0, "strongpoint": 14.0}
+const FRONT_COST := 20.0 # For a sector beside one of the enemy's, where it would often be closed.
+const MOST_DIGGING := 125.0 # Metres. Beyond that, an airfield in the mountains gets fewer runways.
+const DECK := 9.0 # Height of an airfield at sea.
+const DETOUR_COST := 9.0 # Vehicles drive around airfields where they can.
+
+const PLAN := preload("res://scripts/warfare/airfield_plan.gd")
 const NAMES := ["ALPHA", "BRAVO", "CHARLIE", "DELTA", "ECHO", "FOXTROT", "GOLF", "HOTEL", "INDIA", "JULIETT", "KILO", "LIMA", "MIKE", "NOVEMBER", "OSCAR", "PAPA", "QUEBEC", "ROMEO"]
 
 
@@ -30,8 +44,25 @@ class Site:
 	var kind := ""
 
 
+## A place for an airfield, see airfield_plan.gd. terrain.gd wants all of it but the sector.
+class Airfield:
+	var site: int
+	var at: Vector2
+	var yaw: float
+	var runways: int
+	var height: float
+	var blend: float
+	var naval := false
+	var cost := 0.0 # How badly the place suits, while looking for one.
+
+	func ground() -> Dictionary:
+		return {"at": at, "yaw": yaw, "half": PLAN.half_size(runways), "height": height, "blend": blend,
+			"runways": runways, "first": PLAN.first_runway(runways)}
+
+
 var terrain: Node3D
 var sites: Array[Site] = []
+var airfields: Array[Airfield] = []
 var _side := 0 # Cells along each side.
 var _heights := PackedFloat32Array()
 var _land := AStarGrid2D.new() # Vehicles, which also cross water.
@@ -39,6 +70,7 @@ var _sea := AStarGrid2D.new() # Ships.
 var _land_area := PackedInt32Array() # Cells with the same number are connected.
 var _sea_area := PackedInt32Array()
 var _rng := RandomNumberGenerator.new()
+var _blocked: Array[Array] = [] # What the grids were before the airfields: grid, cell, solid and weight.
 
 
 func _init(ground: Node3D) -> void:
@@ -193,6 +225,7 @@ func find_way(from: Vector2, to: Vector2, naval: bool) -> Curve2D:
 func lay_out(land: int, sea: int, new_seed: int) -> void:
 	_rng.seed = new_seed
 	sites.clear()
+	_unblock()
 	if land > 0:
 		_place_sites(land, false)
 	if sea > 0:
@@ -200,6 +233,7 @@ func lay_out(land: int, sea: int, new_seed: int) -> void:
 	for naval: bool in [false, true]:
 		_link(naval)
 		_share_out(naval)
+	_place_airfields()
 
 
 func _place_sites(count: int, naval: bool) -> void:
@@ -345,3 +379,160 @@ func sea_entry(hostile: bool, near: Vector2) -> Vector2:
 			least = absf(at.x - near.x)
 			best = at
 	return best
+
+
+# --- Airfields ---
+
+## Each headquarters has an airfield, and each side has a second one far from all the others. Where
+## there is no land, the harbors have them.
+func _place_airfields() -> void:
+	airfields.clear()
+	var homes: Array[Site] = []
+	for side: bool in [false, true]:
+		for kind: String in ["headquarters", "harbor"]:
+			var found := sites.filter(func(site): return site.hostile == side and site.kind == kind)
+			if not found.is_empty():
+				homes.append(found[0])
+				break
+	for home in homes:
+		_place_airfield([home], _rng.randi_range(1, 4) if home.naval else _rng.randi_range(2, 4))
+	for home in homes:
+		var others := sites.filter(func(site): return site.hostile == home.hostile and site != home and SECOND_AIRFIELD.has(site.kind))
+		if not others.is_empty():
+			_place_airfield(others, _rng.randi_range(1, 2))
+	for field in airfields:
+		_block(field)
+
+
+## At one of these sectors, as far from the other airfields as possible. Fewer runways fit in more
+## places.
+func _place_airfield(candidates: Array, most_runways: int) -> void:
+	for gap: float in AIRFIELD_GAPS:
+		for runways in range(most_runways, 0, -1):
+			var best: Airfield
+			for site: Site in candidates:
+				var field := _find_airfield(site, runways, gap)
+				if field and (best == null or field.cost < best.cost):
+					best = field
+			# On the last try, even a place that takes a lot of digging will do.
+			if best and (_digging(best.at, best.yaw, runways, best.naval) <= MOST_DIGGING or (runways == 1 and gap == AIRFIELD_GAPS[-1])):
+				best.height = _level_for(best.at, best.yaw, runways, best.naval)
+				best.blend = clampf(_roughness(best.at, best.yaw, runways).z * 5.0, AIRFIELD_BLEND.x, AIRFIELD_BLEND.y)
+				airfields.append(best)
+				return
+
+
+## Look for the place around a sector that needs the least digging and has a clear sky at both ends.
+func _find_airfield(site: Site, runways: int, gap: float) -> Airfield:
+	var enemy: Site = sites.filter(func(other): return other.hostile != site.hostile and other.kind in ["headquarters", "harbor"])[0]
+	var toward := site.at.direction_to(enemy.at)
+	var base_cost: float = SECOND_AIRFIELD.get(site.kind, 0.0)
+	if site.kind not in ["headquarters", "harbor"] and site.links.any(func(i): return sites[i].hostile != site.hostile):
+		base_cost += FRONT_COST
+	var best: Airfield
+	var least := INF
+	var turn := _rng.randf() * TAU
+	for ring in 13:
+		var reach := lerpf(AIRFIELD_REACH.x, AIRFIELD_REACH.y, ring / 12.0)
+		for bearing in 14:
+			var away := Vector2.from_angle(turn + bearing * TAU / 14.0)
+			var at := site.at + away * reach
+			if airfields.any(func(other): return other.at.distance_to(at) < gap):
+				continue
+			for heading in 8:
+				var yaw := turn + heading * PI / 8.0
+				if not _is_clear(at, yaw, PLAN.half_size(runways)):
+					continue
+				var cost := base_cost + _digging(at, yaw, runways, site.naval) + reach * 0.006 + away.dot(toward) * 9.0
+				if cost >= least:
+					continue
+				for end: float in [0.0, PI]: # Which way to land and take off.
+					var total := cost + _in_the_way(at, yaw + end, _level_for(at, yaw, runways, site.naval))
+					if total < least:
+						least = total
+						best = Airfield.new()
+						best.at = at
+						best.yaw = wrapf(yaw + end, -PI, PI)
+	if best:
+		best.site = sites.find(site)
+		best.naval = site.naval
+		best.runways = runways
+		best.cost = least
+	return best
+
+
+## Whether no sector is under it or right beside it.
+func _is_clear(at: Vector2, yaw: float, half: Vector2) -> bool:
+	for site in sites:
+		var place := (site.at - at).rotated(yaw)
+		if (place.abs() - half).max(Vector2.ZERO).length() < AIRFIELD_CLEAR:
+			return false
+	return true
+
+
+## The lowest, mean and the largest difference to the mean of the ground under it.
+func _roughness(at: Vector2, yaw: float, runways: int) -> Vector3:
+	var half := PLAN.half_size(runways) + Vector2.ONE * 60.0
+	var lowest := INF
+	var highest := -INF
+	var sum := 0.0
+	for z in 9:
+		for x in 4:
+			var height := _height(_cell(at + (Vector2(x / 1.5 - 1.0, z / 4.0 - 1.0) * half).rotated(-yaw)))
+			lowest = minf(lowest, height)
+			highest = maxf(highest, height)
+			sum += height
+	var mean := sum / 36.0
+	return Vector3(lowest, mean, maxf(highest - mean, mean - lowest))
+
+
+func _level_for(at: Vector2, yaw: float, runways: int, naval: bool) -> float:
+	return DECK if naval else maxf(_roughness(at, yaw, runways).y, 8.0)
+
+
+func _digging(at: Vector2, yaw: float, runways: int, naval: bool) -> float:
+	var ground := _roughness(at, yaw, runways)
+	if naval:
+		return maxf(ground.y + ground.z + 12.0, 0.0) * 20.0 # The water has to be deep all over.
+	return ground.z + maxf(3.0 - ground.x, 0.0) * 12.0
+
+
+## How far the land rises into the ways that jets fly to and from the runways.
+func _in_the_way(at: Vector2, yaw: float, level: float) -> float:
+	var ahead := Vector2(0.0, -1.0).rotated(-yaw)
+	var sum := 0.0
+	for i in range(1, 15):
+		var beyond := i * 500.0
+		var start := PLAN.RUNWAY_END + beyond
+		var glide := minf((beyond + PLAN.RUNWAY_END - PLAN.TOUCHDOWN) * PLAN.GLIDE, 400.0)
+		for side: float in [-250.0, 250.0]:
+			sum += maxf(_height(_cell(at - ahead * start + ahead.orthogonal() * side)) - level - glide + 40.0, 0.0)
+			if beyond <= PLAN.CLIMB_END + 1500.0:
+				sum += maxf(_height(_cell(at + ahead * start + ahead.orthogonal() * side)) - level - beyond * PLAN.CLIMB, 0.0)
+	return sum * 0.6
+
+
+## Ships sail around airfields at sea. Vehicles avoid those on land, but may have to cross one.
+func _block(field: Airfield) -> void:
+	var half := PLAN.half_size(field.runways) + Vector2.ONE * CELL * 0.5
+	var reach := Vector2.ONE * half.length()
+	var from := _cell(field.at - reach)
+	var to := _cell(field.at + reach)
+	var grid := _sea if field.naval else _land
+	for z in range(from.y, to.y + 1):
+		for x in range(from.x, to.x + 1):
+			var cell := Vector2i(x, z)
+			var place := (_middle(cell) - field.at).rotated(field.yaw).abs()
+			if place.x > half.x or place.y > half.y:
+				continue
+			_blocked.append([grid, cell, grid.is_point_solid(cell), grid.get_point_weight_scale(cell)])
+			grid.set_point_solid(cell, field.naval)
+			if not field.naval: # It is level now.
+				grid.set_point_weight_scale(cell, DETOUR_COST)
+
+
+func _unblock() -> void:
+	for entry in _blocked:
+		entry[0].set_point_solid(entry[1], entry[2])
+		entry[0].set_point_weight_scale(entry[1], entry[3])
+	_blocked.clear()
