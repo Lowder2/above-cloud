@@ -6,6 +6,7 @@ signal crashed(position: Vector3, impact_speed: float)
 signal respawned
 signal state_changed
 signal weapon_switched
+signal gear_moved(down: bool)
 
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const WRECK := preload("res://scripts/fx/aircraft_wreck.gd")
@@ -60,6 +61,10 @@ const POST_STALL_ONSET := 3.2 # Per second.
 const POST_STALL_FAST := 0.5 # What is left of the nose rate at top speed.
 const POST_STALL_DRAG := 0.45 # Share of the speed lost per second while flying broadside.
 const LIMITER_FLOOR := 0.72 # Of the stall speed, where the limiter comes back on by itself.
+## With the gear down a jet cannot fly faster, and the gear only comes out at this speed or less.
+const GEAR_SPEED := 800.0 / 3.6
+const GEAR_DRAG := 20.0 # Metres per second lost each second above it.
+const FLAPS := 0.74 # They come out with the gear, and multiply the speeds at which the jet stalls and sinks.
 const LIMITER_TRIGGERS := 0.55 # Holding throttle and airbrake beyond this turns it off.
 ## Jets turn and roll the same at any height. Only the thrust weakens a little.
 const THIN_AIR_START := 6000.0
@@ -201,6 +206,10 @@ var _yaw_cmd := 0.0
 var _mouse_stick := Vector2.ZERO
 var _gun_safe := false # Until the trigger is released, so skipping a cutscene never fires.
 var _respawn_left := 0.0
+## Whatever moves the jet in place of its pilot and the flight model while it lands, taxies or takes
+## off: an object with drive(delta), such as ground_run.gd. Others leave such a jet alone.
+var run: RefCounted
+var gear_down := false
 var _smoke_source: Node3D # Where a badly damaged jet burns.
 var _engine: AudioStreamPlayer3D
 var _turbine: AudioStreamPlayer3D
@@ -333,6 +342,7 @@ func _mount_model(spec: Dictionary) -> void:
 		model = glb_wrapper
 	else:
 		model = old_model
+	model.lower_gear(gear_down)
 	model.set_airspeed(speed)
 	if pilot:
 		model.set_team(1.0 if is_enemy else 0.0)
@@ -365,12 +375,41 @@ func _apply_flight_profile(profile: Dictionary) -> void:
 	_stall_authority = float(profile.get("stall_authority", 0.34))
 	_stall_nose_drop = float(profile.get("stall_nose_drop", 0.42))
 	_post_stall = float(profile.get("post_stall", 2.3))
+	if gear_down:
+		_stall_speed *= FLAPS
+		_stall_recover_speed *= FLAPS
+		_sink_speed *= FLAPS
 	speed = clampf(speed, _speed_min, _speed_ab)
 
 
 func _set_active(active: bool) -> void:
 	# Disabling the branch also takes its body out of the physics world.
 	process_mode = PROCESS_MODE_INHERIT if active else PROCESS_MODE_DISABLED
+
+
+## Wheels and flaps. Who may lower them, and when, is up to the mode.
+func set_gear(down: bool) -> void:
+	if gear_down == down:
+		return
+	gear_down = down
+	var kept := speed # The profile keeps it above that of slow flight, but the jet may stand.
+	_apply_flight_profile(aircraft_spec.get("flight_profile", {}))
+	speed = kept
+	if is_instance_valid(model):
+		model.lower_gear(down)
+		if not pilot:
+			AudioBank.play_ui("gear", 0.03, -5.0)
+	gear_moved.emit(down)
+
+
+## Another aircraft for the player, between two flights.
+func change_aircraft(aircraft_id: String) -> void:
+	if aircraft_spec.get("id") == aircraft_id:
+		return
+	apply_aircraft(aircraft_id)
+	for sound in [_engine, _turbine, _afterburner, _wind, _alarm, _flare_sound]:
+		sound.queue_free()
+	_build_audio()
 
 
 ## Swap between a complete aircraft and one the battle simulates and draws in bulk.
@@ -493,6 +532,11 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(cloud_volume):
 		cloud_density = move_toward(cloud_density, cloud_volume.density_at(global_position), delta * 2.5)
 	flare_cooldown = maxf(flare_cooldown - delta, 0.0)
+	if run:
+		_ride(delta)
+		_update_effects(delta)
+		_update_smoke()
+		return
 	_read_controls(delta)
 	_handle_throttle(delta)
 	_update_turn_rates(delta)
@@ -517,11 +561,40 @@ func _physics_process(delta: float) -> void:
 	_update_smoke()
 
 
+func _ride(delta: float) -> void:
+	_let_go()
+	run.drive(delta)
+
+
+## Hands off the stick and every trigger.
+func _let_go() -> void:
+	fire_gun = false
+	fire_past = false
+	fire_missile = false
+	fire_special = false
+	drop_flares = false
+	_pitch_cmd = 0.0
+	_roll_cmd = 0.0
+	_yaw_cmd = 0.0
+	_pitch_vel = 0.0
+	_roll_vel = 0.0
+	_yaw_vel = 0.0
+	_thrust = 0.0
+	_brake = 0.0
+	aoa = 0.0
+	stalling = false
+	g_load = 1.0
+
+
 ## One simulation step for a distant jet. Finish the motion that was drawn since the
 ## last step, then let the pilot choose the next one, so its path never jumps.
 func far_step(delta: float) -> void:
 	invulnerable = maxf(invulnerable - delta, 0.0)
 	flare_cooldown = maxf(flare_cooldown - delta, 0.0)
+	if run:
+		_ride(delta)
+		_update_smoke()
+		return
 	var point := global_position + velocity * delta
 	global_transform = Transform3D(_turned_basis(delta), point)
 	if point.y < 2.2 or (point.y < battle.summit and point.y < battle.terrain.clearance_height(point.x, point.z)):
@@ -802,6 +875,7 @@ func _follow_nose(delta: float) -> void:
 
 func _handle_energy(delta: float) -> void:
 	_follow_nose(delta)
+	var speed_before := speed
 	var forward := course()
 	var bank := atan2(global_basis.x.y, global_basis.y.y)
 	var pull := _path_turn.length() if aoa > 0.0 else absf(_pitch_vel)
@@ -814,6 +888,8 @@ func _handle_energy(delta: float) -> void:
 	target_speed *= 1.0 - cloud_density * MAX_CLOUD_SPEED_LOSS
 	if global_position.y > stage.ceiling:
 		target_speed *= 0.82
+	if gear_down:
+		target_speed = minf(target_speed, GEAR_SPEED)
 	var rate: float
 	if target_speed < speed and braking > 0.05:
 		# Aerodynamic airbrake drag: stronger at high speed, smoothly tapers off as you slow down.
@@ -840,6 +916,8 @@ func _handle_energy(delta: float) -> void:
 	speed -= high_g_drag * delta
 	if aoa > 0.0:
 		speed *= exp(-POST_STALL_DRAG * sin(aoa) * sin(aoa) * delta)
+	if gear_down and speed > GEAR_SPEED: # Not even a dive is faster.
+		speed = maxf(speed_before - GEAR_DRAG * delta, GEAR_SPEED)
 	speed = clampf(speed, _speed_min, _speed_ab * DIVE_SPEED_LIMIT)
 
 
@@ -1059,6 +1137,8 @@ func _crash() -> void:
 
 func respawn() -> void:
 	dead = false
+	run = null
+	set_gear(false)
 	special_selected = false
 	flare_cooldown = 0.0
 	collision_layer = 2
@@ -1084,6 +1164,7 @@ func respawn() -> void:
 	_knock_speed = Vector3.ZERO
 	if not is_instance_valid(model):
 		_mount_model(aircraft_spec)
+	model.lower_gear(false)
 	model.set_airspeed(speed)
 	model.visible = true
 	_engine.play()

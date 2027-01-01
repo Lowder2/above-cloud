@@ -146,7 +146,7 @@ func _find_ordered_target() -> Node3D:
 		# Pilots only fight surface units they were told to attack.
 		if not node.is_aircraft and node != subject:
 			continue
-		if node.dead or node.invulnerable > 0.0 or not jet.pilot.may_fight(jet, node):
+		if node.dead or node.invulnerable > 0.0 or (node.is_aircraft and node.run) or not jet.pilot.may_fight(jet, node):
 			continue
 		if node == jet.battle.player and not jet.battle.can_hunt_player(jet):
 			continue
@@ -170,7 +170,7 @@ func _find_ai_target() -> CharacterBody3D:
 	var sampled := nodes.size() > MAX_CANDIDATES
 	for i in mini(nodes.size(), MAX_CANDIDATES):
 		var node: Node = nodes.pick_random() if sampled else nodes[i]
-		if not node.is_aircraft or not node.pilot or node.dead or node.invulnerable > 0.0:
+		if not node.is_aircraft or not node.pilot or node.dead or node.run or node.invulnerable > 0.0:
 			continue
 		var distance: float = position.distance_to(node.global_position)
 		if distance > persist_range:
@@ -185,7 +185,7 @@ func _find_ai_target() -> CharacterBody3D:
 	# Enemies without a place among the player's hunters ignore the player.
 	if jet.is_enemy and jet.battle.can_hunt_player(jet):
 		player = get_tree().get_first_node_in_group("player_jet")
-		if player != null and (player.invulnerable > 0.0 or not _is_valid_target(player, 180.0, persist_range)):
+		if player != null and (player.invulnerable > 0.0 or player.run or not _is_valid_target(player, 180.0, persist_range)):
 			player = null
 	# Check sight lines only for the pick. Redraw when terrain hides it.
 	var choice: CharacterBody3D

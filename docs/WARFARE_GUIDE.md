@@ -27,11 +27,11 @@ This guide holds the rules, how the code is put together, and [what comes next](
 
 | Kind | Buildings | What it is good for |
 | --- | --- | --- |
-| Headquarters | Command post, bunkers, trenches, air defenses | New groups start here. Losing it loses the operation. Repairs and rearms your jet |
-| Base | Barracks and hangars, a bunker, trenches, air defenses | New groups start here. Repairs and rearms your jet |
+| Headquarters | Command post, bunkers, trenches, air defenses | New groups start here. Losing it loses the operation. Has an [airport](#airports) |
+| Base | Barracks and hangars, a bunker, trenches, air defenses | New groups start here. Often has the second [airport](#airports) of a side |
 | Factory | Factory, depot, trenches, an anti-air gun | More supply, for as long as the factory stands |
 | Strongpoint | Bunkers and trenches | Blocks the way |
-| Harbor (sea) | Two platforms with guns, patrol boats | The headquarters of a fleet. On a map without land, losing it loses the operation. Repairs and rearms your jet |
+| Harbor (sea) | Two platforms with guns, patrol boats | The headquarters of a fleet. On a map without land, losing it loses the operation. Has a floating airport there |
 | Platform (sea) | Platform with guns, a patrol boat | Supply, and a place for new ships |
 
 **Capturing.** A sector falls to a group that stands in it for a while with no defender left: no hostile group nearby, and no bunker, trench or gun of the garrison still firing. Buildings that survive change sides. Destroyed ones are rebuilt one after another while no enemy is near.
@@ -84,11 +84,42 @@ Each side keeps a few flights in the air and sends a new one some time after one
 - **Attackers** (A-10C) go for ground units around it.
 - **Bombers** (B-29) go for bunkers, factories and bases.
 
+**Where they come from.** The general can call in most flights out of nowhere, from beyond the map. **Aces, Devils and bombers are the exception.** They take off from an airport, one after another, and circle over it until the whole flight is there (`is_heavy()` and `_gather()` in [air_wing.gd](../scripts/warfare/air_wing.gd)). If the general cannot wait, they leave at once and the rest follow: during a push, when a sector is about to fall, or with an enemy in the headquarters (`needs_haste()` in [commander.gd](../scripts/warfare/commander.gd)). Without an open airport they stay on the ground. Some of the other flights start from an airport as well, and the general makes up for their losses out of nowhere, a minute or so later.
+
+After five to eight minutes in the air a flight goes home, lands jet by jet and gets ready for the next sortie.
+
+## Airports
+
+Each headquarters has an airport, and each side has a second one as far from all the others as the land allows, at a base, factory or strongpoint (`_place_airfields()` in [war_map.gd](../scripts/warfare/war_map.gd)). On a map without land, only the harbors have one. An airport has **one to four runways**, a row of hangars, an apron and a tower. On land the ground is leveled for it, with fewer runways where the land is too steep. At sea it floats. It belongs to whoever holds its sector, and is closed while the enemy is there.
+
+- **AI jets** roll out of a hangar, taxi, wait for a free runway and take off. Others land, roll out and taxi into a hangar. While you are near, visitors keep the place busy. Jets on the ground can be shot, by either side.
+- **Your runway:** with two or more runways, the last one is kept free for you. A single one is shared, so you may have to wait for the jet on it. You are next after that.
+
+### Landing
+
+1. Open the **radio** with **B** or **D-pad down** and **request landing**. The nearest open airport answers. When your jet is damaged or low on ammunition, a small line on the HUD reminds you now and then.
+2. Once you are **cleared**, the HUD marks the runway and the way down to it. You can land from either end.
+3. Lower the **landing gear** with **H** or **D-pad up**. That takes a clearance, less than 8 km to the airport, and 800 km/h or less. With the gear down no jet flies faster than that, and its flaps let it fly slower than usual.
+4. **Raising the gear cancels the landing.** You have to ask again. So does asking for it on the radio a second time.
+5. **Touch down** on any runway, roughly level and along it. The view fades to your jet at the base, where you choose: **repair and rearm**, or **change aircraft**. Each aircraft has three special weapons to choose from there, its own first.
+6. You are back on the runway, good as new. Throttle up and pull. The gear comes up by itself two seconds or so after the take-off, and also whenever a landing is called off.
+
+You cannot be hurt between the touchdown and the first seconds after the take-off. The war goes on meanwhile.
+
+### The radio
+
+| Call | Keyboard | Gamepad | What happens |
+| --- | --- | --- | --- |
+| Request or cancel landing | 1 | D-pad up | See above |
+| Cover me | 2 | D-pad left | The nearest fighters stay with you for a while |
+| Attack my target | 3 | D-pad right | Fighters go for the jet you have selected, attackers for a ground target |
+| Close | B | D-pad down | It also closes by itself |
+
 ## You
 
 You start behind your headquarters and can fly any aircraft from the hangar. Only what is destroyed from the air counts for your score, by you or by allied jets. Capturing a sector and winning an operation earn points as well.
 
-Fly low over a headquarters, base or harbor of your side to repair and rearm, at most every 45 seconds and only while it is not under attack. A crash costs nothing but the way back.
+[Land at an airport](#landing) of your side to repair and rearm, or to change your aircraft. A crash costs nothing but the way back.
 
 ## Calls for support
 
@@ -113,10 +144,19 @@ The most urgent call is marked with the amber diamond. **T** picks the next one,
 | [war_group.gd](../scripts/warfare/war_group.gd) | A dozen or so units that march, fight and dig in together |
 | [commander.gd](../scripts/warfare/commander.gd) | Supply, new groups, and where they go |
 | [air_wing.gd](../scripts/warfare/air_wing.gd) | The flights of one side |
+| [airfield_plan.gd](../scripts/warfare/airfield_plan.gd) | The layout of an airport and the ways of jets on it. [airfield.gdshaderinc](../shaders/airfield.gdshaderinc) paints the ground with the same measures |
+| [airport.gd](../scripts/warfare/airport.gd) | One airport: who may use which runway, hangars, visitors, buildings |
+| [ground_run.gd](../scripts/warfare/ground_run.gd) | Moves an AI jet from a hangar into the air, or back |
+| [landing.gd](../scripts/warfare/landing.gd), [service_screen.gd](../scripts/ui/service_screen.gd) | The landing of the player, and the choice at the base |
+| [radio_menu.gd](../scripts/ui/radio_menu.gd) | The radio |
 | [support.gd](../scripts/warfare/support.gd) | Calls for support |
 | [front.gd](../scripts/warfare/front.gd) | Owns all of the above and steps it, a few units per tick |
 | [placeholder_models.gd](../scripts/warfare/placeholder_models.gd) | The stand-in models, and one mesh of each model to draw in batches |
 | [war_overlay.gd](../scripts/ui/war_overlay.gd) | Sectors, groups and calls on the HUD and the area map |
+
+### Jets on the ground
+
+A jet with a `run` is moved by that object instead of its pilot and the flight model, see `_ride()` in [jet_controller.gd](../scripts/player/jet_controller.gd). `TERRAIN.level()` changes the real heights under an airport before an operation starts, so collisions, trees and distant ground all agree with it. It takes about 0.3 seconds.
 
 ### Why so many units are possible
 
@@ -146,24 +186,24 @@ To start with a certain map and layout:
 godot --path . res://scenes/flight/endless_warfare.tscn -- --map=farmland --war-seed=7
 ```
 
-[The warfare checks](../tests/warfare.gd) cover the layouts on every map, damage and cover, digging in, capturing, operations, calls, flights, the player and the menu. `--part=` runs one of them: `maps`, `units`, `digging`, `capture`, `operation`, `support`, `air`, `player` or `menu`. Expect `WARFARE RESULT fail=0`.
+[The warfare checks](../tests/warfare.gd) cover the layouts on every map, damage and cover, digging in, capturing, operations, calls, flights, airports and their traffic, landing, the radio, the player and the menu. `--part=` runs one of them: `maps`, `units`, `digging`, `capture`, `operation`, `support`, `air`, `losses`, `airports`, `traffic`, `traffic_bomber`, `traffic_attacker`, `crowd`, `gather`, `landing`, `service`, `radio`, `player` or `menu`. Several can run side by side. Expect `WARFARE RESULT fail=0`.
 
-[war_watch.gd](../tests/war_watch.gd) plays a war without a player, several times faster than real time, and prints every minute who holds what. Use it after changing any number that affects the balance, with several seeds, because single wars differ widely:
+[war_watch.gd](../tests/war_watch.gd) plays a war without a player, several times faster than real time, and prints every minute who holds what. Use it after changing any number that affects the balance, with several seeds, because single wars differ widely. `--flights` adds what every flight of jets is doing:
 
 ```powershell
 godot --headless --path . --fixed-fps 20 res://tests/war_watch.tscn -- --map=farmland --war-seed=7 --minutes=20 --no-air
 ```
 
-[war_shots.gd](../tests/war_shots.gd) takes pictures of a war and of the menu, and measures frame times with `--measure`.
+[war_shots.gd](../tests/war_shots.gd) takes pictures of a war, of the menu, and of an airport and a landing with `--airport`, and measures frame times with `--measure`.
 
 ## What comes next
 
 Not built yet, roughly in order of value:
 
 1. Real models for the placeholders above.
-2. Calls the other way around: you ask for a bomber strike or artillery on your target.
+2. More to ask for on the radio, such as a bomber strike or artillery on your target.
 3. Saving a war, to go on later.
-4. Aircraft carriers, and taking off from captured bases.
+4. Aircraft carriers.
 5. Troops landed on purpose behind the front, by sea or by parachute.
 6. Roads and bridges that can be bombed to slow an army down.
 7. Lights and searchlights at night.

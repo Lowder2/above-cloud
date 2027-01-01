@@ -3,6 +3,7 @@ extends Node
 ##
 ##   godot --path . --fixed-fps 30 res://tests/war_shots.tscn -- --map=farmland --war-seed=7 --after=150 --out=C:/some/folder
 ##
+## "--airport" shows the airport at the headquarters, and the landing of the player step by step.
 ## "--menu" takes the two pages of the menu instead, and "--measure" reports how long frames take
 ## over the fighting. Run that alone and without --fixed-fps.
 
@@ -53,6 +54,9 @@ func _run() -> void:
 			world.jet.global_position = Vector3(0.0, 3000.0, 0.0)
 	if "--measure" in OS.get_cmdline_user_args():
 		await _measure()
+		return
+	if "--airport" in OS.get_cmdline_user_args():
+		await _take_airport()
 		return
 	# The home base, then every kind of thing close up.
 	var home = world.front.headquarters(false)
@@ -124,6 +128,68 @@ func _take_menu() -> void:
 		for i in 60:
 			await get_tree().process_frame
 		await _save("menu_" + page)
+	get_tree().quit()
+
+
+func _take_airport() -> void:
+	var jet: CharacterBody3D = world.jet
+	var landing: Node = world.landing
+	var airport: Node3D = world.front.airports_of(false)[0]
+	print("AIRPORT %s with %d runways" % [airport.title, airport.runways])
+	jet.global_position = airport.global_position + Vector3(0.0, 2500.0, 0.0)
+	for id: String in ["f15c", "b29", "a10c", "f14a"]:
+		airport.launch(2, id)
+	await _shoot("air_high", airport.to_global(Vector3(900, 1100, 1900)), airport.to_global(Vector3(0, 0, 0)))
+	await _shoot("air_low", airport.to_global(Vector3(-60, 22, 1500)), airport.to_global(Vector3(0, 0, 600)))
+	var first: float = airport.PLAN.first_runway(airport.runways)
+	await _shoot("air_hangars", airport.to_global(Vector3(first - 180, 30, 130)), airport.to_global(Vector3(first - 372, 4, -60)))
+	var bomber: CharacterBody3D = airport.movers[1].jet
+	await _shoot("air_bomber", bomber.global_position + airport.global_basis * Vector3(34, 9, 30), bomber.global_position)
+	await _shoot("air_taxi", airport.to_global(Vector3(first - 110, 14, 560)), airport.to_global(Vector3(first - 190, 2, 300)))
+	# The landing.
+	jet.get_node("CameraRig").make_current()
+	var far: Vector3 = airport.to_global(Vector3(300, 700, 5200))
+	await _fly(far, airport.global_position)
+	world.radio_menu.open()
+	await get_tree().process_frame
+	await _save("land_radio")
+	world.radio_menu.close()
+	landing.request()
+	await _fly(far, airport.global_position)
+	await _save("land_cleared")
+	jet.speed = 120.0
+	landing.toggle_gear()
+	var x: float = airport.PLAN.runway_x(airport.runways, maxi(landing.runway, 0))
+	await _fly(airport.to_global(Vector3(x, 150, 2500)), airport.to_global(Vector3(x, 0, 700)))
+	await _save("land_final")
+	landing._touch_down()
+	jet.health = 4.0
+	while landing.state != landing.State.PARKED or landing.time < 1.5:
+		await get_tree().physics_frame
+	await _save("land_service")
+	landing.screen.change_button.pressed.emit()
+	landing.screen.type_choice.chosen.emit(1)
+	while jet.aircraft_spec.id != "f14a":
+		await get_tree().physics_frame
+	for i in 40:
+		await get_tree().physics_frame
+	await _save("land_change")
+	landing.screen.go_button.pressed.emit()
+	while landing.state != landing.State.WORKING or landing.time < 2.0:
+		await get_tree().physics_frame
+	await _save("land_work")
+	while landing.state != landing.State.READY or landing.time < 1.5:
+		await get_tree().physics_frame
+	await _save("land_ready")
+	Input.action_press("throttle_up")
+	while landing.state != landing.State.DEPARTING or landing.time < 1.0:
+		await get_tree().physics_frame
+	await _save("land_off")
+	Input.action_release("throttle_up")
+	world.hud.area_map._open()
+	for i in 20:
+		await get_tree().physics_frame
+	await _save("land_map")
 	get_tree().quit()
 
 

@@ -30,7 +30,7 @@ const FLIGHTS := {
 		true: [["fighter", "mig29a", 2], ["attacker", "a10c_timber", 1], ["bomber", "b29", 2]],
 	},
 	"normal": {
-		false: [["fighter", "f15c", 3], ["attacker", "a10c", 2], ["bomber", "b29", 3]],
+		false: [["fighter", "f15c", 3], ["fighter", "typhoon", 2], ["attacker", "a10c", 2], ["bomber", "b29", 3]],
 		true: [["fighter", "mig29a", 4], ["fighter", "mig21bis", 2], ["attacker", "a10c_timber", 2], ["bomber", "b29", 3]],
 	},
 	"high": {

@@ -17,6 +17,7 @@ const SECTOR := preload("res://scripts/warfare/sector.gd")
 const GROUP := preload("res://scripts/warfare/war_group.gd")
 const UNIT := preload("res://scripts/warfare/war_unit.gd")
 const COMMANDER := preload("res://scripts/warfare/commander.gd")
+const AIRPORT := preload("res://scripts/warfare/airport.gd")
 
 const UNIT_TICKS := 10 # Each unit is stepped once in this many physics ticks.
 const GROUP_TICKS := 30
@@ -39,6 +40,7 @@ var battle: AIR_BATTLE
 var terrain: Node3D
 var map: WAR_MAP
 var sectors: Array[SECTOR] = []
+var airports: Array[AIRPORT] = []
 var groups: Array[GROUP] = [] # Garrisons included.
 var units: Array[UNIT] = []
 var commanders := {} # By side: false for allied and true for enemy.
@@ -88,6 +90,7 @@ func _exit_tree() -> void:
 ## "income" multiplies the supply of each side.
 func begin(rules: Dictionary, new_seed: int) -> void:
 	map.lay_out(rules.land, rules.sea, new_seed)
+	terrain.level(map.airfields.filter(func(field): return not field.naval).map(func(field): return field.ground()))
 	for site in map.sites:
 		var sector := SECTOR.new()
 		sector.front = self
@@ -101,6 +104,11 @@ func begin(rules: Dictionary, new_seed: int) -> void:
 	for i in sectors.size():
 		for link in map.sites[i].links:
 			sectors[i].links.append(sectors[link])
+	for field in map.airfields:
+		var airport := AIRPORT.new()
+		airport.setup(self, sectors[field.site], field)
+		airports.append(airport)
+		add_child(airport)
 	for side: bool in [false, true]:
 		var home := headquarters(side)
 		var far := headquarters(not side)
@@ -119,6 +127,9 @@ func begin(rules: Dictionary, new_seed: int) -> void:
 
 func clear() -> void:
 	running = false
+	for airport in airports:
+		airport.close()
+	airports.clear()
 	for unit in get_children():
 		if unit is UNIT:
 			unit.undress()
@@ -164,6 +175,19 @@ func headquarters(hostile: bool) -> SECTOR:
 
 func sectors_of(hostile: bool) -> Array[SECTOR]:
 	return sectors.filter(func(sector): return sector.is_enemy == hostile)
+
+
+func airports_of(hostile: bool) -> Array[AIRPORT]:
+	return airports.filter(func(airport): return airport.is_enemy == hostile)
+
+
+## The open airport of a side that is closest to a place, or null.
+func nearest_airport(hostile: bool, to: Vector3) -> AIRPORT:
+	var best: AIRPORT
+	for airport in airports_of(hostile):
+		if airport.is_open() and (best == null or airport.position.distance_squared_to(to) < best.position.distance_squared_to(to)):
+			best = airport
+	return best
 
 
 func yaw_to_enemy(sector: SECTOR, hostile: bool) -> float:

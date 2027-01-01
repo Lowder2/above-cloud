@@ -108,13 +108,13 @@ func _under_fire() -> bool:
 
 ## Whether a hostile is this close to any member.
 func _meets(rivals: Array, player: CharacterBody3D, distance: float) -> bool:
-	if members[0].is_enemy and not player.dead and _is_near(player.global_position, distance):
+	if members[0].is_enemy and not player.dead and not player.run and _is_near(player.global_position, distance):
 		return true
 	for rival in rivals:
 		if rival.is_lost() or center.distance_to(rival.center) > distance + reach + rival.reach:
 			continue
 		for jet in rival.members:
-			if not jet.dead and _is_near(jet.current_position(), distance):
+			if not jet.dead and not jet.run and _is_near(jet.current_position(), distance):
 				return true
 	return false
 

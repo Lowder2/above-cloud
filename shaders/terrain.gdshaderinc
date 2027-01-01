@@ -7,6 +7,7 @@
 render_mode diffuse_burley, specular_schlick_ggx;
 
 #include "res://shaders/forest.gdshaderinc"
+#include "res://shaders/airfield.gdshaderinc"
 
 uniform sampler2DArray ground_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray ground_surface : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -116,15 +117,20 @@ void fragment() {
 	float sand = beach - beach * smoothstep(2.5, 6.0 + (folds.b - 0.5) * 7.0 + patch * 3.0, height);
 	float rock = smoothstep(0.36, 0.62, steep + (folds.b - 0.5) * 0.22) * (1.0 - sand);
 	float forest = forest_cover(at, height, base_steep);
+	int field = -1;
+	float mown = airfield_count > 0 ? smoothstep(0.0, 30.0, airfield_depth(at, vec2(0.0), field)) : 0.0;
+	sand *= 1.0 - mown;
 #ifdef FARMLAND
 	vec2 field_uv = at / FIELD_TILE;
 	float farmed = smoothstep(FARMED_HEIGHT.x, FARMED_HEIGHT.y, height) * (1.0 - smoothstep(FARMED_SLOPE.x, FARMED_SLOPE.y, base_steep));
+	farmed *= 1.0 - mown;
 	vec4 marks = textureLod(field_marks, field_uv, 0.0);
 	float wooded = step(0.5, marks.a) * step(marks.a, 0.8);
 	forest = mix(forest, wooded, farmed);
 	rock *= 1.0 - farmed;
 #endif
-	forest *= (1.0 - rock) * (1.0 - sand);
+	rock *= 1.0 - mown;
+	forest *= (1.0 - rock) * (1.0 - sand) * (1.0 - mown);
 	float meadow = max(1.0 - sand - rock - forest, 0.0);
 
 	Ground ground = Ground(vec3(0.0), vec2(0.0), 0.0, 0.0, 0.0001);
@@ -186,10 +192,21 @@ void fragment() {
 	drift *= mix(1.0, clamp(dot(color, vec3(0.3, 0.6, 0.1)) / 0.08, 0.6, 1.3), 0.16);
 	color = mix(color, snow_color * snow_color * vec3(drift * 0.96, drift * 0.98, drift), snow);
 
+	float paved = 0.0;
+	if (field >= 0) {
+		vec4 paving = airfield_paving(airfield_local(at, field), field, max(pixel, 0.02), clamp(shade * 0.6 + folds.b * 0.4, 0.0, 1.0));
+		paved = paving.a;
+		color = mix(color, paving.rgb, paved);
+		slope = mix(slope, base, max(paved, mown * 0.8));
+		bump *= 1.0 - 0.85 * paved;
+		snow *= 1.0 - paved;
+	}
+
 	vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y) + vec3(bump.x, 0.0, -bump.y) * mix(0.9, 0.45, snow));
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 	ALBEDO = color;
 	ROUGHNESS = mix(mix(max(ground.rough / ground.total, 0.6), 0.42, soaked), 0.7, snow);
+	ROUGHNESS = mix(ROUGHNESS, 0.78, paved);
 	SPECULAR = mix(0.22, 0.45, soaked);
 	// Hollows see less of the sky.
 	AO = shade * mix(1.0, 0.62 + 0.5 * hills.b, rugged);

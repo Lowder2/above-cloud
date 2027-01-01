@@ -10,6 +10,7 @@ const SCENERY := preload("res://scripts/world/scenery.gd")
 
 const SEABED := -65.0 # As in height_map.gdshaderinc.
 const SPARE_HEIGHT := 25.0 # Islands can rise this much between the corners of the grid.
+const MAX_AIRFIELDS := 8 # As in airfield.gdshaderinc.
 
 var stage: STAGE
 var ground: GROUND_MESH
@@ -24,6 +25,9 @@ var _bounds := PackedVector2Array() # Lowest and highest point of every patch of
 var _tops := PackedFloat32Array() # Highest point of every patch and those around it.
 var _patches := 0 # Along each side.
 var _heights: ImageTexture
+var _shape: HeightMapShape3D
+var _natural := {} # Corner to its height before level() changed it.
+var _materials: Array[ShaderMaterial] = [] # Everything that reads the heights.
 ## No ground or solid object rises above this height, so higher aircraft can skip terrain checks.
 var summit := 0.0
 
@@ -116,6 +120,12 @@ func _measure() -> void:
 	WorkerThreadPool.wait_for_group_task_completion(task)
 	for row in rows:
 		_bounds.append_array(row)
+	_find_tops()
+
+
+func _find_tops() -> void:
+	_tops.clear()
+	summit = _obstacles.summit if _obstacles else 0.0
 	for z in _patches:
 		for x in _patches:
 			var top := -INF
@@ -147,12 +157,12 @@ func _measure_row(row: int) -> PackedVector2Array:
 func _make_solid() -> void:
 	var stride := stage.resolution + 1
 	var step := stage.terrain_size / stage.resolution
-	var shape := HeightMapShape3D.new()
-	shape.map_width = stride
-	shape.map_depth = stride
-	shape.map_data = _corners
+	_shape = HeightMapShape3D.new()
+	_shape.map_width = stride
+	_shape.map_depth = stride
+	_shape.map_data = _corners
 	var collision := CollisionShape3D.new()
-	collision.shape = shape
+	collision.shape = _shape
 	collision.scale = Vector3(step, 1.0, step)
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
@@ -161,11 +171,69 @@ func _make_solid() -> void:
 	add_child(body)
 
 
-func _draw() -> void:
+func _height_image() -> Image:
 	var stride := stage.resolution + 1
 	var image := Image.create_from_data(stride, stride, false, Image.FORMAT_RF, _corners.to_byte_array())
 	image.generate_mipmaps()
-	_heights = ImageTexture.create_from_image(image)
+	return image
+
+
+## Make level ground for airfields, in place of those before. Each needs "at", "yaw", "half" (its
+## width and length, halved), "height", "blend" (metres of slope around it), "runways" and "first",
+## see airfield_plan.gd. An empty list restores the land. This takes about a quarter of a second.
+func level(airfields: Array) -> void:
+	assert(airfields.size() <= MAX_AIRFIELDS)
+	if airfields.is_empty() and _natural.is_empty():
+		return
+	var stride := stage.resolution + 1
+	var cell := stage.terrain_size / stage.resolution
+	var middle := stage.terrain_size * 0.5
+	var changed := _natural.keys()
+	for corner: int in _natural:
+		_corners[corner] = _natural[corner]
+	_natural.clear()
+	var places: Array[Vector4] = []
+	var shapes: Array[Vector4] = []
+	for field: Dictionary in airfields:
+		var flat: Vector2 = field.half + Vector2.ONE * cell * 1.5 # So that whole cells are level.
+		var reach: float = flat.length() + field.blend
+		var from := Vector2i(((field.at + Vector2.ONE * (middle - reach)) / cell).ceil()).maxi(0)
+		var to := Vector2i(((field.at + Vector2.ONE * (middle + reach)) / cell).floor()).mini(stride - 1)
+		for z in range(from.y, to.y + 1):
+			for x in range(from.x, to.x + 1):
+				var place: Vector2 = (Vector2(x, z) * cell - Vector2.ONE * middle - field.at).rotated(field.yaw)
+				var outside: float = (place.abs() - flat).max(Vector2.ZERO).length()
+				if outside >= field.blend:
+					continue
+				var corner := z * stride + x
+				_natural[corner] = _corners[corner]
+				_corners[corner] = lerpf(field.height, _corners[corner], smoothstep(0.0, 1.0, outside / field.blend))
+				changed.append(corner)
+		places.append(Vector4(field.at.x, field.at.y, cos(field.yaw), sin(field.yaw)))
+		shapes.append(Vector4(field.half.x, field.half.y, field.runways, field.first))
+	var rows := {}
+	for corner: int in changed:
+		# A corner on the edge of a patch belongs to both.
+		for row: int in [corner / stride / GROUND_MESH.CELLS, (corner / stride - 1) / GROUND_MESH.CELLS]:
+			rows[clampi(row, 0, _patches - 1)] = true
+	for row: int in rows:
+		var found := _measure_row(row)
+		for x in _patches:
+			_bounds[row * _patches + x] = found[x]
+	_find_tops()
+	_shape.map_data = _corners
+	_heights.update(_height_image())
+	ground.set_bounds(_bounds)
+	places.resize(MAX_AIRFIELDS)
+	shapes.resize(MAX_AIRFIELDS)
+	for material in _materials:
+		material.set_shader_parameter("airfield_place", places)
+		material.set_shader_parameter("airfield_shape", shapes)
+		material.set_shader_parameter("airfield_count", airfields.size())
+
+
+func _draw() -> void:
+	_heights = ImageTexture.create_from_image(_height_image())
 	ground = GROUND_MESH.new()
 	ground.setup(stage.terrain_size, _bounds, stage.mirrored, _ground_material())
 	add_child(ground)
@@ -179,6 +247,7 @@ func _draw() -> void:
 
 ## Let a material with height_map.gdshaderinc know the ground.
 func share_heights(material: ShaderMaterial) -> void:
+	_materials.append(material)
 	material.set_shader_parameter("height_map", _heights)
 	material.set_shader_parameter("height_grid", Vector3(stage.terrain_size, stage.resolution + 1, float(stage.mirrored)))
 

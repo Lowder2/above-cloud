@@ -6,6 +6,7 @@ const SECTOR_RANGE := 16000.0
 const GROUP_RANGE := Vector2(3200.0, 13000.0) # Nearer ones show their units instead.
 const MAP_WIDTH := 34000.0 # Metres. The war takes up only the middle of the flight area.
 const BAR := Vector2(20.0, 11.0) # Of one sector in the line under the score.
+const GUIDE_RANGE := 9000.0 # Of an airport, where the way to the runway shows.
 const SIGNS := {"headquarters": "HQ", "base": "B", "factory": "F", "strongpoint": "S", "harbor": "H", "platform": "P"}
 
 var world: Node3D
@@ -32,8 +33,10 @@ func _draw() -> void:
 	if not hud.area_map.visible:
 		_draw_sectors()
 		_draw_groups()
+		_draw_guide()
 	_draw_line()
 	_draw_calls()
+	_draw_landing()
 
 
 func _tint(hostile: bool) -> Color:
@@ -109,6 +112,55 @@ func _group_symbol(on: Control, at: Vector2, group: RefCounted, color: Color) ->
 		on.draw_line(at + Vector2(-9.0, 9.5), at + Vector2(9.0, 9.5), color, 2.0)
 
 
+# --- Landing ---
+
+## The runway, and a row of marks that lead down to it.
+func _draw_guide() -> void:
+	var landing: Node = world.landing
+	if not landing.is_landing() or hud.jet.global_position.distance_to(landing.airport.global_position) > GUIDE_RANGE:
+		return
+	var outline: PackedVector3Array = landing.runway_outline()
+	for i in outline.size() - 1:
+		if not hud.camera.is_position_behind(outline[i]) and not hud.camera.is_position_behind(outline[i + 1]):
+			draw_line(hud.camera.unproject_position(outline[i]), hud.camera.unproject_position(outline[i + 1]), Color(hud.CYAN, 0.9), 2.0, true)
+	if landing.state != landing.State.CLEARED:
+		return
+	for point: Vector3 in landing.glide_path():
+		var distance: float = hud.jet.global_position.distance_to(point)
+		if hud._in_view(point, size) and distance > 120.0:
+			var half := clampf(9000.0 / distance, 4.0, 30.0)
+			draw_rect(Rect2(hud.camera.unproject_position(point) - Vector2(half, half * 0.7), Vector2(half * 2.0, half * 1.4)), Color(hud.CYAN, 0.75), false, 1.6)
+
+
+## What is left to do, one line at a time.
+func _draw_landing() -> void:
+	var landing: Node = world.landing
+	var key := "D-PAD UP" if Settings.active_pad >= 0 else "H"
+	match landing.state:
+		landing.State.NONE:
+			if landing.hint:
+				_tell(landing.hint, 15, Color(hud.WHITE, 0.72))
+			return
+		landing.State.WAITING:
+			_tell("RUNWAY IN USE, STAND BY", 17, hud.AMBER)
+		landing.State.CLEARED:
+			var refusal: String = landing.gear_refusal()
+			var line: String = "GEAR DOWN, TOUCH DOWN ON RUNWAY %d" % (landing.runway + 1)
+			if not hud.jet.gear_down:
+				line = "%s   GEAR DOWN" % key if refusal.is_empty() else "CLEARED, FLY TO THE AIRFIELD" if refusal.ends_with("AIRFIELD") else "SLOW DOWN TO 800 KM/H FOR THE GEAR"
+			_tell(line, 17, hud.CYAN)
+		landing.State.READY:
+			_tell("%s   THROTTLE UP, THEN PULL" % ("RT" if Settings.active_pad >= 0 else "SHIFT"), 17, hud.CYAN)
+
+
+## One line on a dark strip, below the jet and above the subtitles.
+func _tell(line: String, height: int, color: Color) -> void:
+	var at := Vector2(size.x * 0.5, size.y - 150.0)
+	var wide: float = hud.font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, height).x + 36.0
+	draw_rect(Rect2(at - Vector2(wide * 0.5, height + 7.0), Vector2(wide, height + 19.0)), Color(hud.INK, 0.6 * color.a))
+	_text(at, line, height, color, wide)
+
+
 # --- At the side ---
 
 ## All sectors in a row, from the own headquarters to the enemy's.
@@ -160,6 +212,8 @@ func _draw_map(on: Control) -> void:
 		var target: RefCounted = front.commanders[false].focus.get(naval)
 		if target:
 			on.draw_arc(place * target.at, 21.0, 0.0, TAU, 32, Color(hud.CYAN, 0.8), 1.4, true)
+	for airport: Node3D in front.airports:
+		_draw_airport(on, place, airport)
 	for sector: RefCounted in front.sectors:
 		var at: Vector2 = place * sector.at
 		_symbol(on, at, sector, _sector_tint(sector), 0.9)
@@ -169,3 +223,15 @@ func _draw_map(on: Control) -> void:
 			_group_symbol(on, place * group.place_2d(), group, _tint(group.is_enemy))
 	for call: RefCounted in world.support.calls:
 		on.draw_arc(place * Vector2(call.at.x, call.at.z), 15.0 + _flash * 10.0, 0.0, TAU, 24, Color(hud.AMBER, 1.0 - _flash), 2.0, true)
+
+
+## One stroke for each runway.
+func _draw_airport(on: Control, place: Transform2D, airport: Node3D) -> void:
+	var color := Color(_tint(airport.is_enemy), 0.95 if airport.is_open() else 0.4)
+	for i: int in airport.runways:
+		var x: float = (i - (airport.runways - 1) * 0.5) * 330.0 # Wider apart than they are, to tell them apart.
+		var ends := PackedVector2Array()
+		for z: float in [-1200.0, 1200.0]:
+			var point: Vector3 = airport.to_global(Vector3(x, 0.0, z))
+			ends.append(place * Vector2(point.x, point.z))
+		on.draw_line(ends[0], ends[1], color, 2.0, true)

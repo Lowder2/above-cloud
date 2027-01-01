@@ -33,6 +33,21 @@ const SPECIAL := {
 	"turn": 0.8, "top_speed": 920.0, "accel": 620.0, "life": 9.0, "flares": 0.1, "damage": 3.0,
 	"guided": false, "tenacious": false,
 }
+## What an airfield can mount in place of the special weapon of an aircraft. "like" names the
+## aircraft whose weapon it is, and the rest replaces some of its values.
+const OTHER_SPECIALS := {
+	"a10c": [
+		{"like": "mig21bis", "name": "HYDRA 70 ROCKETS", "rounds": 224},
+		{"like": "f15c", "code": "AAM", "name": "AIM-9M SIDEWINDER", "text": "Two missiles for a ground attacker that has to fend for itself. They lock up close and turn hard.",
+			"rounds": 8, "rails": 2, "reload": 8.0, "range": 2200.0, "cone": 30.0, "turn": 1.7, "top_speed": 820.0, "life": 7.0, "flares": 0.15, "damage": 4.0, "guided": false},
+	],
+	"f14a": [{"like": "f15c"}, {"like": "a10c", "rounds": 24}],
+	"f15c": [{"like": "f35a", "rounds": 24}, {"like": "a10c", "rounds": 28}],
+	"f35a": [{"like": "typhoon", "rounds": 14}, {"like": "a10c", "rounds": 20}],
+	"mig21bis": [{"like": "mig29a", "code": "AAM", "name": "R-60 APHID", "rounds": 10, "cone": 36.0}, {"like": "a10c", "name": "FAB-250 BOMBS", "rounds": 20}],
+	"mig29a": [{"like": "mig21bis", "name": "S-8 ROCKETS", "rounds": 160}, {"like": "a10c", "name": "FAB-250 BOMBS", "rounds": 24}],
+	"typhoon": [{"like": "f35a", "rounds": 24}, {"like": "a10c", "name": "MK 82 BOMBS", "rounds": 24}],
+}
 const ENGINE_SOUNDS := {"engine": "engine", "turbine": "turbine", "flyby": "jet_flyby"}
 const PILOTS := {
 	"attack": "res://scripts/ai/attack_pilot.gd",
@@ -797,6 +812,17 @@ static func gun(spec: Dictionary) -> Dictionary:
 
 static func special(spec: Dictionary) -> Dictionary:
 	return spec.get("special", {}).merged(SPECIAL)
+
+
+## Everything the aircraft can carry as its special weapon, its own first.
+static func specials(spec: Dictionary) -> Array[Dictionary]:
+	var list: Array[Dictionary] = [special(spec)]
+	var plain: String = spec.model_path.get_base_dir()
+	for entry in get_all(): # Other paint schemes share the list of the first.
+		if entry.model_path.get_base_dir() == plain and OTHER_SPECIALS.has(entry.id):
+			for other: Dictionary in OTHER_SPECIALS[entry.id]:
+				list.append(other.merged(special(get_by_id(other.like))))
+	return list
 
 
 static func sounds(spec: Dictionary) -> Dictionary:

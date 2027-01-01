@@ -122,7 +122,7 @@ func _look_around() -> void:
 
 
 func _can_shoot(contact: Variant) -> bool:
-	return is_instance_valid(contact) and contact.is_aircraft and not contact.dead and contact.invulnerable <= 0.0 \
+	return is_instance_valid(contact) and contact.is_aircraft and not contact.dead and not contact.run and contact.invulnerable <= 0.0 \
 		and contact.current_position().distance_to(jet.current_position()) < RANGE
 
 

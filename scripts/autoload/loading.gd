@@ -28,6 +28,8 @@ const TIPS: Array[String] = [
 	"Every jet has a speed where it turns best. Fast jets turn wide.",
 	"Clouds shake the jet and slow it a little.",
 	"Aces dodge most missiles. Get close before you fire.",
+	"In a war, call the nearest airfield on the radio to repair, rearm or change your jet.",
+	"Landing gear only goes down near the airfield, at 800 km/h or less. Raise it, and your landing is off.",
 	"In a war, cannon rounds and missiles barely scratch a bunker. Bombs finish it.",
 ]
 

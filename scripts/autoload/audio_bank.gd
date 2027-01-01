@@ -139,6 +139,10 @@ func _build(sound: String) -> AudioStreamWAV:
 			return _alarm()
 		"ring":
 			return _ring()
+		"gear":
+			return _gear()
+		"touchdown":
+			return _touchdown()
 	return null
 
 
@@ -224,6 +228,36 @@ func _alarm() -> AudioStreamWAV:
 		var t := float(i) / RATE
 		var gate := 1.0 if fmod(t, 0.24) < 0.13 else 0.0
 		_put(wav, i, signf(sin(TAU * 760.0 * t)) * 0.2 * gate)
+	return wav
+
+
+## Hydraulics that whine and then lock with a thud.
+func _gear() -> AudioStreamWAV:
+	var frames := int(RATE * 1.25)
+	var wav := _wav(frames)
+	var phase := 0.0
+	var air := 0.0
+	for i in frames:
+		var t := float(i) / RATE
+		phase += TAU * (150.0 + 60.0 * smoothstep(0.0, 0.5, t)) / RATE
+		air = lerpf(air, _rng.randf_range(-1.0, 1.0), 0.25)
+		var motor := (sin(phase) * 0.5 + sin(phase * 2.02) * 0.3 + air * 0.5) * 0.16 * smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.92, 0.98, t))
+		var late := maxf(t - 0.96, 0.0)
+		var thud := (sin(TAU * 72.0 * late) * 0.6 + air * 0.35) * exp(-late * 20.0) if t > 0.96 else 0.0
+		_put(wav, i, motor + thud)
+	return wav
+
+
+## Tyres that chirp as they meet the runway.
+func _touchdown() -> AudioStreamWAV:
+	var frames := int(RATE * 0.7)
+	var wav := _wav(frames)
+	var air := 0.0
+	for i in frames:
+		var t := float(i) / RATE
+		air = lerpf(air, _rng.randf_range(-1.0, 1.0), 0.45)
+		var chirp := (sin(TAU * (980.0 - 420.0 * t) * t) * 0.3 + air * 0.7) * exp(-t * 11.0) * smoothstep(0.0, 0.01, t)
+		_put(wav, i, chirp * 0.5 + sin(TAU * 58.0 * t) * 0.45 * exp(-t * 9.0))
 	return wav
 
 

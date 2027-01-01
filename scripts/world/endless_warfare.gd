@@ -10,13 +10,13 @@ const AIR_WING := preload("res://scripts/warfare/air_wing.gd")
 const SUPPORT := preload("res://scripts/warfare/support.gd")
 const OVERLAY := preload("res://scripts/ui/war_overlay.gd")
 const RADIO := preload("res://scripts/missions/radio.gd")
+const LANDING := preload("res://scripts/warfare/landing.gd")
+const RADIO_MENU := preload("res://scripts/ui/radio_menu.gd")
 const SUBTITLES := preload("res://scripts/ui/subtitles.gd")
 
 const INTERLUDE := 12.0 # Seconds between two operations.
 const START_HEIGHT := 1100.0
 const START_BEHIND := 2500.0 # Metres behind the headquarters.
-const SERVICE_RANGE := 1500.0 # Of a base, seen from above, and below this height over it.
-const SERVICE_WAIT := 45.0
 const CAPTURE_SCORE := 1000
 const VICTORY_SCORE := 5000
 
@@ -25,6 +25,8 @@ var front: FRONT
 var wings := {} # By side: false for allied and true for enemy.
 var support: SUPPORT
 var overlay: OVERLAY
+var landing: LANDING
+var radio_menu: RADIO_MENU
 var radio := RADIO.new()
 var operation := 1
 ## Seconds until the next operation, while there is none.
@@ -32,7 +34,6 @@ var interlude := 0.0
 
 var _map := ""
 var _won := false
-var _service_in := 0.0
 
 
 func _ready() -> void:
@@ -72,6 +73,12 @@ func _start_mode() -> void:
 	overlay.world = self
 	overlay.hud = hud
 	hud.canvas.add_child(overlay)
+	landing = LANDING.new(self)
+	add_child(landing)
+	radio_menu = RADIO_MENU.new()
+	radio_menu.world = self
+	radio_menu.hud = hud
+	hud.canvas.add_child(radio_menu)
 	_begin_operation()
 
 
@@ -112,26 +119,35 @@ func _place_player() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	_service_in -= delta
+	landing.step(delta)
 	if interlude > 0.0:
 		interlude -= delta
 		if interlude <= 0.0:
 			if _won:
 				operation += 1
+			landing.reset()
 			front.clear()
 			_begin_operation()
 		return
 	for side: bool in [false, true]:
 		wings[side].step(delta, wings[not side])
+		wings[side].land_jets()
 	support.step(delta)
 	hud.waypoint = support.selected.at if support.selected else null
 	hud.waypoint_title = "%s  %s" % [support.selected.caller, support.selected.title] if support.selected else ""
-	_serve_player()
+	if landing.is_landing():
+		hud.waypoint = landing.aim_point()
+		hud.waypoint_title = "RUNWAY %d  %s" % [landing.runway + 1, landing.airport.sector.title] if landing.runway >= 0 else "HOLD  %s" % landing.airport.sector.title
+	elif landing.is_busy():
+		hud.waypoint = null
 	if Engine.get_physics_frames() % 30 == 0:
 		_update_status()
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("landing_gear"):
+		landing.toggle_gear()
+		return
 	var on_map: bool = hud.area_map.visible and event is InputEventJoypadButton and event.is_action_pressed("target_cam")
 	if on_map:
 		jet.get_node("CameraRig").target_key_used = true
@@ -140,19 +156,40 @@ func _unhandled_input(event: InputEvent) -> void:
 		AudioBank.play_ui("click", 0.04, -6.0)
 
 
-## Flying low over an own base repairs and rearms the jet.
-func _serve_player() -> void:
-	if jet.dead or _service_in > 0.0:
-		return
-	if jet.health >= jet.max_health and jet.gun.ammo > jet.gun.rules.rounds * 0.6 and jet.special.ammo >= jet.special.rules.rounds * 0.5:
-		return
-	var here: Vector3 = jet.global_position
-	for sector: RefCounted in front.sectors_of(false):
-		if sector.serves_jets() and Vector2(here.x, here.z).distance_to(sector.at) < SERVICE_RANGE and here.y - sector.position.y < SERVICE_RANGE:
-			_service_in = SERVICE_WAIT
-			jet.repair_and_rearm()
-			hud.show_message("SERVICED BY %s\nHULL REPAIRED  //  AMMO REPLENISHED" % sector.title, 3.0)
-			return
+## The player calls the own side, see radio_menu.gd.
+func radio_call(call: String) -> void:
+	match call:
+		"land":
+			landing.request()
+		"cover":
+			var flight: RefCounted = wings[false].ask_for_cover()
+			if flight:
+				_answer(flight.title, ["On our way. We will keep them off you.", "Copy, coming to you.", "Hang on, we have your back."].pick_random())
+			else:
+				_answer("OVERWATCH", "No fighters are available right now.")
+		"attack":
+			var target: Variant = jet.targeting.tracked
+			if not is_instance_valid(target) or not target.alive:
+				_answer("OVERWATCH", "We do not know your target. Select one first.")
+				return
+			var flight: RefCounted = wings[false].ask_to_attack(target)
+			if flight:
+				_answer(flight.title, ["Copy, going after your target.", "We see it. Engaging.", "Understood, it is as good as gone."].pick_random())
+			else:
+				_answer("OVERWATCH", "Nobody is free to attack right now.")
+
+
+func _answer(from: String, text: String) -> void:
+	radio.say("answer", {"from": from, "text": text, "side": RADIO.Side.ALLY, "priority": RADIO.Priority.URGENT})
+
+
+## An aircraft for a visitor of an airport.
+func visitor(hostile: bool) -> String:
+	var ids := []
+	for flight: Array in SETUP.FLIGHTS[setup.air][hostile]:
+		if flight[0] != "bomber":
+			ids.append(flight[1])
+	return ids.pick_random()
 
 
 func _update_status() -> void:
@@ -169,9 +206,15 @@ func surface_unit_destroyed(unit: Node3D) -> void:
 	surface_lost.emit(unit)
 
 
-func flight_launched(role: String, hostile: bool, _jets: Array) -> void:
-	if role == "bomber" and not hostile:
-		_say("bombers", "ATLAS 1", "Atlas flight inbound with a full load. We could use an escort.", RADIO.Side.ALLY)
+func flight_launched(flight: RefCounted, hostile: bool) -> void:
+	if flight.role == "bomber" and not hostile:
+		_say("bombers", flight.title, "Atlas flight inbound with a full load. We could use an escort.", RADIO.Side.ALLY)
+
+
+## The general does not wait until a squadron is complete.
+func flight_hurried(flight: RefCounted, hostile: bool) -> void:
+	if not hostile:
+		_say("hurry", "OVERWATCH", "%s, there is no time to form up. Move out with what you have!" % flight.title.capitalize(), RADIO.Side.COMMAND)
 
 
 func _on_sector_captured(sector: RefCounted) -> void:
@@ -238,9 +281,3 @@ func _say(id: String, from: String, text: String, side: RADIO.Side, priority := 
 	if radio.queue.size() > 2: # Old news by the time it would be heard.
 		return
 	radio.say(id, {"from": from, "text": text, "side": side, "priority": priority})
-
-
-func _on_jet_respawned() -> void:
-	super()
-	if overlay:
-		_service_in = SERVICE_WAIT

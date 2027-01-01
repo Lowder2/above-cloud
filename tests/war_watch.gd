@@ -5,6 +5,7 @@ extends Node
 ##
 ## "--size", "--enemy" and "--air" take the choices of warfare_setup.gd. "--no-air" leaves the jets
 ## out, and "--follow=3" writes down what the third group does.
+## "--flights" writes down what every flight of jets does.
 
 const WORLD := preload("res://scenes/flight/endless_warfare.tscn")
 
@@ -77,6 +78,10 @@ func _physics_process(delta: float) -> void:
 				world.wings[side].flying("fighter").size() + world.wings[side].flying("attacker").size() + world.wings[side].flying("bomber").size(),
 				world.front.commanders[side].supply, focus[false].title if focus.get(false) else "-", focus[true].title if focus.get(true) else "-"]
 		print(line)
+		if "--flights" in OS.get_cmdline_user_args(): # What every flight is doing, with its jets in the air and on the ground.
+			for side: bool in [false, true]:
+				print("          ", "ENEMY " if side else "ALLIED", " ", "  ".join(world.wings[side].flights.map(func(flight): return "%s %s %.0f s, %d up %d down" % [flight.title,
+					world.wings[side].State.find_key(flight.state), flight.clock, flight.jets.filter(world.wings[side]._is_up).size(), flight.jets.filter(func(jet): return jet.run != null).size()])))
 	if _time > _minutes * 60.0:
 		_finish()
 

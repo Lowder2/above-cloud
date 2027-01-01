@@ -490,6 +490,9 @@ func _draw_flight_data(view: Vector2) -> void:
 	canvas.draw_rect(bar, thrust_color)
 	if jet.mouse_flight:
 		_text(speed + Vector2(0, 60), "MOUSE", 14, AMBER)
+	if jet.gear_down:
+		_text(speed + Vector2(0, 81), "GEAR DOWN", 15, GREEN)
+		_text(speed + Vector2(0, 99), "MAX 800", 12, DIM)
 	var g: float = jet.get_g_load()
 	var g_color := RED if g > 7.5 else AMBER if g > 5.0 else GREEN
 	_text(alt + Vector2(0, 40), "%.1f G" % g, 16, g_color, HORIZONTAL_ALIGNMENT_RIGHT, 106)
@@ -687,7 +690,8 @@ func _draw_target(view: Vector2) -> void:
 			_draw_massed(view, ally, distance, CYAN)
 			continue
 		var pos := camera.unproject_position(ally.global_position)
-		if distance > ALLY_RANGE or not Rect2(Vector2.ZERO, view).has_point(pos):
+		# Jets on the ground of an airfield stand close together, so they only show up close.
+		if distance > (400.0 if ally.get("run") else ALLY_RANGE) or not Rect2(Vector2.ZERO, view).has_point(pos):
 			continue
 		_stroke(PackedVector2Array([pos + Vector2(-12, -5), pos + Vector2(0, -13), pos + Vector2(12, -5)]), CYAN, 2.0)
 		var title: String = "ALLY" if ally.is_aircraft else ally.short_name
@@ -941,9 +945,9 @@ func _draw_warnings(view: Vector2) -> void:
 		warnings.append("OUT OF BOUNDS - TURN BACK")
 	if jet.too_high:
 		warnings.append("CEILING")
-	if (jet.stalling or jet.speed < 100.0) and not jet.dead:
+	if (jet.stalling or jet.speed < (70.0 if jet.gear_down else 100.0)) and not jet.dead and not jet.run:
 		warnings.append("STALL")
-	if jet.get_altitude_m() < 170.0 and not jet.dead:
+	if jet.get_altitude_m() < 170.0 and not jet.dead and not jet.gear_down:
 		warnings.append("PULL UP")
 	var y := c.y
 	for warning in warnings:

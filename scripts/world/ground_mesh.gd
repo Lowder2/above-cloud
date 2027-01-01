@@ -31,8 +31,20 @@ func setup(side: float, bounds: PackedVector2Array, mirrored: bool, ground: Shad
 	material = ground
 	_half = side * 0.5
 	_mirrored = mirrored
+	_size = side / roundi(sqrt(bounds.size()))
+	set_bounds(bounds)
+
+
+## Again after the heights have changed.
+func set_bounds(bounds: PackedVector2Array) -> void:
+	_levels.clear()
+	_sides.clear()
+	_eye = Vector2.INF
+	for patch: MeshInstance3D in _drawn.values():
+		patch.hide()
+		_spare.append(patch)
+	_drawn.clear()
 	var count := roundi(sqrt(bounds.size()))
-	_size = side / count
 	_levels.append(bounds)
 	_sides.append(count)
 	while count > 1:

@@ -190,7 +190,7 @@ func _find_chaser(jet: CharacterBody3D) -> Node3D:
 	var nearest: Node3D
 	var least: float = _rules.notice
 	for node in jet.get_tree().get_nodes_in_group(jet.target_group):
-		if not node.is_aircraft or node.dead:
+		if not node.is_aircraft or node.dead or node.run:
 			continue
 		var offset: Vector3 = jet.global_position - node.current_position()
 		if offset.length() >= least:
