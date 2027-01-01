@@ -5,10 +5,10 @@ extends Node
 
 signal quality_changed(level: int)
 
-const CONFIG_PATH := "user://settings.cfg"
 const QUALITY_NAMES := ["LOW", "MEDIUM", "HIGH", "ULTRA"]
 const ENDLESS := preload("res://scripts/world/endless_setup.gd")
 
+var config_path := "user://settings.cfg" # Tests use a file of their own.
 var quality: int = 2
 var mouse_flight: bool = false
 var volume: float = 0.85
@@ -142,7 +142,7 @@ func _notify_quality() -> void:
 
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(CONFIG_PATH) != OK:
+	if cfg.load(config_path) != OK:
 		return
 	quality = clampi(int(cfg.get_value("video", "quality", quality)), 0, 3)
 	mouse_flight = bool(cfg.get_value("controls", "mouse_flight", mouse_flight))
@@ -164,4 +164,4 @@ func _save_settings() -> void:
 	cfg.set_value("hangar", "selected_aircraft", selected_aircraft)
 	cfg.set_value("free_flight", "hour", free_flight_hour)
 	cfg.set_value("endless", "setup", endless_setup)
-	cfg.save(CONFIG_PATH)
+	cfg.save(config_path)

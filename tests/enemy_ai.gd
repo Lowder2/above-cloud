@@ -39,9 +39,8 @@ func _step(frames: int) -> void:
 
 
 func _run() -> void:
-	var original_aircraft := Settings.selected_aircraft
-	var original_setup := Settings.endless_setup
-	var original_hour := Settings.free_flight_hour
+	# Never touch the player's own settings. Parts may run side by side.
+	Settings.config_path = "user://enemy_ai_test_%d.cfg" % OS.get_process_id()
 	Settings.free_flight_hour = -1.0
 	Settings.selected_aircraft = "f35a"
 	Settings.endless_setup = SETUP.normalize({})
@@ -64,10 +63,7 @@ func _run() -> void:
 		get_tree().current_scene = null
 		await _deployment()
 		await _custom_deployment()
-		Settings.selected_aircraft = original_aircraft
-		Settings.endless_setup = original_setup
-		Settings.free_flight_hour = original_hour
-		Settings._save_settings()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.config_path))
 	print("ENEMY AI RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
 

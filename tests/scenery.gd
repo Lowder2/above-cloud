@@ -54,6 +54,7 @@ func _ready() -> void:
 			_size = Vector2i(int(parts[0]), int(parts[1]))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
 	Settings.fullscreen = false
+	Settings.free_flight_hour = -1.0
 	Settings.apply_settings()
 	get_window().borderless = true
 	get_window().size = _size

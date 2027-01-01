@@ -37,7 +37,8 @@ func _step(frames: int) -> void:
 func _run() -> void:
 	seed(6060)
 	get_tree().current_scene = null
-	# Never touch the player's own progress.
+	# Never touch the player's own progress or settings.
+	Settings.config_path = save_file.replace("campaign", "settings")
 	Campaign.save_path = save_file
 	_erase_save()
 	Campaign.load_progress()
@@ -53,6 +54,7 @@ func _run() -> void:
 	if _wants("readout"):
 		await _readout()
 	_erase_save()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.config_path))
 	print("MISSIONS RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
 
@@ -267,7 +269,7 @@ func _progress() -> void:
 	_check("The best score and time survive a reload", Campaign.completed == {"drill": {"score": 500, "time": 60.0}})
 	var file := ConfigFile.new()
 	file.load(save_file)
-	_check("The save has a version and its own file", file.get_value("campaign", "version") == 1 and save_file != Settings.CONFIG_PATH and Campaign.MISSIONS.size() == Campaign.missions.size() - 1)
+	_check("The save has a version and its own file", file.get_value("campaign", "version") == 1 and save_file != Settings.config_path and Campaign.MISSIONS.size() == Campaign.missions.size() - 1)
 	file.set_value("campaign", "version", 99)
 	file.save(save_file)
 	Campaign.load_progress()
@@ -316,13 +318,10 @@ func _progress() -> void:
 	await get_tree().scene_changed
 	await _step(2)
 	var hangar := get_tree().current_scene
-	var own_aircraft := Settings.selected_aircraft
 	hangar.choose("typhoon")
 	var aircraft := "typhoon"
 	hangar.go_button.pressed.emit()
 	await _arrived()
-	Settings.selected_aircraft = own_aircraft
-	Settings._save_settings()
 	_check("Choosing a mission starts it in the selected aircraft", world.mission_id == "shakedown" and world.phase == "ingress" and player.aircraft_spec.id == aircraft)
 	world.pause_menu._to_menu()
 	await get_tree().scene_changed
