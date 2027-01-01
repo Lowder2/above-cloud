@@ -67,18 +67,20 @@ void fragment() {
 	vec4 cloud = textureLod(cloud_buffer, SCREEN_UV, 0.0);
 	float opacity = 1.0 - cloud.a;
 	float cloud_distance = cloud.b * 1000.0 / max(opacity, 0.0001);
-	vec2 slab = cloud_slab(eye, ray);
+	vec2 low = cloud_slab(eye, ray);
+	vec2 high = high_cloud_slab(eye, ray);
+	float reach = max(low.y > low.x ? low.y : 0.0, high.y > high.x ? high.y : 0.0);
 
-	// The buffer holds the whole layer. An aircraft inside it only sits behind part of that.
+	// The buffer holds all cloud along the ray. An aircraft among it only sits behind part of that.
 	float share = 1.0;
 	DEPTH = 1.0;
-	if (nearest < slab.y && opacity > 0.0) {
+	if (nearest < reach && opacity > 0.0) {
 		float veil = cloud_veil(eye, eye + ray * nearest);
 		if (veil > 0.9 && surface > nearest * 1.5) {
 			// Outline pixel: fill only the MSAA samples that lie behind the aircraft.
 			vec4 clip = PROJECTION_MATRIX * vec4(view_ray * nearest * 1.05, 1.0);
 			DEPTH = clip.z / clip.w;
-		} else if (surface < slab.y) {
+		} else if (surface < reach) {
 			share = clamp((1.0 - veil) / opacity, 0.0, 1.0);
 			cloud_distance = min(cloud_distance, surface);
 		}
@@ -98,15 +100,15 @@ void fragment() {
 	float clear = 1.0;
 	if (ray_energy > 0.0 && sun_share > 0.0) {
 		vec2 air = textureLod(ray_buffer, SCREEN_UV, 0.0).rg;
-		float reach = exp(-cloud_haze_start(eye, ray) * CLOUD_HAZE) - exp(-min(air.g * 1000.0, surface) * CLOUD_HAZE);
-		reach = max(reach, 0.0);
+		float haze = exp(-cloud_haze_start(eye, ray) * CLOUD_HAZE) - exp(-min(air.g * 1000.0, surface) * CLOUD_HAZE);
+		haze = max(haze, 0.0);
 		// Haze scatters mostly forwards, so shafts are brightest towards the sun.
 		float cosine = dot(ray, cloud_sun);
 		float phase = 0.03 + 0.36 / pow(1.36 - 1.2 * cosine, 1.5);
 		// The sky and fog already hold the glow of evenly lit air, so only broken light adds much.
-		rays = ray_color * sun_light * (air.r * (1.0 - 0.85 * air.r) * reach * phase * ray_energy);
+		rays = ray_color * sun_light * (air.r * (1.0 - 0.85 * air.r) * haze * phase * ray_energy);
 		// Lit haze also covers what is behind it. Adding light alone turns blue sky lavender.
-		clear = (1.0 - (1.0 - air.r) * reach * ray_shade * sun_share) * exp(-rays.r * 0.8);
+		clear = (1.0 - (1.0 - air.r) * haze * ray_shade * sun_share) * exp(-rays.r * 0.8);
 	}
 	ALBEDO = color * share * clear + rays;
 	ALPHA = 1.0 - (1.0 - opacity * share) * shade * clear;

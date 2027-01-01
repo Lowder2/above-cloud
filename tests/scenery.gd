@@ -74,6 +74,18 @@ const MAP_VIEWS := {
 	],
 }
 
+## From the climb up to the ceiling, over every map.
+const HIGH_VIEWS := [
+	["look_up", Vector3(0, 1100, 4000), 24.0, 300.0],
+	["over_low_cloud", Vector3(0, 5500, 4000), 6.0, 20.0],
+	["under_high_cloud", Vector3(0, 8000, 4000), 14.0, 218.0],
+	["in_high_cloud", Vector3(0, 9100, 4000), 0.0, 60.0],
+	["over_high_cloud", Vector3(0, 10600, 4000), -8.0, 20.0],
+	["ceiling", Vector3(0, 12800, 4000), -18.0, 300.0],
+	["ceiling_down", Vector3(0, 12800, 4000), -75.0, 0.0],
+	["fly_high_cloud", Vector3(-9000, 9100, 9000), 0.0, 320.0, 300.0],
+]
+
 var _map := ""
 var _presets := false
 var _tweaks := {}
@@ -163,7 +175,7 @@ func _run() -> void:
 
 
 func _tour(suffix: String) -> void:
-	for view: Array in MAP_VIEWS.get(_map, VIEWS):
+	for view: Array in MAP_VIEWS.get(_map, VIEWS) + HIGH_VIEWS:
 		if not _only.is_empty() and view[0] not in _only:
 			continue
 		var at: Vector3 = view[1]

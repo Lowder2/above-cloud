@@ -12,6 +12,8 @@ const STAGE := preload("res://scripts/world/stage.gd")
 const EPHEMERIS := preload("res://scripts/world/ephemeris.gd")
 
 const JET_FOG_TINT := 1.22 # Other jets fade into slightly brighter haze than the scenery.
+const HAZE_TOP := 1500.0 # Above this the haze grows thinner.
+const HAZE_FADE := 3000.0 # Metres in which it falls to about a third.
 const FULL_DAY := 24.0 # Degrees above the horizon from which the stage's own colors apply.
 const LOWEST := 0.045 # The light never comes in flatter than this, or shadows would run forever.
 const STEP := 0.0009 # Radians the sun or moon may move before the sky is drawn again.
@@ -65,6 +67,12 @@ var moon_phase := 0.0
 var direct := Color.WHITE
 var ambient := Color.WHITE
 
+## Density of the haze for a view from low down. It thins out as the camera climbs.
+var haze := 0.0:
+	set(value):
+		haze = value
+		_thin_haze()
+
 var _stage: STAGE
 var _shown_sun := Vector3.ZERO
 var _shown_moon := Vector3.ZERO
@@ -77,6 +85,7 @@ var _saturation := 1.0
 func _init(stage: STAGE, world_environment: Environment, material: ShaderMaterial) -> void:
 	_stage = stage
 	environment = world_environment
+	haze = environment.fog_density
 	sky_material = material
 	_exposure = environment.tonemap_exposure
 	_contrast = environment.adjustment_contrast
@@ -136,6 +145,24 @@ func _to_utc(local_days: float) -> float:
 
 static func _midnight(year: int, month: int, day: int) -> float:
 	return EPHEMERIS.day_number(year, month, day, 0.0) + 0.5
+
+
+## Seen from high up, most of the way to the ground is through clear air.
+static func thinning(height: float) -> float:
+	var depth := maxf(height - HAZE_TOP, 0.0) / HAZE_FADE
+	return (1.0 - exp(-depth)) / depth if depth > 0.001 else 1.0
+
+
+func _process(_delta: float) -> void:
+	_thin_haze()
+
+
+func _thin_haze() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var density := haze * thinning(camera.global_position.y if camera else 0.0)
+	if absf(density - environment.fog_density) > density * 0.002:
+		environment.fog_density = density
+		refresh_fog()
 
 
 func _physics_process(delta: float) -> void:

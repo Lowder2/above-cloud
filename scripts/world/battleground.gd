@@ -10,16 +10,16 @@ const MAPS := {
 	"farmland": {"name": "Farmland", "stage": "res://stages/farmland.tres", "text": "A wide plain of fields, villages and a river."},
 	"highlands": {"name": "Highlands", "stage": "res://stages/highlands.tres", "text": "Snowy peaks up to 1900 m around a long lake."},
 }
-## "cover" is explained at set_cover() in cloud_volume.gd. "haze" and "sea" multiply the fog and
+## "cover" and "high" are explained at set_cover() in cloud_volume.gd. "haze" and "sea" multiply the fog and
 ## the waves of the map, and "gloom" is how much the sky darkens, from 0 to 1. "start" is the
 ## least height to begin at, if any.
 const CLOUDS := {
-	"clear": {"name": "Clear", "text": "no clouds", "cover": Vector3(1.0, 1.4, 1.0), "haze": 0.85, "gloom": 0.0, "sea": 0.85},
-	"few": {"name": "Few", "text": "few clouds", "cover": Vector3(0.66, 1.05, 0.85), "haze": 0.9, "gloom": 0.0, "sea": 0.95},
-	"scattered": {"name": "Scattered", "text": "scattered clouds", "cover": Vector3(0.40, 0.86, 1.0), "haze": 1.0, "gloom": 0.0, "sea": 1.0},
-	"broken": {"name": "Broken", "text": "broken clouds", "cover": Vector3(0.10, 0.62, 1.0), "haze": 1.1, "gloom": 0.12, "sea": 1.05},
-	"deck": {"name": "Low deck", "text": "a low deck of cloud", "cover": Vector3(-0.60, 0.10, 0.5), "haze": 1.15, "gloom": 0.1, "sea": 0.9, "start": 2700.0},
-	"storm": {"name": "Storm", "text": "storm clouds", "cover": Vector3(-0.25, 0.35, 1.0), "haze": 1.9, "gloom": 0.8, "sea": 1.3},
+	"clear": {"name": "Clear", "text": "no clouds", "cover": Vector3(1.0, 1.4, 1.0), "high": 0.0, "haze": 0.85, "gloom": 0.0, "sea": 0.85},
+	"few": {"name": "Few", "text": "few clouds", "cover": Vector3(0.66, 1.05, 0.85), "high": 0.35, "haze": 0.9, "gloom": 0.0, "sea": 0.95},
+	"scattered": {"name": "Scattered", "text": "scattered clouds", "cover": Vector3(0.40, 0.86, 1.0), "high": 0.45, "haze": 1.0, "gloom": 0.0, "sea": 1.0},
+	"broken": {"name": "Broken", "text": "broken clouds", "cover": Vector3(0.10, 0.62, 1.0), "high": 0.5, "haze": 1.1, "gloom": 0.12, "sea": 1.05},
+	"deck": {"name": "Low deck", "text": "a low deck of cloud", "cover": Vector3(-0.60, 0.10, 0.5), "high": 0.4, "haze": 1.15, "gloom": 0.1, "sea": 0.9, "start": 2700.0},
+	"storm": {"name": "Storm", "text": "storm clouds", "cover": Vector3(-0.25, 0.35, 1.0), "high": 0.8, "haze": 1.9, "gloom": 0.8, "sea": 1.3},
 }
 ## Dates near the equinox keep the sun at about the same height on every map.
 const PRESETS := [

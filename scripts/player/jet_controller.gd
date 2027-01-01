@@ -45,8 +45,12 @@ const MAX_CLOUD_SPEED_LOSS := 0.03
 const GRAVITY_PULL := 24.0
 const THRUST_FADE := 110.0 # Air resistance eats into thrust this far below top speed.
 const DIVE_SPEED_LIMIT := 1.12 # Of the afterburner speed.
-const THIN_AIR_START := 1500.0
-const THIN_AIR_THRUST_LOSS := 0.45 # At the ceiling.
+## Jets turn and roll the same at any height. Only the thrust weakens a little.
+const THIN_AIR_START := 6000.0
+const THIN_AIR_THRUST_LOSS := 0.15 # At the ceiling.
+## Above the ceiling the nose is pushed down, in radians per second, and harder with every meter.
+const CEILING_PUSH := 0.22
+const CEILING_PUSH_RISE := 0.0015
 # A hit buffets the view, which dies away quickly, and knocks the visible airframe,
 # which swings back like the heavy object it is.
 const CANNON_BUFFET := 0.45
@@ -639,7 +643,7 @@ func _turned_basis(delta: float) -> Basis:
 	if out_of_bounds:
 		pose = pose.rotated(Vector3.UP, _homing_turn(Vector2(-pose.z.x, -pose.z.z), -flat) * HOMING_RATE * delta)
 	if too_high:
-		pose = _nose_down(pose, 0.22 * delta)
+		pose = _nose_down(pose, (CEILING_PUSH + (position_now.y - stage.ceiling) * CEILING_PUSH_RISE) * delta)
 	return pose
 
 
@@ -656,6 +660,8 @@ func _homing_turn(heading: Vector2, home: Vector2) -> float:
 
 func _nose_down(pose: Basis, angle: float) -> Basis:
 	var axis := (-pose.z).cross(Vector3.DOWN)
+	if axis.length_squared() <= 0.001 and pose.z.y < 0.0:
+		axis = -pose.x # Straight up, every way is down. Tip over forward.
 	return pose.rotated(axis.normalized(), angle) if axis.length_squared() > 0.001 else pose
 
 

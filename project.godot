@@ -85,6 +85,10 @@ cloud_cover={
 "type": "vec3",
 "value": Vector3(0.4, 0.86, 1)
 }
+cloud_high={
+"type": "float",
+"value": 0.45
+}
 air_sun={
 "type": "vec3",
 "value": Vector3(1, 1, 1)

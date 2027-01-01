@@ -8,6 +8,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 - **Hangar:** choose your aircraft in its own stage, where a camera moves around it and points out its features.
 - **Landing gear** on every aircraft. They stand on their own wheels in the hangar and fly with the gear closed away.
+- **High clouds:** thin streaks of ice cloud between 8600 m and 9800 m, to fly under, through and over. Only a clear sky has none.
 - **Loading screen** before every flight. It loads in the background and draws each effect once, so the first seconds no longer stutter.
 - **Main menu dogfight:** four AI aces fight over a random part of the islands, and the camera follows one of them from below.
 - **Four maps, each 90 km across,** for Endless Dogfight and Free Flight: an archipelago of about a hundred islands, open ocean, a farmland plain with villages and rivers, and snowy highlands around a long lake. Past the limit the land goes on without an edge in sight.
@@ -33,6 +34,8 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 ### Changed
 
+- **The ceiling is at 12000 m,** up from 4300 m, in every mode. Jets handle the same all the way up and lose at most 15% of their acceleration, where it used to be 45%.
+- **The view from high up is clear:** haze thins out as you climb, clouds reach farther, and the sea goes on to the horizon.
 - **Aircraft have depth:** fins and wings cast shadows on the airframe in flight, and creases, intakes and wheel wells are darker. In the hangar all four lamps cast shadows.
 - **New menus:** Campaign, Endless Dogfight and Free Flight have a page each, and all menus, the pause screen and the mission report share one style.
 - **Cleaner sights:** a small W shows where your nose points, in place of the circle in the center. Enemies have thin green boxes and your selected target soft red brackets.
@@ -63,6 +66,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - Tracers of AI jets now reach the aircraft they hit, and do their damage as they arrive. They used to pass behind a jet that was already going down.
 - A missile no longer damages jets up to 25 m from where it explodes, only those within about 10 m of the blast.
 - AI jets no longer fly straight on upside down. They roll upright as soon as they stop turning.
+- A jet climbing exactly straight up was never turned back at the ceiling.
 - Above the ceiling, a jet flying inverted was pushed higher and a banked one stayed up. Both now sink back.
 - A missile fired steeply at the sea from low down exploded far below the surface.
 - An error in large battles when a jet was lost while waiting for its full model.

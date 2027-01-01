@@ -2,7 +2,7 @@ extends MeshInstance3D
 ## The open sea: rings around the player, dense nearby and wide far away, that reach past the
 ## horizon. ocean.gdshader shapes the waves in world space, so the rings can follow freely.
 
-const RADIUS := 60000.0
+const RADIUS := 400000.0 # From the ceiling, a shorter sea would end below the horizon.
 const SPOKES := 144
 const FIRST_RING := 5.0
 const GROWTH := 1.055 # Each ring is this much wider than the last.

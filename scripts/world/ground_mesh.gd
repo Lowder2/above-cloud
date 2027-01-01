@@ -4,7 +4,7 @@ extends Node3D
 ## distance. terrain.gdshaderinc lifts the vertices, so nothing is built or uploaded in flight.
 
 const CELLS := 32 # Along each side of a patch. terrain.gd keeps the bounds of these too.
-const REACH := 72000.0 # A little more than the cameras see.
+const REACH := 72000.0 # Only the sea goes on beyond this, and haze hides the difference.
 ## A patch is replaced by four smaller ones within this many of its own sides. The shader
 ## relies on it, and below 2.4 the sizes would no longer meet without gaps.
 const SPLIT := 2.5
