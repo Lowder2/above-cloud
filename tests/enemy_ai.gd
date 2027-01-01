@@ -1828,7 +1828,7 @@ func _deployment() -> void:
 	await get_tree().scene_changed
 	await _step(2)
 	var menu := get_tree().current_scene
-	_check("The menu lists every way to fly and starts on the campaign", menu.entries.keys() == ["campaign", "endless", "free_flight", "hangar", "settings", "quit"] and menu.entries.campaign.has_focus())
+	_check("The menu lists every way to fly and starts on the campaign", menu.entries.keys() == ["campaign", "endless", "warfare", "free_flight", "hangar", "settings", "quit"] and menu.entries.campaign.has_focus())
 	_check("Four different aces dogfight behind it", menu.sky.aces().size() == 4 and Global.menu_aces.map(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir()).all(func(folder): return Global.menu_aces.filter(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir() == folder).size() == 1))
 	menu.entries.endless.pressed.emit()
 	await _step(2)

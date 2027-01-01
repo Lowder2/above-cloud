@@ -37,6 +37,9 @@ const GUN_RADIUS := 33.0 # Leaves room for the W inside.
 const GUN_KICK := 5.0 # Pixels the gun sight jumps with each round.
 const GUN_KICK_FADE := 0.07
 
+## Units of a large army are only marked one by one within this range.
+const MASSED_RANGE := 3500.0
+
 const SWITCH_TIME := 1.4 # Seconds the name of a newly selected weapon shows.
 const SPECIAL_DIAMOND := 23.0 # Around a target of the special weapon.
 const GUARD_BAR := Vector2(220.0, 9.0)
@@ -598,7 +601,12 @@ func _draw_blips() -> void:
 		else:
 			if not node.needs_lock and node != tracked:
 				color = AMBER
-			shape = [pos + Vector2(-4, -4), pos + Vector2(4, -4), pos + Vector2(4, 4), pos + Vector2(-4, 4)]
+			if node.get("massed") == true:
+				if clipped:
+					continue
+				shape = [pos + Vector2(-2, -2), pos + Vector2(2, -2), pos + Vector2(2, 2), pos + Vector2(-2, 2)]
+			else:
+				shape = [pos + Vector2(-4, -4), pos + Vector2(4, -4), pos + Vector2(4, 4), pos + Vector2(-4, 4)]
 		if clipped:
 			for i in shape.size():
 				strokes.append(shape[i])
@@ -675,6 +683,9 @@ func _draw_target(view: Vector2) -> void:
 		if ally.dead or camera.is_position_behind(ally.global_position):
 			continue
 		var distance := jet.global_position.distance_to(ally.global_position)
+		if ally.get("massed") == true:
+			_draw_massed(view, ally, distance, CYAN)
+			continue
 		var pos := camera.unproject_position(ally.global_position)
 		if distance > ALLY_RANGE or not Rect2(Vector2.ZERO, view).has_point(pos):
 			continue
@@ -697,6 +708,9 @@ func _draw_target(view: Vector2) -> void:
 			continue
 		var bandit: bool = node.needs_lock
 		var dist: float = node.global_position.distance_to(jet.global_position)
+		if node.get("massed") == true:
+			_draw_massed(view, node, dist, GREEN)
+			continue
 		if dist > hostile_range or (not bandit and fighting and dist > 2000.0):
 			continue
 		if camera.is_position_behind(node.global_position):
@@ -740,6 +754,22 @@ func _draw_target(view: Vector2) -> void:
 		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
 	if lock > 0.0:
 		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * lock, 40, color, 1.6)
+
+
+## One of many units in an army, with little more than a dot.
+func _draw_massed(view: Vector2, unit: Node3D, distance: float, color: Color) -> void:
+	if distance > MASSED_RANGE or not _in_view(unit.global_position, view):
+		return
+	var pos := camera.unproject_position(unit.global_position)
+	var share := distance / MASSED_RANGE
+	color.a = lerpf(0.85, 0.3, share)
+	if unit.is_enemy:
+		canvas.draw_rect(Rect2(pos, Vector2.ZERO).grow(lerpf(11.0, 4.0, share)), color, false, 1.4)
+		if distance < MASSED_RANGE * 0.45:
+			_text(pos + Vector2(-60.0, 24.0), unit.short_name, 11, color, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
+	else:
+		var half := lerpf(7.0, 4.0, share)
+		canvas.draw_polyline([pos + Vector2(-half, -12.0), pos + Vector2(0.0, -12.0 - half * 0.6), pos + Vector2(half, -12.0)], color, 1.8, true)
 
 
 func _in_view(point: Vector3, view: Vector2) -> bool:

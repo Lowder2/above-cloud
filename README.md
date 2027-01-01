@@ -6,13 +6,14 @@ Above Cloud is an arcade air combat game in the spirit of Ace Combat, built with
 
 It is a playable prototype. There is no download yet, but it [runs from the Godot editor](#run-it) in a few steps.
 
-## Three ways to fly
+## Four ways to fly
 
 - **Campaign:** story missions with objectives, radio calls, cutscenes and checkpoints.
 - **Endless Dogfight:** wave after wave of enemy squadrons, arriving from up to 50 km away while allied squadrons fight their own battles across the map. You choose the number, aircraft and skill of both sides.
+- **Endless Warfare:** two armies fight for the map, on land, at sea and in the air. They take bases, factories and bunkers from each other, dig in, and call for your help. Ground units are still simple shapes. The [warfare guide](docs/WARFARE_GUIDE.md) has the rules.
 - **Free Flight:** a relaxed course of nine gates and twelve practice balloons.
 
-In the last two you also pick the battleground: islands, open ocean, farmland or snowy mountains, at any date and hour, from a clear sky to a storm. Nine presets, such as Golden Hour, Sea of Clouds and Full Moon, set the scene in one click.
+In the last three you also pick the battleground: islands, open ocean, farmland or snowy mountains, at any date and hour, from a clear sky to a storm. Nine presets, such as Golden Hour, Sea of Clouds and Full Moon, set the scene in one click.
 
 ![An F-15C locked onto a MiG-21 during a dogfight](docs/images/dogfight.jpg)
 

@@ -21,6 +21,8 @@ var _cam_offset := Vector3(0.0, 4.5, 16.5)
 var _look_angles := Vector2.ZERO
 var _target_blend := 0.0
 var _target_cam_hold := 0.0
+## The target key has done something else. It is ignored until it is released.
+var target_key_used := false
 var _padlock_basis := Basis.IDENTITY
 var _crash_time := 0.0
 
@@ -90,6 +92,10 @@ func _physics_process(delta: float) -> void:
 	const HOLD_THRESHOLD := 0.22
 	var targeting: Node = jet.get_node_or_null("Targeting")
 	var pressing_target_cam := Input.is_action_pressed("target_cam")
+	if target_key_used:
+		target_key_used = pressing_target_cam
+		pressing_target_cam = false
+		_target_cam_hold = 0.0
 	if pressing_target_cam:
 		_target_cam_hold += delta
 	elif _target_cam_hold > 0.0:

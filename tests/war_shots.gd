@@ -1,0 +1,152 @@
+extends Node
+## Takes pictures of Endless Warfare after some minutes of it. It needs a graphical renderer:
+##
+##   godot --path . --fixed-fps 30 res://tests/war_shots.tscn -- --map=farmland --war-seed=7 --after=150 --out=C:/some/folder
+##
+## "--menu" takes the two pages of the menu instead, and "--measure" reports how long frames take
+## over the fighting. Run that alone and without --fixed-fps.
+
+const WORLD := preload("res://scenes/flight/endless_warfare.tscn")
+
+var world: Node3D
+var _after := 120.0
+var _out := "user://"
+var _camera := Camera3D.new()
+
+
+func _ready() -> void:
+	Settings.config_path = "user://test_settings.cfg"
+	Settings.prepare_capture(2)
+	get_window().size = Vector2i(1920, 1080)
+	Settings.warfare_setup = {}
+	for argument in OS.get_cmdline_user_args():
+		for key: String in ["size", "enemy", "air"]:
+			if argument.begins_with("--%s=" % key):
+				Settings.warfare_setup[key] = argument.get_slice("=", 1)
+		if argument.begins_with("--after="):
+			_after = argument.get_slice("=", 1).to_float()
+		if argument.begins_with("--out="):
+			_out = argument.get_slice("=", 1)
+	if "--menu" in OS.get_cmdline_user_args():
+		_take_menu.call_deferred()
+		return
+	world = WORLD.instantiate()
+	add_child(world)
+	get_tree().current_scene = self
+	_camera.far = 60000.0
+	_camera.fov = 50.0
+	world.add_child(_camera)
+	_run.call_deferred()
+
+
+var battle: Node3D:
+	get: return world.battle if world else null
+
+
+func _run() -> void:
+	var time := 0.0
+	while time < _after:
+		await get_tree().physics_frame
+		time += 1.0 / 60.0
+		world.jet.invulnerable = INF
+		if not world.jet.dead and time > 2.0: # Stay at a safe height.
+			world.jet.global_position = Vector3(0.0, 3000.0, 0.0)
+	if "--measure" in OS.get_cmdline_user_args():
+		await _measure()
+		return
+	# The home base, then every kind of thing close up.
+	var home = world.front.headquarters(false)
+	await _shoot("base", home.position + Vector3(330, 190, -420), home.position)
+	var fights: Array = world.front.groups.filter(func(group): return group.state == 2 and not group.contacts.is_empty())
+	fights.sort_custom(func(a, b): return a.strength > b.strength)
+	for i in mini(3, fights.size()):
+		var group = fights[i]
+		var toward: Vector3 = (group.contacts[0].center - group.center).normalized()
+		var side := toward.cross(Vector3.UP)
+		await _shoot("fight%d_near" % i, group.center - toward * 130.0 + side * 60.0 + Vector3.UP * 55.0, group.center + toward * 120.0, 0.6)
+		await _shoot("fight%d" % i, group.center - toward * 700.0 + side * 250.0 + Vector3.UP * 420.0, group.center + toward * 500.0, 0.6)
+	var ships: Array = world.front.groups.filter(func(group): return group.naval and not group.fixed)
+	if ships:
+		await _shoot("fleet", ships[0].center + Vector3(260, 70, 260), ships[0].center)
+	var afloat: Array = world.front.units.filter(func(unit): return unit.look == "landing_craft")
+	if afloat:
+		await _shoot("landing", afloat[0].global_position + Vector3(70, 30, 70), afloat[0].global_position)
+	# As the player sees it.
+	world.jet.get_node("CameraRig").make_current()
+	_camera.queue_free()
+	var focus: Vector3 = fights[0].center if fights else home.position
+	var from := focus + Vector3(2600.0, 900.0, 1500.0)
+	await _fly(from, focus)
+	await _save("hud")
+	world.hud.area_map._open()
+	await _fly(from, focus)
+	await _save("map")
+	get_tree().quit()
+
+
+## Fly along the front at 900 m for 20 seconds and time every frame.
+func _measure() -> void:
+	var fights: Array = world.front.groups.filter(func(group): return group.state == 2)
+	var focus: Vector3 = fights[0].center if fights else world.front.sectors[0].position
+	await _fly(focus + Vector3(2500.0, 900.0, 0.0), focus + Vector3(0.0, 500.0, 0.0))
+	var times := PackedFloat32Array()
+	var physics := 0.0
+	var calls := 0.0
+	var last := Time.get_ticks_usec()
+	var start := last
+	while last - start < 20_000_000:
+		await get_tree().process_frame
+		world.jet.invulnerable = INF
+		world.jet.global_position.y = maxf(world.jet.global_position.y, 700.0)
+		var now := Time.get_ticks_usec()
+		times.append((now - last) / 1000.0)
+		physics += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		calls += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		last = now
+	var mean := 20000.0 / times.size()
+	times.sort()
+	print("MEASURED %d units, %d fights: %.1f ms a frame (%d FPS), 99%% under %.1f ms, physics step %.1f ms, %d draw calls" % [world.front.units.size(), fights.size(),
+		mean, 1000.0 / mean, times[int(times.size() * 0.99)], physics / times.size(), calls / times.size()])
+	get_tree().quit()
+
+
+func _take_menu() -> void:
+	var menu: Control = load("res://scenes/ui/main_menu.tscn").instantiate()
+	get_tree().root.add_child(menu)
+	get_tree().current_scene = menu
+	for page: String in ["", "warfare", "warfare_ground"]:
+		if page == "warfare_ground":
+			menu.pages.warfare._next.pressed.emit()
+		elif page:
+			menu.open_page(page)
+		else:
+			menu.entries.warfare.grab_focus()
+		for i in 60:
+			await get_tree().process_frame
+		await _save("menu_" + page)
+	get_tree().quit()
+
+
+func _fly(from: Vector3, at: Vector3) -> void:
+	world.jet.global_transform = Transform3D(Basis.looking_at(at - from), from)
+	world.jet.velocity = (at - from).normalized() * 200.0
+	for i in 40:
+		await get_tree().physics_frame
+
+
+func _shoot(title: String, from: Vector3, at: Vector3, seconds := 0.3) -> void:
+	from.y = maxf(from.y, world.terrain.surface_height(from.x, from.z) + 12.0)
+	_camera.global_position = from
+	_camera.look_at(at)
+	_camera.make_current()
+	world.hud.visible = false
+	for i in ceili(seconds * 60.0) + 20:
+		await get_tree().physics_frame
+	await _save(title)
+	world.hud.visible = true
+
+
+func _save(title: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [_out, title], 0.9)
+	print("saved ", title)

@@ -10,6 +10,11 @@ const GROUP := 14.0 # Pixels. Jets of one side this close together count as one 
 const MAX_COUNTED := 200 # With more on the map the numbers would only cover each other.
 
 var hud: CanvasLayer
+## Draws something of its own under the marks, such as the sectors of Endless Warfare. It is called
+## with the control to draw on.
+var underlay := Callable()
+## Metres from one side of the map to the other, to show only the middle. 0 shows everything.
+var width := 0.0
 var _land := ColorRect.new()
 var _grid := Control.new()
 var _marks := Control.new()
@@ -29,6 +34,7 @@ func _ready() -> void:
 		part.set_anchors_preset(PRESET_FULL_RECT)
 		add_child(part)
 	_marks.clip_contents = true
+	_grid.clip_contents = true
 	_marks.draw.connect(_draw_marks)
 	_grid.draw.connect(_draw_grid)
 	hide()
@@ -74,7 +80,7 @@ func _process(delta: float) -> void:
 
 ## Metres from one side to the other.
 func _span() -> float:
-	return hud.jet.stage.half_width * 2.0 * SPARE
+	return width if width > 0.0 else hud.jet.stage.half_width * 2.0 * SPARE
 
 
 ## Turns a place in the world, seen from above, into one on the map.
@@ -89,6 +95,8 @@ func contacts() -> Array:
 	for group: Array in [[&"allies", hud.CYAN], [&"targets", hud.RED]]:
 		for unit: Node3D in get_tree().get_nodes_in_group(group[0]):
 			if unit.get("alive") == false or unit.is_queued_for_deletion():
+				continue
+			if unit.get("massed") == true: # Shown by the group.
 				continue
 			var at: Vector3 = unit.current_position()
 			var nose := -unit.global_basis.z
@@ -146,6 +154,9 @@ func _draw_marks() -> void:
 	var place := to_map()
 	if jet.stage.sector(jet.global_position):
 		_marks.draw_rect(sector_rect(jet.stage.sector_cell(jet.global_position)), Color(hud.WHITE, 0.09))
+
+	if underlay.is_valid():
+		underlay.call(_marks)
 
 	var fills := PackedVector2Array()
 	var colors := PackedColorArray()

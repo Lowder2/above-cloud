@@ -1,0 +1,171 @@
+extends Control
+## What the HUD shows on top in Endless Warfare: who holds which sector, where the groups are, and
+## who calls for support. It also draws the front on the area map.
+
+const SECTOR_RANGE := 16000.0
+const GROUP_RANGE := Vector2(3200.0, 13000.0) # Nearer ones show their units instead.
+const MAP_WIDTH := 34000.0 # Metres. The war takes up only the middle of the flight area.
+const BAR := Vector2(20.0, 11.0) # Of one sector in the line under the score.
+const SIGNS := {"headquarters": "HQ", "base": "B", "factory": "F", "strongpoint": "S", "harbor": "H", "platform": "P"}
+
+var world: Node3D
+var hud: CanvasLayer
+var _flash := 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	show_behind_parent = true
+	hud.area_map.underlay = _draw_map
+	hud.area_map.width = MAP_WIDTH
+
+
+func _process(delta: float) -> void:
+	_flash = fmod(_flash + delta, 0.8)
+	queue_redraw()
+
+
+func _draw() -> void:
+	if hud.jet.dead or not world.front.running:
+		return
+	if not hud.area_map.visible:
+		_draw_sectors()
+		_draw_groups()
+	_draw_line()
+	_draw_calls()
+
+
+func _tint(hostile: bool) -> Color:
+	return hud.RED if hostile else hud.CYAN
+
+
+## A contested sector blinks.
+func _sector_tint(sector: RefCounted) -> Color:
+	return hud.AMBER if sector.contested and _flash > 0.4 else _tint(sector.is_enemy)
+
+
+func _text(at: Vector2, text: String, size: int, color: Color, width := 200.0, on: Control = self) -> void:
+	hud._text(at - Vector2(width * 0.5, 0.0), text, size, color, HORIZONTAL_ALIGNMENT_CENTER, width, on)
+
+
+# --- In the view ---
+
+func _draw_sectors() -> void:
+	for sector: RefCounted in world.front.sectors:
+		var at: Vector3 = sector.position + Vector3.UP * 130.0
+		var distance: float = hud.jet.global_position.distance_to(at)
+		if distance > SECTOR_RANGE or not hud._in_view(at, size):
+			continue
+		var pos: Vector2 = hud.camera.unproject_position(at)
+		var fade := 1.0 - smoothstep(SECTOR_RANGE * 0.7, SECTOR_RANGE, distance)
+		var color := Color(_sector_tint(sector), 0.95 * fade)
+		_symbol(self, pos, sector, color, 1.0)
+		_text(pos + Vector2(0.0, -19.0), sector.title, 13, color)
+		_text(pos + Vector2(0.0, 27.0), "%.1f km" % (distance * 0.001), 11, color)
+
+
+## A hexagon with the letter of its kind, and a ring that closes while the other side takes it.
+func _symbol(on: Control, at: Vector2, sector: RefCounted, color: Color, scale_by: float) -> void:
+	var corners := PackedVector2Array()
+	for i in 7:
+		corners.append(at + Vector2.from_angle(i * TAU / 6.0) * 13.0 * scale_by)
+	on.draw_colored_polygon(corners.slice(0, 6), Color(hud.INK, 0.55 * color.a))
+	on.draw_polyline(corners, color, 1.8, true)
+	_text(at + Vector2(0.0, 5.0 * scale_by), SIGNS[sector.kind], int(14 * scale_by), color, 40.0, on)
+	if sector.progress > 0.0:
+		on.draw_arc(at, 18.0 * scale_by, -PI * 0.5, -PI * 0.5 + TAU * sector.progress, 32, _tint(not sector.is_enemy), 3.0, true)
+
+
+func _draw_groups() -> void:
+	for group: RefCounted in world.front.groups:
+		if group.fixed or group.is_lost():
+			continue
+		var at: Vector3 = group.center + Vector3.UP * 30.0
+		var distance: float = hud.jet.global_position.distance_to(at)
+		if distance < GROUP_RANGE.x or distance > GROUP_RANGE.y or not hud._in_view(at, size):
+			continue
+		var fade := 1.0 - smoothstep(GROUP_RANGE.y * 0.6, GROUP_RANGE.y, distance)
+		_group_symbol(self, hud.camera.unproject_position(at), group, Color(_tint(group.is_enemy), 0.8 * fade))
+
+
+## The frame of a map symbol. Inside is an oval for tanks, a cross for infantry, a dot for
+## artillery and waves for ships. A line below means that it is dug in.
+func _group_symbol(on: Control, at: Vector2, group: RefCounted, color: Color) -> void:
+	var box := Rect2(at - Vector2(9.0, 6.0), Vector2(18.0, 12.0))
+	on.draw_rect(box, Color(hud.INK, 0.6 * color.a))
+	on.draw_rect(box, color, false, 1.4)
+	match group.kind:
+		"armor":
+			on.draw_arc(at, 3.6, 0.0, TAU, 12, color, 1.3)
+		"infantry":
+			on.draw_line(box.position, box.end, color, 1.1)
+			on.draw_line(Vector2(box.position.x, box.end.y), Vector2(box.end.x, box.position.y), color, 1.1)
+		"artillery":
+			on.draw_circle(at, 2.6, color)
+		"flotilla":
+			on.draw_polyline([at + Vector2(-6, 1), at + Vector2(-3, -2), at + Vector2(0, 1), at + Vector2(3, -2), at + Vector2(6, 1)], color, 1.3)
+	if group.is_dug_in():
+		on.draw_line(at + Vector2(-9.0, 9.5), at + Vector2(9.0, 9.5), color, 2.0)
+
+
+# --- At the side ---
+
+## All sectors in a row, from the own headquarters to the enemy's.
+func _draw_line() -> void:
+	var home: Vector2 = world.front.headquarters(false).at
+	var sectors: Array = world.front.sectors.duplicate()
+	sectors.sort_custom(func(a, b): return (not a.is_enemy and b.is_enemy) or (a.is_enemy == b.is_enemy and a.at.distance_squared_to(home) < b.at.distance_squared_to(home)))
+	var at: Vector2 = hud.MARGIN + Vector2(0.0, 64.0)
+	for sector: RefCounted in sectors:
+		var box := Rect2(at, BAR)
+		draw_rect(box.grow(1.5), Color(hud.INK, 0.8))
+		draw_rect(box, Color(_sector_tint(sector), 0.85))
+		if sector.progress > 0.0:
+			draw_rect(Rect2(box.position, Vector2(BAR.x * sector.progress, BAR.y)), _tint(not sector.is_enemy))
+		at.x += BAR.x + 5.0
+
+
+func _draw_calls() -> void:
+	var support: RefCounted = world.support
+	var at: Vector2 = hud.MARGIN + Vector2(0.0, 104.0)
+	if support.calls.is_empty():
+		return
+	var key := "MAP + Y" if Settings.active_pad >= 0 else "T"
+	hud._text(at, "CALLS FOR SUPPORT" + ("   %s  NEXT" % key if support.calls.size() > 1 else ""), 14, hud.DIM, HORIZONTAL_ALIGNMENT_LEFT, -1.0, self)
+	for call: RefCounted in support.calls:
+		at.y += 24.0
+		var chosen: bool = call == support.selected
+		var color: Color = hud.AMBER if chosen else Color(hud.GREEN, 0.75)
+		if chosen:
+			draw_colored_polygon([at + Vector2(0.0, -12.0), at + Vector2(9.0, -6.0), at + Vector2(0.0, 0.0)], color)
+		var place: float = hud.jet.global_position.distance_to(call.at)
+		hud._text(at + Vector2(16.0, 0.0), "%s  %s" % [call.title, call.caller], 16, color, HORIZONTAL_ALIGNMENT_LEFT, -1.0, self)
+		hud._text(at, "%.1f km" % (place * 0.001), 16, color, HORIZONTAL_ALIGNMENT_RIGHT, 304.0, self)
+
+
+# --- On the area map ---
+
+func _draw_map(on: Control) -> void:
+	var front: Node3D = world.front
+	if not front.running:
+		return
+	var place: Transform2D = hud.area_map.to_map()
+	for sector: RefCounted in front.sectors:
+		for other: RefCounted in sector.links:
+			if sector.get_instance_id() < other.get_instance_id():
+				var color: Color = _tint(sector.is_enemy) if sector.is_enemy == other.is_enemy else hud.AMBER
+				on.draw_line(place * sector.at, place * other.at, Color(color, 0.45), 1.6, true)
+	for naval: bool in [false, true]:
+		var target: RefCounted = front.commanders[false].focus.get(naval)
+		if target:
+			on.draw_arc(place * target.at, 21.0, 0.0, TAU, 32, Color(hud.CYAN, 0.8), 1.4, true)
+	for sector: RefCounted in front.sectors:
+		var at: Vector2 = place * sector.at
+		_symbol(on, at, sector, _sector_tint(sector), 0.9)
+		_text(at + Vector2(0.0, -16.0), sector.title, 11, Color(hud.WHITE, 0.8), 120.0, on)
+	for group: RefCounted in front.groups:
+		if not group.fixed and not group.is_lost():
+			_group_symbol(on, place * group.place_2d(), group, _tint(group.is_enemy))
+	for call: RefCounted in world.support.calls:
+		on.draw_arc(place * Vector2(call.at.x, call.at.z), 15.0 + _flash * 10.0, 0.0, TAU, 24, Color(hud.AMBER, 1.0 - _flash), 2.0, true)

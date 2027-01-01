@@ -3,12 +3,19 @@ extends RefCounted
 ## choices use IDs, so the order of these lists can change freely.
 
 const YEAR := 2026 # Sets the phase of the moon.
-## "text" describes the map in the menu, which shows assets/ui/maps/<ID>.webp above it.
+## "text" describes the map in the menu, which shows assets/ui/maps/<ID>.webp above it. "war" is who
+## fights there in Endless Warfare, next to the aircraft: an army, a fleet or both.
 const MAPS := {
-	"archipelago": {"name": "Archipelago", "stage": "res://stages/islands.tres", "text": "Green islands in a warm sea."},
-	"ocean": {"name": "Open Ocean", "stage": "res://stages/ocean.tres", "text": "Nothing but water, from horizon to horizon."},
-	"farmland": {"name": "Farmland", "stage": "res://stages/farmland.tres", "text": "A wide plain of fields, villages and a river."},
-	"highlands": {"name": "Highlands", "stage": "res://stages/highlands.tres", "text": "Snowy peaks up to 1900 m around a long lake."},
+	"archipelago": {"name": "Archipelago", "stage": "res://stages/islands.tres", "war": "both", "text": "Green islands in a warm sea."},
+	"ocean": {"name": "Open Ocean", "stage": "res://stages/ocean.tres", "war": "sea", "text": "Nothing but water, from horizon to horizon."},
+	"farmland": {"name": "Farmland", "stage": "res://stages/farmland.tres", "war": "land", "text": "A wide plain of fields, villages and a river."},
+	"highlands": {"name": "Highlands", "stage": "res://stages/highlands.tres", "war": "land", "text": "Snowy peaks up to 1900 m around a long lake."},
+}
+## What the menu says about a map in Endless Warfare instead.
+const WARS := {
+	"land": "Land and air. Two armies.",
+	"sea": "Sea and air. Two fleets.",
+	"both": "Land, sea and air. Armies cross in landing craft.",
 }
 ## "cover" and "high" are explained at set_cover() in cloud_volume.gd. "haze" and "sea" multiply the fog and
 ## the waves of the map, and "gloom" is how much the sky darkens, from 0 to 1. "start" is the

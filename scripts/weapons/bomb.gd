@@ -70,7 +70,7 @@ func _burst(on_land: bool) -> void:
 			continue
 		var gap: float = TARGET.hull_point(unit, global_position, global_position).distance_to(global_position) - unit.hit_radius
 		if gap < BLAST_RADIUS:
-			unit.take_damage(lerpf(DAMAGE.x, DAMAGE.y, maxf(gap, 0.0) / BLAST_RADIUS), true)
+			unit.take_bomb(lerpf(DAMAGE.x, DAMAGE.y, maxf(gap, 0.0) / BLAST_RADIUS))
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or EXPLOSION._active >= MAX_FULL_BLASTS or camera.global_position.distance_to(global_position) > FULL_BLAST_RANGE:
 		battle.draw_blast(global_position + Vector3.UP * 6.0, BLAST_SIZE)

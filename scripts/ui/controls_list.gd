@@ -12,6 +12,7 @@ const ROWS := [
 	["Release flares", "G", "Left stick click"],
 	["Show or hide the map", "N", "Right stick click"],
 	["Switch target, hold to look", "Tab", "Y"],
+	["Next call for support", "T", "Y on the map"],
 	["Chase or cockpit view", "C", "Select"],
 	["Look around", "", "Right stick"],
 	["Mouse flight on or off", "M", ""],
