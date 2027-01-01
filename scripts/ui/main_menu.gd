@@ -5,6 +5,7 @@ extends "res://scripts/ui/menu_page.gd"
 const MENU_SKY := preload("res://scripts/world/menu_sky.gd")
 const CAMPAIGN_MENU := preload("res://scripts/ui/campaign_menu.gd")
 const ENDLESS_MENU := preload("res://scripts/ui/endless_menu.gd")
+const WARFARE_MENU := preload("res://scripts/ui/warfare_menu.gd")
 const BATTLEGROUND_MENU := preload("res://scripts/ui/battleground_menu.gd")
 const SETTINGS_MENU := preload("res://scripts/ui/settings_menu.gd")
 const FREE_FLIGHT := {"scene": "res://scenes/flight/free_flight.tscn", "title": "FREE FLIGHT", "aircraft": [],
@@ -34,9 +35,11 @@ func _ready() -> void:
 	_build_front()
 	_add_page("campaign", "CAMPAIGN", "Story missions with objectives, radio calls and checkpoints.", CAMPAIGN_MENU)
 	_add_page("endless", "ENDLESS DOGFIGHT", "Wave after wave of enemies. You choose both sides, the map and the weather.", ENDLESS_MENU)
+	_add_page("warfare", "ENDLESS WARFARE", "Armies, fleets and jets fight over the whole map. Help your side take it.", WARFARE_MENU)
 	_add_page("free_flight", "FREE FLIGHT", "A relaxed course of gates and practice balloons, on any map and at any time of day.", BATTLEGROUND_MENU)
 	pages.free_flight.sortie = FREE_FLIGHT
-	_add_endless_ground()
+	_add_ground("endless")
+	_add_ground("warfare")
 	_add_entry("hangar", "HANGAR", "Look at your aircraft up close and choose the one you fly.", _visit_hangar)
 	_add_page("settings", "SETTINGS", "Graphics, sound and the list of controls.", SETTINGS_MENU)
 	_add_entry("quit", "QUIT", "Leave the game.", get_tree().quit)
@@ -44,8 +47,8 @@ func _ready() -> void:
 	var flown := Global.sortie
 	var from: String = flown.get("page", "")
 	Global.sortie = {}
-	if from == "endless_ground":
-		pages.endless_ground.sortie = flown
+	if from in ["endless_ground", "warfare_ground"]:
+		pages[from].sortie = flown
 	if pages.has(from):
 		open_page(from)
 	else:
@@ -116,7 +119,7 @@ func _add_page(id: String, title: String, hint: String, script: GDScript) -> voi
 	_add_entry(id, title, hint, open_page.bind(id))
 	var page: Control = script.new()
 	page.closed.connect(_show_front.bind(id))
-	if id != "endless" and page.has_signal("chosen"):
+	if not id in ["endless", "warfare"] and page.has_signal("chosen"):
 		page.chosen.connect(func(sortie: Dictionary): _prepare(sortie.merged({"page": id}, true)))
 	_place_page(id, page)
 
@@ -128,16 +131,17 @@ func _place_page(id: String, page: Control) -> void:
 	pages[id] = page
 
 
-## The second step of Endless Dogfight, after both sides are set up.
-func _add_endless_ground() -> void:
+## The second step of the endless modes, after both sides are set up.
+func _add_ground(mode: String) -> void:
+	var id := mode + "_ground"
 	var ground := BATTLEGROUND_MENU.new()
-	ground.mode = "endless"
-	ground.closed.connect(open_page.bind("endless"))
-	ground.chosen.connect(func(sortie: Dictionary): _prepare(sortie.merged({"page": "endless_ground"}, true)))
-	_place_page("endless_ground", ground)
-	pages.endless.chosen.connect(func(sortie: Dictionary):
+	ground.mode = mode
+	ground.closed.connect(open_page.bind(mode))
+	ground.chosen.connect(func(sortie: Dictionary): _prepare(sortie.merged({"page": id}, true)))
+	_place_page(id, ground)
+	pages[mode].chosen.connect(func(sortie: Dictionary):
 		ground.sortie = sortie
-		open_page("endless_ground"))
+		open_page(id))
 
 
 func open_page(id: String) -> void:

@@ -20,6 +20,7 @@ const RESOLUTIONS: Array[Vector2i] = [
 const RENDER_SCALES: Array[float] = [0.5, 0.67, 0.75, 0.85, 1.0, 1.25, 1.5]
 const FRAME_LIMITS: Array[int] = [30, 60, 90, 120, 144, 165, 240]
 const ENDLESS := preload("res://scripts/world/endless_setup.gd")
+const WARFARE := preload("res://scripts/world/warfare_setup.gd")
 const BATTLEGROUND := preload("res://scripts/world/battleground.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 
@@ -44,8 +45,9 @@ var volume: float = 0.85
 var invert_pitch: bool = false
 var selected_aircraft: String = "f35a"
 ## Where and when each mode was last flown, see battleground.gd. Empty leaves it to the stage.
-var battlegrounds := {"endless": BATTLEGROUND.DEFAULTS.duplicate(), "free_flight": BATTLEGROUND.DEFAULTS.duplicate()}
+var battlegrounds := {"endless": BATTLEGROUND.DEFAULTS.duplicate(), "free_flight": BATTLEGROUND.DEFAULTS.duplicate(), "warfare": BATTLEGROUND.DEFAULTS.duplicate()}
 var endless_setup: Dictionary = ENDLESS.DEFAULTS.duplicate(true)
+var warfare_setup: Dictionary = WARFARE.DEFAULTS.duplicate()
 ## The gamepad last used, or -1 while the player is on keyboard and mouse.
 var active_pad := -1
 var _shown := [] # The display settings in effect.
@@ -101,6 +103,7 @@ func _register_actions() -> void:
 		"fire_gun": [_mouse(MOUSE_BUTTON_RIGHT), _key(KEY_F), _btn(JOY_BUTTON_A)],
 		"drop_flares": [_key(KEY_G), _btn(JOY_BUTTON_LEFT_STICK)],
 		"area_map": [_key(KEY_N), _btn(JOY_BUTTON_RIGHT_STICK)],
+		"next_call": [_key(KEY_T)],
 		"switch_weapon": [_mouse(MOUSE_BUTTON_MIDDLE), _key(KEY_X), _btn(JOY_BUTTON_X)],
 		"limiter_off": [_key(KEY_V)],
 		"camera_toggle": [_key(KEY_C), _btn(JOY_BUTTON_BACK)],
@@ -305,6 +308,7 @@ func _load_settings() -> void:
 	for mode: String in battlegrounds:
 		battlegrounds[mode] = BATTLEGROUND.normalize(cfg.get_value("battlegrounds", mode, {}))
 	endless_setup = ENDLESS.normalize(cfg.get_value("endless", "setup", {}))
+	warfare_setup = WARFARE.normalize(cfg.get_value("warfare", "setup", {}))
 
 
 func _save_settings() -> void:
@@ -321,5 +325,6 @@ func _save_settings() -> void:
 	for mode: String in battlegrounds:
 		cfg.set_value("battlegrounds", mode, battlegrounds[mode])
 	cfg.set_value("endless", "setup", endless_setup)
+	cfg.set_value("warfare", "setup", warfare_setup)
 	cfg.save(config_path)
 	first_start = false

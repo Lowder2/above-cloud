@@ -12,6 +12,7 @@ signal route_finished
 const CATALOG := preload("res://scripts/surface/surface_catalog.gd")
 const AIR_DEFENSE := preload("res://scripts/surface/air_defense.gd")
 const DEPOT := preload("res://scripts/surface/depot_model.gd")
+const PLACEHOLDERS := preload("res://scripts/warfare/placeholder_models.gd")
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
 const SMOKE := preload("res://scripts/fx/smoke_column.gd")
 const TERRAIN := preload("res://scripts/world/terrain.gd")
@@ -26,6 +27,8 @@ const is_aircraft := false
 const needs_lock := true
 const detailed := true
 
+## One of hundreds in Endless Warfare, see war_unit.gd. The HUD shows their groups instead.
+var massed := false
 var kind: String
 var spec: Dictionary
 var short_name: String
@@ -103,7 +106,7 @@ func _ready() -> void:
 	box.size = spec.size
 	collision.shape = box
 	add_child(collision)
-	model = load(spec.model).instantiate() if spec.has("model") else DEPOT.new()
+	model = _build_model()
 	model.position.y = -spec.size.y * 0.5
 	add_child(model)
 	_radar = model.find_child("Radar")
@@ -114,6 +117,12 @@ func _ready() -> void:
 		defense.unit = self
 		defense.rules = CATALOG.DEFENSES[spec.defense]
 		add_child(defense)
+
+
+func _build_model() -> Node3D:
+	if spec.has("model"):
+		return load(spec.model).instantiate()
+	return DEPOT.new() if kind == "depot" else PLACEHOLDERS.node_of(kind)
 
 
 # --- Contract ---
@@ -135,6 +144,11 @@ func take_damage(amount: float, missile_hit := false) -> bool:
 	elif not missile_hit:
 		AudioBank.play_at("hull_hit", global_position, 60.0, 0.0, self)
 	return true
+
+
+## Bombs ignore whatever cover a unit has.
+func take_bomb(amount: float) -> bool:
+	return take_damage(amount, true)
 
 
 # --- Moving ---

@@ -62,7 +62,8 @@ func _build_card(parent: Control, id: String, group: ButtonGroup) -> Button:
 	picture.mouse_filter = MOUSE_FILTER_IGNORE
 	column.add_child(picture)
 	_label(column, map.name.to_upper(), &"Heading")
-	_follow_focus(card, [column.get_child(1), _label(column, map.text, &"Caption")])
+	var text: String = GROUND.WARS[map.war] if mode == "warfare" else map.text
+	_follow_focus(card, [column.get_child(1), _label(column, text, &"Caption")])
 	return card
 
 

@@ -18,6 +18,8 @@ const MAX_CANDIDATES := 48
 const AI_RADAR := 10000.0
 ## Contacts up to here are chosen mostly by where the nose points, and farther ones by distance.
 const NEARBY := 6800.0
+## In a war there are far too many units on the ground to pick the distant ones for the player.
+const MASSED_RANGE := 5000.0
 
 var tracked: Node3D = null
 var persist_range := NEARBY # How far a target is held. The stage sets it.
@@ -163,6 +165,8 @@ func _find_ai_target() -> CharacterBody3D:
 	var total_weight := 0.0
 	var position: Vector3 = jet.global_position
 	var nodes := get_tree().get_nodes_in_group(jet.target_group)
+	if nodes.size() > MAX_CANDIDATES: # Most may be units on the ground.
+		nodes = nodes.filter(func(node): return node.is_aircraft)
 	var sampled := nodes.size() > MAX_CANDIDATES
 	for i in mini(nodes.size(), MAX_CANDIDATES):
 		var node: Node = nodes.pick_random() if sampled else nodes[i]
@@ -249,11 +253,13 @@ func on_contact_destroyed(contact: Node3D) -> void:
 
 func _replace_destroyed_contact() -> void:
 	lock_lost.emit()
+	var was_aircraft: Variant = tracked.is_aircraft if is_instance_valid(tracked) else null
 	# Radar selection can move to another contact outside the seeker cone.
-	track(_best_radar_contact() if not jet.dead else null)
+	track(_best_radar_contact(null, was_aircraft) if not jet.dead else null)
 
 
-func _best_radar_contact(excluded: Node3D = null) -> Node3D:
+## "aircraft" prefers jets or units on the ground, whichever the last target was.
+func _best_radar_contact(excluded: Node3D = null, aircraft: Variant = null) -> Node3D:
 	var best: Node3D = null
 	var best_score := -INF
 	var forward := -jet.global_basis.z
@@ -262,11 +268,13 @@ func _best_radar_contact(excluded: Node3D = null) -> Node3D:
 			continue
 		var to_target: Vector3 = node.global_position - jet.global_position
 		var distance := to_target.length()
-		if distance > persist_range:
+		if distance > persist_range or (distance > MASSED_RANGE and node.get("massed") == true):
 			continue
 		var alignment := forward.dot(to_target.normalized())
 		# Strongly favor whatever the nose is currently pointing at.
 		var score := alignment - minf(distance / NEARBY, 1.0) * 0.2 - maxf(distance - NEARBY, 0.0) / persist_range
+		if aircraft != null and node.is_aircraft != aircraft:
+			score -= 1.0
 		if score > best_score:
 			best_score = score
 			best = node
