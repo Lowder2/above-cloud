@@ -14,6 +14,7 @@ const MISSIONS: Array[Dictionary] = [
 		"briefing": "A damaged F-14 needs a way home. Clear the fighters and the anti-air site in its path, then bring it out."},
 ]
 const SAVE_VERSION := 1
+const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 
 var missions := MISSIONS.duplicate()
 var save_path := "user://campaign.cfg"
@@ -23,12 +24,14 @@ var checkpoint := {}
 var completed := {}
 ## Set while a mission was entered with --phase. Finishing it then does not count.
 var rehearsing := false
+## The command line asked for a mission, so the menu stays closed.
+var launched := false
 var _read_only := false # The save comes from a newer version of the game.
 
 
 func _ready() -> void:
 	load_progress()
-	launch(OS.get_cmdline_user_args())
+	launched = launch(OS.get_cmdline_user_args())
 
 
 ## Start the mission named in the command line, if there is one.
@@ -63,7 +66,9 @@ func play(id: String, phase := "") -> void:
 		rehearsing = true
 		checkpoint = {"mission": id, "phase": phase, "score": 0, "time": 0.0, "objectives": []}
 	get_tree().paused = false
-	get_tree().change_scene_to_file(get_mission(id).scene)
+	var mission := get_mission(id)
+	# Later phases bring in other aircraft, so have all of them ready.
+	Loading.go(mission.scene, mission.title, mission.briefing, CATALOG.model_paths())
 
 
 func clear_checkpoint() -> void:

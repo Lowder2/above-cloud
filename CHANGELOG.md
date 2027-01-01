@@ -6,11 +6,17 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 ### Added
 
+- **Hangar:** choose your aircraft in its own stage, where a camera moves around it and points out its features.
+- **Loading screen** before every flight. It loads in the background and draws each effect once, so the first seconds no longer stutter.
+- **Main menu dogfight:** four AI aces fight over a random part of the islands, and the camera follows one of them from below.
+- Free Flight can start by day, at sunrise, at sunset or at night.
+- A setting to invert pitch.
 - **Date and time:** a stage or mission can name an hour, a date and a place. The sun, the moon with its phase, the stars and all light follow. Current maps keep their fixed daylight.
 - Forests, about 16,000 trees and rocky outcrops on the islands, and surf and shallows along their coasts.
 
 ### Changed
 
+- **New menus:** Campaign, Endless Dogfight and Free Flight have a page each, and all menus, the pause screen and the mission report share one style.
 - **New ocean:** darker blue, with waves in four sizes, whitecaps, and a surface that reaches the horizon.
 - **New land:** scanned ground textures replace the plain colors.
 - The sea and coast take less GPU time than before, and land about the same.

@@ -19,7 +19,7 @@ static func build(spec: Dictionary) -> ArrayMesh:
 	var most_triangles := 0
 	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		var label := part.name.to_lower()
-		if part.mesh == null or SKIPPED.any(func(skip): return label.contains(skip)):
+		if part.mesh == null or _is_lowered_gear(part, root) or SKIPPED.any(func(skip): return label.contains(skip)):
 			continue
 		var pose := part.transform
 		var wing := _wing_side(part)
@@ -99,6 +99,14 @@ static func spark_arrays() -> Array:
 	arrays[Mesh.ARRAY_VERTEX] = corners
 	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7])
 	return arrays
+
+
+static func _is_lowered_gear(part: Node, root: Node) -> bool:
+	while part != root:
+		if part.name.to_lower() == "gear_down":
+			return true
+		part = part.get_parent()
+	return false
 
 
 ## Flaps and spoilers are children of the wing and sweep with it.

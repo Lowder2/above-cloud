@@ -37,7 +37,8 @@ func _step(frames: int) -> void:
 func _run() -> void:
 	seed(6060)
 	get_tree().current_scene = null
-	# Never touch the player's own progress.
+	# Never touch the player's own progress or settings.
+	Settings.config_path = save_file.replace("campaign", "settings")
 	Campaign.save_path = save_file
 	_erase_save()
 	Campaign.load_progress()
@@ -53,6 +54,7 @@ func _run() -> void:
 	if _wants("readout"):
 		await _readout()
 	_erase_save()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.config_path))
 	print("MISSIONS RESULT fail=", failures)
 	get_tree().quit(1 if failures else 0)
 
@@ -267,7 +269,7 @@ func _progress() -> void:
 	_check("The best score and time survive a reload", Campaign.completed == {"drill": {"score": 500, "time": 60.0}})
 	var file := ConfigFile.new()
 	file.load(save_file)
-	_check("The save has a version and its own file", file.get_value("campaign", "version") == 1 and save_file != Settings.CONFIG_PATH and Campaign.MISSIONS.size() == Campaign.missions.size() - 1)
+	_check("The save has a version and its own file", file.get_value("campaign", "version") == 1 and save_file != Settings.config_path and Campaign.MISSIONS.size() == Campaign.missions.size() - 1)
 	file.set_value("campaign", "version", 99)
 	file.save(save_file)
 	Campaign.load_progress()
@@ -293,28 +295,32 @@ func _progress() -> void:
 	await get_tree().scene_changed
 	await _step(2)
 	var menu := get_tree().current_scene
-	_check("The menu opens with the saved quality", menu._quality_button.text == "QUALITY: LOW")
+	var options = menu.pages.settings.find_children("*", "", true, false).filter(func(node): return node.get("quality") is Button)[0]
+	_check("The settings open with the saved quality", options.quality.text == "LOW")
 	Settings.quality = saved_quality
 	Settings._notify_quality()
-	_check("It follows a change of quality", menu._quality_button.text == "QUALITY: %s" % Settings.QUALITY_NAMES[saved_quality])
+	_check("It follows a change of quality", options.quality.text == Settings.QUALITY_NAMES[saved_quality])
 	Campaign.clear_checkpoint()
 	Campaign.complete("shakedown", 1500, 130.0)
-	menu._open_hangar()
-	menu._mode_selector.select(2)
-	menu._mode_selector.item_selected.emit(2)
-	_check("The hangar offers the campaign", menu._hangar_deploy_button.text == "SELECT MISSION  >")
-	menu._hangar_deploy_button.pressed.emit()
+	menu.entries.campaign.pressed.emit()
 	await _step(2)
-	var list = menu._campaign_menu
-	_check("It opens a list of missions", list.visible and not menu._hangar_panel.visible and list.buttons.size() == Campaign.missions.size() and list.buttons[0].has_focus())
-	_check("The list shows what is done", list.find_children("*", "Label", true, false).any(func(label): return label.text == "COMPLETE   01500   2:10"))
-	list.cancelled.emit()
+	var list = menu.pages.campaign
+	_check("The campaign opens a list of missions", list.visible and not menu._front.visible and list.buttons.size() == Campaign.missions.size())
+	_check("The next mission to fly is in focus", list.buttons[1].has_focus())
+	list.buttons[0].grab_focus()
+	_check("The list shows what is done", list.find_children("*", "Label", true, false).any(func(label): return label.text == "Complete     Best score 01500     Best time 2:10"))
+	list.closed.emit()
 	await _step(2)
-	_check("Cancel returns to the hangar", menu._hangar_panel.visible and not list.visible)
-	menu._hangar_deploy_button.pressed.emit()
+	_check("Back returns to the menu", menu._front.visible and menu.entries.campaign.has_focus() and not list.visible)
+	menu.entries.campaign.pressed.emit()
 	await _step(2)
-	var aircraft: String = menu._selected_id
 	list.buttons[0].pressed.emit()
+	await get_tree().scene_changed
+	await _step(2)
+	var hangar := get_tree().current_scene
+	hangar.choose("typhoon")
+	var aircraft := "typhoon"
+	hangar.go_button.pressed.emit()
 	await _arrived()
 	_check("Choosing a mission starts it in the selected aircraft", world.mission_id == "shakedown" and world.phase == "ingress" and player.aircraft_spec.id == aircraft)
 	world.pause_menu._to_menu()

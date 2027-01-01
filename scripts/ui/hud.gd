@@ -74,7 +74,7 @@ var _missile_shape := AIRFRAME_ICON.mirror([
 
 func _ready() -> void:
 	layer = 20
-	font = ThemeDB.fallback_font
+	font = preload("res://assets/fonts/BarlowSemiCondensed-Medium.ttf")
 	canvas = Control.new()
 	canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE

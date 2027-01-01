@@ -21,7 +21,6 @@ func _ready() -> void:
 	add_child(anchor)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(HUD.INK, 0.78)
-	style.set_corner_radius_all(4)
 	style.set_content_margin_all(12.0)
 	_panel.add_theme_stylebox_override("panel", style)
 	_panel.custom_minimum_size.x = WIDTH

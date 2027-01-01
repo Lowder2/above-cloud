@@ -5,16 +5,18 @@ extends Node
 
 signal quality_changed(level: int)
 
-const CONFIG_PATH := "user://settings.cfg"
 const QUALITY_NAMES := ["LOW", "MEDIUM", "HIGH", "ULTRA"]
 const ENDLESS := preload("res://scripts/world/endless_setup.gd")
 
+var config_path := "user://settings.cfg" # Tests use a file of their own.
 var quality: int = 2
 var mouse_flight: bool = false
 var volume: float = 0.85
 var invert_pitch: bool = false
 var fullscreen: bool = false
 var selected_aircraft: String = "f35a"
+## Hour of the day in Free Flight. Below 0 the stage keeps its own daylight.
+var free_flight_hour := -1.0
 var endless_setup: Dictionary = ENDLESS.DEFAULTS.duplicate(true)
 ## The gamepad last used, or -1 while the player is on keyboard and mouse.
 var active_pad := -1
@@ -140,7 +142,7 @@ func _notify_quality() -> void:
 
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(CONFIG_PATH) != OK:
+	if cfg.load(config_path) != OK:
 		return
 	quality = clampi(int(cfg.get_value("video", "quality", quality)), 0, 3)
 	mouse_flight = bool(cfg.get_value("controls", "mouse_flight", mouse_flight))
@@ -148,6 +150,7 @@ func _load_settings() -> void:
 	invert_pitch = bool(cfg.get_value("controls", "invert_pitch", invert_pitch))
 	fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
 	selected_aircraft = str(cfg.get_value("hangar", "selected_aircraft", selected_aircraft))
+	free_flight_hour = clampf(float(cfg.get_value("free_flight", "hour", free_flight_hour)), -1.0, 24.0)
 	endless_setup = ENDLESS.normalize(cfg.get_value("endless", "setup", {}))
 
 
@@ -159,5 +162,6 @@ func _save_settings() -> void:
 	cfg.set_value("controls", "invert_pitch", invert_pitch)
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("hangar", "selected_aircraft", selected_aircraft)
+	cfg.set_value("free_flight", "hour", free_flight_hour)
 	cfg.set_value("endless", "setup", endless_setup)
-	cfg.save(CONFIG_PATH)
+	cfg.save(config_path)
