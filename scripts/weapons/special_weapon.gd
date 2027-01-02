@@ -17,12 +17,14 @@ const LOOK_TIME := 0.12 # Between two looks for targets.
 const KEPT := 0.12 # How much better another target has to be to replace one being locked.
 const HOLD_CONE := 1.25 # Times the cone that a guided missile may be led from.
 const REFUSAL := 0.9 # Seconds the HUD explains why nothing happened.
+const AI_BOMBS := 4 # That an AI pilot drops in a row.
 const STRAY := 0.006 # Radians a rocket leaves the nose by.
 
 var jet: CharacterBody3D
 ## The weapon of this aircraft, see SPECIAL in the catalog.
 var rules: Dictionary = CATALOG.SPECIAL
 var ammo := 0
+var salvo := 1 # Rounds that leave in a row.
 ## What the seeker is on, best first. Each has a "target" and a "level" that reaches 1 once locked.
 var marks: Array[Dictionary] = []
 ## Why the last press did nothing, for REFUSAL seconds.
@@ -66,6 +68,7 @@ func mount(spec: Dictionary) -> void:
 ## One of CATALOG.specials().
 func mount_rules(new_rules: Dictionary) -> void:
 	rules = new_rules
+	salvo = AI_BOMBS if jet.pilot and rules.kind == "bomb" else rules.salvo
 	_reloads.resize(rules.rails)
 	refill()
 
@@ -193,7 +196,7 @@ func _press() -> void:
 		_refuse("RELOADING")
 	elif rules.kind != "missile":
 		_string_motion = jet.velocity
-		for i in mini(rules.salvo, ammo):
+		for i in mini(salvo, ammo):
 			_queue.append(null)
 		_reloads[_reloads.find(0.0)] = rules.reload
 	else:

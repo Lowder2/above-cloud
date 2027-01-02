@@ -8,15 +8,25 @@ extends RefCounted
 ## The general hires the pilots for each flight, see commander.gd. Who lands gets the price back,
 ## since the pilot can fly again.
 ##
-## The general can bring in most flights from beyond the map at once. Bombers, Aces and Devils have
-## to take off from an airport, one by one, and circle over it until all of them are up. In an
+## Two more fighters escort each flight of bombers, and a Novice guards each group of the army. They
+## cost nothing.
+##
+## Most flights can come in at once, already in the air over an own sector that is far from the
+## player. Bombers, Aces and Devils have to take off from an airport, one by one, and circle over it
+## until all of them are up. In an
 ## emergency the general sends them off as they are. Any other flight may start there as well, and
 ## all of them come back to land after a while.
 
 const SQUADRON := preload("res://scripts/warfare/patrol_squadron.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 
-const START_BEHIND := 9000.0 # Metres behind the headquarters where flights come in.
+const SPAWN_FAR := 12000.0 # Metres from the player at least, where flights come in...
+const SPAWN_CLEAR := 4500.0 # ...and from hostile jets.
+const SPAWN_BEHIND := 1200.0 # On the own side of a sector.
+const ESCORT_PLACES := [Vector3(-260.0, 120.0, 60.0), Vector3(260.0, 160.0, 100.0)] # Beside the bombers: right, up and back.
+const ESCORT_WAIT := Vector2(20.0, 35.0) # Seconds until a lost escort is replaced.
+const GUARD_WAIT := Vector2(70.0, 110.0) # The same for the guard of a group.
+const GUARD_HEIGHT := 900.0
 const EDGE := 1200.0
 const HEIGHTS := {"fighter": 2400.0, "attacker": 1100.0, "bomber": 3600.0}
 const WAITS := {"fighter": Vector2(45.0, 75.0), "attacker": Vector2(60.0, 100.0), "bomber": Vector2(110.0, 170.0)}
@@ -43,6 +53,7 @@ const LANDING_LIMIT := 300.0 # Seconds. Whoever has not landed by then goes back
 const MAKE_UP := Vector2(35.0, 60.0) # Seconds until a flight gets new jets for those it has lost.
 const SAVING := 40.0 # Seconds that the general leaves a flight out to save up for the pilots it wants.
 const NOVICE_WAIT := 0.4 # Share of the usual wait, since Novices are never hard to find.
+const MOST_RETURNING := 2
 const COVER_TIME := 100.0 # Seconds that a flight stays with the player.
 const ATTACK_TIME := 90.0
 const CALLSIGNS := {"fighter": "RAVEN", "attacker": "MALLET", "bomber": "ATLAS"}
@@ -77,6 +88,8 @@ class Flight:
 	var cover := 0.0 # Seconds left at the side of the player.
 	var mark: Node3D # What the player wants gone. May be.
 	var mark_time := 0.0
+	var escorts: Array[CharacterBody3D] = [] # Of bombers.
+	var escort_wait := 0.0
 
 	## Whether only an airport can send it.
 	func is_heavy() -> bool:
@@ -87,6 +100,10 @@ var front: Node3D
 var world: Node3D
 var is_enemy: bool
 var flights: Array[Flight] = []
+var guards_army := true # Off in some tests.
+var _guards := {} # Group of the army to the jet that guards it.
+var _guard_waits := {} # Group to seconds until it gets one.
+var _spares: Array[CharacterBody3D] = [] # Guards of groups that are lost.
 var _squad_in := 0.0
 var _think_in := 0.0
 
@@ -119,6 +136,14 @@ func flying(role: String) -> Array[CharacterBody3D]:
 	return found
 
 
+## Escorts and guards, which belong to no squadron.
+func loners() -> Array:
+	var found: Array = _guards.values() + _spares
+	for flight in flights:
+		found.append_array(flight.escorts)
+	return found.filter(_flies)
+
+
 static func _flies(jet: Variant) -> bool:
 	return is_instance_valid(jet) and not jet.dead and not jet.is_queued_for_deletion()
 
@@ -135,8 +160,10 @@ func step(delta: float, rivals: RefCounted) -> void:
 	if _squad_in <= 0.0:
 		_squad_in = SQUAD_STEP
 		var hostile: Array = rivals._squads()
+		var strays: Array = rivals.loners()
 		for flight in flights:
 			if flight.squad and not flight.squad.is_lost() and not flight.squad.members.is_empty() and flight.mark_time <= 0.0:
+				flight.squad.strays = strays
 				flight.squad.step(SQUAD_STEP, hostile, [], world.jet)
 	_think_in -= delta
 	if _think_in > 0.0:
@@ -156,6 +183,10 @@ func step(delta: float, rivals: RefCounted) -> void:
 				_lead(flight)
 			State.RETURNING:
 				_bring_home(flight)
+		if flight.role == "bomber":
+			_escort(flight)
+	if guards_army:
+		_guard_groups()
 
 
 func _enter(flight: Flight, state: State) -> void:
@@ -180,6 +211,7 @@ func _stand_down(flight: Flight, wait: Vector2) -> void:
 	flight.airport = null
 	flight.hangar.clear()
 	flight.landed = 0
+	flight.escort_wait = 0.0
 	if flight.hired:
 		flight.skill = front.commanders[is_enemy].choose_skill(flight.role, _is_pressed())
 	flight.from_home = flight.is_heavy() or randf() < HOME_START
@@ -233,6 +265,52 @@ func _start_airport() -> Node3D:
 	return open.reduce(func(best, airport): return airport if best == null or score.call(airport) > score.call(best) else best, null)
 
 
+## Where jets come in: over an own sector as close to a place as possible, but never close to the
+## player or to hostile jets.
+func _entry(to: Vector3) -> Vector2:
+	var target := Vector2(to.x, to.z)
+	var eye := Vector2(world.jet.global_position.x, world.jet.global_position.z)
+	var home: Vector2 = front.headquarters(is_enemy).at
+	var back: Vector2 = (home - front.headquarters(not is_enemy).at).normalized()
+	var best := home
+	var least := INF
+	for sector: RefCounted in front.sectors_of(is_enemy):
+		var at: Vector2 = world.stage.within(sector.at + back.rotated(randf_range(-0.8, 0.8)) * SPAWN_BEHIND, EDGE)
+		if not sector.contested and at.distance_to(target) < least and _is_clear(at, eye):
+			least = at.distance_to(target)
+			best = at
+	if least < INF:
+		return best
+	for i in 16: # The player is too close to all of them.
+		var at: Vector2 = world.stage.within(eye + Vector2.from_angle(TAU * i / 16.0) * SPAWN_FAR * 1.1, EDGE)
+		var cost := at.distance_to(home) + (0.0 if at.distance_to(eye) >= SPAWN_FAR else 100000.0)
+		if cost < least:
+			least = cost
+			best = at
+	return best
+
+
+func _is_clear(at: Vector2, eye: Vector2) -> bool:
+	return at.distance_to(eye) >= SPAWN_FAR and not world.battle.jets.any(func(jet): return jet.is_enemy != is_enemy \
+		and Vector2(jet.global_position.x, jet.global_position.z).distance_to(at) < SPAWN_CLEAR)
+
+
+## Next to a friend if that is far enough from the player.
+func _entry_beside(friend: Vector3) -> Vector2:
+	var at: Vector2 = world.stage.within(Vector2(friend.x, friend.z) + Vector2.from_angle(randf() * TAU) * SPAWN_BEHIND, EDGE)
+	return at if _is_clear(at, Vector2(world.jet.global_position.x, world.jet.global_position.z)) else _entry(friend)
+
+
+## Level poses over a place, headed for another.
+func _poses(at: Vector2, count: int, aim: Vector3, height: float) -> Array[Transform3D]:
+	var toward := Vector2(aim.x, aim.z) - at
+	if toward.length() < 100.0:
+		toward = front.headquarters(not is_enemy).at - at
+	toward = at + toward.normalized() * 10000.0
+	var level: float = maxf(world.terrain.surface_height(at.x, at.y), 0.0) + height
+	return world._wing_poses(at, count, Vector3(toward.x, level, toward.y), level)
+
+
 ## Out of nowhere, in formation and already in the air.
 func _call_in(flight: Flight) -> void:
 	_bring_in(flight, flight.crew)
@@ -240,11 +318,8 @@ func _call_in(flight: Flight) -> void:
 
 
 func _bring_in(flight: Flight, aircraft: Array) -> void:
-	var home: Vector2 = front.headquarters(is_enemy).at
 	var aim := _station()
-	var away := (home - Vector2(aim.x, aim.z)).normalized()
-	var start: Vector2 = world.stage.within(home + away.rotated(randf_range(-0.5, 0.5)) * START_BEHIND, EDGE)
-	var poses: Array[Transform3D] = world._wing_poses(start, aircraft.size(), aim, HEIGHTS[flight.role])
+	var poses := _poses(_entry(aim), aircraft.size(), aim, HEIGHTS[flight.role])
 	for i in poses.size():
 		_join(flight, world._spawn_ai(flight.skill, aircraft[i], poses[i], is_enemy), aim)
 		_rise(flight, flight.jets[-1])
@@ -296,7 +371,7 @@ func _gather_point(flight: Flight) -> Vector3:
 ## of them are there, or when the general cannot wait.
 func _gather(flight: Flight) -> void:
 	var airport := flight.airport
-	while not flight.hangar.is_empty() and _may_use(airport) and airport.has_room() and world.battle.jets.size() < world.battle.DETAILED:
+	while not flight.hangar.is_empty() and _may_use(airport) and airport.has_room():
 		_join(flight, airport.launch(flight.skill, flight.hangar.pop_front()), _gather_point(flight))
 	if flight.jets.is_empty() and (flight.hangar.is_empty() or not _may_use(airport)):
 		_stand_down(flight, WAITS[flight.role])
@@ -358,7 +433,7 @@ func _lead(flight: Flight) -> void:
 		_attack_mark(flight, up)
 		return
 	if flight.sortie <= 0.0 and flight.cover <= 0.0 and up.size() == flight.jets.size() and not _is_busy(flight) \
-			and not flights.any(func(other): return other.state == State.RETURNING): # One at a time, to keep the sky busy.
+			and flights.filter(func(other): return other.state == State.RETURNING).size() < MOST_RETURNING: # A few at a time, to keep the sky busy.
 		var airport: Node3D = front.nearest_airport(is_enemy, up[0].global_position)
 		if airport:
 			_send_home(flight, airport)
@@ -585,6 +660,69 @@ func _bomb_target(from: Vector3) -> Node3D:
 	return best
 
 
+## Two fighters stay with the bombers while any of them is in the air, and are replaced when they
+## are lost. Without bombers they fight on their own until the next ones take off.
+func _escort(flight: Flight) -> void:
+	flight.escorts = flight.escorts.filter(_flies)
+	var up := flight.jets.filter(func(jet): return _flies(jet) and _is_up(jet))
+	if up.is_empty():
+		for jet in flight.escorts:
+			if jet.pilot.order == jet.pilot.Order.ESCORT:
+				jet.pilot.go_free()
+		return
+	var leader: CharacterBody3D = up[0]
+	var missing := ESCORT_PLACES.size() - flight.escorts.size()
+	if missing == 0:
+		flight.escort_wait = randf_range(ESCORT_WAIT.x, ESCORT_WAIT.y)
+	else:
+		flight.escort_wait -= 1.0
+		if flight.escort_wait <= 0.0:
+			var skill: int = front.commanders[is_enemy].choose_skill("fighter", true)
+			var at := leader.global_position
+			for pose in _poses(_entry_beside(at), missing, at, HEIGHTS.bomber):
+				flight.escorts.append(world._spawn_ai(skill, world.SETUP.GUARDS[is_enemy], pose, is_enemy))
+	for i in flight.escorts.size():
+		var pilot = flight.escorts[i].pilot
+		if pilot.order != pilot.Order.ESCORT or not is_same(pilot.subject, leader):
+			pilot.escort(leader, ESCORT_PLACES[i])
+
+
+# --- Guards of the army ---
+
+## A Novice circles over each group on the move. One comes in at a time.
+func _guard_groups() -> void:
+	for group: RefCounted in _guards.keys():
+		if not _flies(_guards[group]):
+			_guard_waits[group] = randf_range(GUARD_WAIT.x, GUARD_WAIT.y)
+			_guards.erase(group)
+		elif group.is_lost():
+			_spares.append(_guards[group])
+			_guards.erase(group)
+	for group: RefCounted in _guard_waits.keys():
+		if group.is_lost():
+			_guard_waits.erase(group)
+	_spares = _spares.filter(_flies)
+	var sent := false
+	for group: RefCounted in front.groups:
+		if group.is_enemy != is_enemy or group.fixed or group.is_lost():
+			continue
+		if not _guards.has(group):
+			if not _spares.is_empty():
+				_spares.sort_custom(func(a, b): return a.global_position.distance_to(group.center) > b.global_position.distance_to(group.center))
+				_guards[group] = _spares.pop_back()
+			else:
+				_guard_waits[group] = _guard_waits.get(group, 0.0) - 1.0
+				if sent or _guard_waits[group] > 0.0:
+					continue
+				sent = true
+				_guard_waits.erase(group)
+				var pose: Transform3D = _poses(_entry_beside(group.center), 1, group.center, GUARD_HEIGHT)[0]
+				_guards[group] = world._spawn_ai(PILOT.Skill.NOVICE, world.SETUP.GUARDS[is_enemy], pose, is_enemy)
+		var pilot = _guards[group].pilot
+		if pilot.order != pilot.Order.ESCORT or not is_instance_valid(pilot.subject) or not group.units.has(pilot.subject):
+			pilot.escort(group.units[0])
+
+
 ## Everybody leaves, before the next operation.
 func disband() -> void:
 	for flight in flights:
@@ -593,3 +731,10 @@ func disband() -> void:
 				world.dismiss(jet)
 		flight.jets.clear()
 		_stand_down(flight, Vector2(2.0, 10.0))
+	for jet: CharacterBody3D in loners():
+		world.dismiss(jet)
+	for flight in flights:
+		flight.escorts.clear()
+	_guards.clear()
+	_guard_waits.clear()
+	_spares.clear()

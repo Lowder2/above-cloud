@@ -37,6 +37,7 @@ func _ready() -> void:
 	if "--no-air" in OS.get_cmdline_user_args():
 		for side: bool in world.wings:
 			world.wings[side].flights.clear()
+			world.wings[side].guards_army = false
 	world.jet.invulnerable = INF
 	world.support.called.connect(func(call): _count("call " + call.kind))
 	world.support.closed.connect(func(call, done, _helped): _count(("done " if done else "lost ") + call.kind))

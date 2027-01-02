@@ -15,6 +15,7 @@ const FULL_SUPPLY := 200.0 # No more than this is saved up.
 ## its attack against worse odds.
 const PUSH_COST := 130.0
 const PUSH_TIME := 80.0
+const PUSH_REST := 80.0 # Seconds between two pushes, whatever the size of the army.
 const PUSH_ODDS := 0.5 # Multiplies the strength that an attack needs.
 ## What it buys in turn. Every side gets the same.
 const LAND_ORDER := ["armor", "infantry", "armor", "artillery", "infantry"]
@@ -208,8 +209,9 @@ func _buy() -> void:
 	var land := _limit(false) - troops(false).size()
 	var sea := _limit(true) - troops(true).size()
 	if land <= 0 and sea <= 0:
-		if supply >= FULL_SUPPLY:
-			supply = FULL_SUPPLY - PUSH_COST
+		supply = minf(supply, FULL_SUPPLY)
+		if supply == FULL_SUPPLY and front.battle.now > _push_until + PUSH_REST:
+			supply -= PUSH_COST
 			_push_until = front.battle.now + PUSH_TIME
 		return
 	# Whichever lacks the larger share goes first.

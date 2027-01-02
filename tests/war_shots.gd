@@ -98,6 +98,7 @@ func _measure() -> void:
 	var calls := 0.0
 	var last := Time.get_ticks_usec()
 	var start := last
+	var ticks := Engine.get_physics_frames()
 	while last - start < 20_000_000:
 		await get_tree().process_frame
 		world.jet.invulnerable = INF
@@ -109,8 +110,8 @@ func _measure() -> void:
 		last = now
 	var mean := 20000.0 / times.size()
 	times.sort()
-	print("MEASURED %d units, %d fights: %.1f ms a frame (%d FPS), 99%% under %.1f ms, physics step %.1f ms, %d draw calls" % [world.front.units.size(), fights.size(),
-		mean, 1000.0 / mean, times[int(times.size() * 0.99)], physics / times.size(), calls / times.size()])
+	print("MEASURED %d units, %d fights: %.1f ms a frame (%d FPS), 99%% under %.1f ms, slowest physics step of a second %.1f ms, %.0f of 60 steps a second, %d draw calls" % [world.front.units.size(), fights.size(),
+		mean, 1000.0 / mean, times[int(times.size() * 0.99)], physics / times.size(), (Engine.get_physics_frames() - ticks) / 20.0, calls / times.size()])
 	get_tree().quit()
 
 

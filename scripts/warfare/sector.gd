@@ -7,22 +7,20 @@ extends RefCounted
 const LAYOUTS := {
 	"headquarters": [
 		["command_post", Vector2(0, 60), 0], ["barracks", Vector2(-170, 120), 15], ["depot", Vector2(150, 110), -10],
-		["bunker", Vector2(-190, -210), 12], ["bunker", Vector2(190, -210), -12], ["bunker", Vector2(0, -270), 0],
-		["trench", Vector2(-95, -240), 6], ["trench", Vector2(95, -240), -6],
+		["bunker", Vector2(-150, -220), 12], ["bunker", Vector2(150, -220), -12], ["trench", Vector2(0, -260), 0],
 		["gun_pit", Vector2(-120, -40), 0], ["gun_pit", Vector2(140, -30), 0], ["sam", Vector2(-40, 210), 0], ["sam", Vector2(90, 220), 0],
 	],
 	"base": [
 		["barracks", Vector2(0, 60), 0], ["depot", Vector2(130, 80), 20],
-		["bunker", Vector2(0, -220), 0], ["trench", Vector2(-110, -180), 10], ["trench", Vector2(110, -180), -10],
+		["bunker", Vector2(-50, -210), 6], ["trench", Vector2(60, -200), -6],
 		["gun_pit", Vector2(-110, 20), 0], ["sam", Vector2(40, 180), 0],
 	],
 	"factory": [
 		["factory", Vector2(0, 50), 0], ["depot", Vector2(-110, 70), 12],
-		["trench", Vector2(-80, -170), 8], ["trench", Vector2(80, -170), -8], ["gun_pit", Vector2(95, 20), 0],
+		["trench", Vector2(0, -170), 0], ["gun_pit", Vector2(95, 20), 0],
 	],
 	"strongpoint": [
-		["bunker", Vector2(-130, -120), 14], ["bunker", Vector2(130, -120), -14],
-		["trench", Vector2(0, -170), 0], ["trench", Vector2(-60, 40), 0], ["trench", Vector2(70, 50), 0], ["gun_pit", Vector2(0, 0), 0],
+		["bunker", Vector2(0, -150), 0], ["trench", Vector2(-90, -100), 14], ["trench", Vector2(90, -100), -14], ["gun_pit", Vector2(0, 0), 0],
 	],
 	"harbor": [
 		["platform", Vector2(-150, 0), 0], ["platform", Vector2(150, 0), 0], ["patrol_boat", Vector2(0, -320), 0], ["patrol_boat", Vector2(260, -260), 0],

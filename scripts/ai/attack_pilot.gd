@@ -106,8 +106,7 @@ func _over_target(jet: CharacterBody3D) -> bool:
 		return false
 	var at: Vector3 = jet.special.impact_point()
 	var along := _flat(jet.velocity)
-	var rules: Dictionary = jet.special.rules
-	at += along * jet.speed * rules.interval * (rules.salvo - 1) * 0.5
+	at += along * jet.speed * jet.special.rules.interval * (jet.special.salvo - 1) * 0.5
 	var fall := at.distance_to(jet.global_position) / maxf(jet.speed, 1.0)
 	return Vector2(at.x - prey.global_position.x - prey.velocity.x * fall, at.z - prey.global_position.z - prey.velocity.z * fall).length() < BOMB_MARGIN
 

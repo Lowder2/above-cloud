@@ -12,6 +12,7 @@ const FAR_MESH := preload("res://scripts/world/far_jet_mesh.gd")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
 const EXPLOSION := preload("res://scripts/fx/explosion.gd")
+const SMOKE := preload("res://scripts/fx/smoke_column.gd")
 
 const DETAILED := 24
 const DETAIL_SLACK := 8 # Stops jets at the boundary from switching back and forth.
@@ -28,6 +29,14 @@ const BURNER := 0.4 # Matches battle_motion.gdshaderinc.
 const PLAYER_HUNTERS := 2
 const ORDERED_RANK := 100 # Above every skill level.
 const WRECK_TIME := 2.6
+## Bombers fall until they hit something.
+const LONGEST_FALL := 60.0
+const STEER_CHANCE := 0.3 # That the crew of a falling bomber can still steer for a target.
+const STEER_REACH := 0.8 # How far that is from where it would fall anyway, as a share of the way there.
+const CRASH_RADIUS := 75.0 # Around the hull of a unit.
+const CRASH_DAMAGE := Vector2(12.0, 3.0) # On the spot and at the edge.
+const JET_CRASH_RADIUS := 45.0
+const JET_CRASH_DAMAGE := 6.0
 const MAX_BLASTS := 256
 const BLAST_REACH := 240.0 # Distant blasts are a rumble under the nearby fight.
 const MISSILE_SLOTS := 1024
@@ -61,6 +70,8 @@ var _missile_batch: Batch
 var _blasts: Batch
 var _next_blast := 0
 var _wrecks: Array[Dictionary] = [] # Batch slots to reuse once each wreck has exploded.
+var steer_chance := STEER_CHANCE
+var _crash_rng := RandomNumberGenerator.new()
 
 
 ## A MultiMesh with reusable slots. Writes go to one buffer, uploaded once per tick.
@@ -233,6 +244,9 @@ func _physics_process(delta: float) -> void:
 		if now >= _wrecks[i].until:
 			_wrecks[i].batch.release(_wrecks[i].slot)
 			AudioBank.play_at("explosion", _wrecks[i].end, BLAST_REACH)
+			if _wrecks[i].heavy:
+				draw_blast(_wrecks[i].end, EXPLOSION.PLANE * 1.6)
+				crash_heavy(_wrecks[i].end)
 			_wrecks.remove_at(i)
 	for batch: Batch in _flocks.values():
 		batch.upload(now)
@@ -417,15 +431,77 @@ func shoot_down(jet: CharacterBody3D) -> void:
 	var batch := _flock(jet.aircraft_spec)
 	var slot := batch.take()
 	var motion: Vector3 = jet.velocity
-	var fall := _fall_time(jet.global_position, motion)
-	batch.write(slot, jet.global_transform,
-		Color(-0.12, 0.0, [-1.0, 1.0].pick_random() * randf_range(0.75, 1.8), 2.0 + fall),
-		Color(motion.x, motion.y, motion.z, now))
+	var heavy: bool = jet.is_heavy()
+	var pose := jet.global_transform
+	if heavy:
+		var prey := last_target(jet, motion)
+		if prey:
+			var time := time_to_fall(pose.origin.y - prey.global_position.y, motion.y)
+			var wanted: Vector3 = (prey.global_position + prey.velocity * time - pose.origin) / carry(time)
+			var turn := Vector2(motion.x, motion.z).angle_to(Vector2(wanted.x, wanted.z))
+			pose.basis = Basis(Vector3.UP, -turn) * pose.basis
+			motion = Vector3(wanted.x, motion.y, wanted.z)
+	var fall := _fall_time(pose.origin, motion, LONGEST_FALL if heavy else WRECK_TIME)
+	# The nose of a bomber drops slowly, since it has a long way to go.
+	var tumble := Vector2(-0.12, [-1.0, 1.0].pick_random() * randf_range(0.75, 1.8)) if not heavy else Vector2(-minf(0.12, 1.1 / maxf(fall, 1.0)), 0.0)
+	batch.write(slot, pose, Color(tumble.x, 0.0, tumble.y, 2.0 + fall), Color(motion.x, motion.y, motion.z, now))
 	_blast(jet.global_position, EXPLOSION.MISSILE_KILL, "airframe_kill")
-	var end := _falling(jet.global_position, motion, fall)
-	draw_blast(end, EXPLOSION.PLANE, fall)
-	_wrecks.append({"batch": batch, "slot": slot, "until": now + fall + 0.1, "end": end})
+	var end := _falling(pose.origin, motion, fall)
+	if heavy:
+		end.y = maxf(terrain.surface_height(end.x, end.z), 0.0)
+	else:
+		draw_blast(end, EXPLOSION.PLANE, fall)
+	_wrecks.append({"batch": batch, "slot": slot, "until": now + fall + 0.1, "end": end, "heavy": heavy})
 	retire(jet)
+
+
+# --- Falling bombers ---
+
+## Metres that a wreck glides in this time for each metre per second of its speed.
+static func carry(time: float) -> float:
+	return (1.0 - exp(-0.16 * time)) / 0.16
+
+
+## Seconds until a wreck is this much lower.
+static func time_to_fall(height: float, climb: float) -> float:
+	var time := 0.0
+	while time < LONGEST_FALL and height + climb * carry(time) - 4.905 * time * time > 0.0:
+		time += 0.1
+	return time
+
+
+## What the crew of a bomber steers for while it falls, or null if it just falls: the hostile unit
+## closest to where it would come down anyway.
+func last_target(jet: CharacterBody3D, motion: Vector3) -> Node3D:
+	if _crash_rng.randf() >= steer_chance:
+		return null
+	var from := jet.global_position
+	var ground := maxf(terrain.surface_height(from.x, from.z), 0.0)
+	var way := Vector3(motion.x, 0.0, motion.z) * carry(time_to_fall(from.y - ground, motion.y))
+	var reach := maxf(way.length() * STEER_REACH, CRASH_RADIUS)
+	var best: Node3D
+	for unit in get_tree().get_nodes_in_group(jet.target_group):
+		if unit.is_aircraft or not unit.alive or not unit.is_in_group("surface"):
+			continue
+		var gap := Vector2(from.x + way.x - unit.global_position.x, from.z + way.z - unit.global_position.z).length()
+		if gap < reach:
+			reach = gap
+			best = unit
+	return best
+
+
+## A bomber has come down here. That hurts everybody nearby, whichever side they are on.
+func crash_heavy(at: Vector3) -> void:
+	for unit in get_tree().get_nodes_in_group("surface"):
+		if not unit.alive:
+			continue
+		var gap: float = TARGET.hull_point(unit, at, at).distance_to(at) - unit.hit_radius
+		if gap < CRASH_RADIUS:
+			unit.take_bomb(lerpf(CRASH_DAMAGE.x, CRASH_DAMAGE.y, maxf(gap, 0.0) / CRASH_RADIUS))
+	for jet: CharacterBody3D in jets + [player]:
+		if not jet.dead and TARGET.distance_to_jet(jet, at) < JET_CRASH_RADIUS:
+			jet.take_damage(JET_CRASH_DAMAGE, true)
+	SMOKE.raise_tower(get_parent(), at, 11.0, _eye())
 
 
 ## Matches battle_motion.gdshaderinc.
@@ -433,14 +509,14 @@ func _falling(from: Vector3, motion: Vector3, time: float) -> Vector3:
 	return from + motion * ((1.0 - exp(-0.16 * time)) / 0.16) + Vector3.DOWN * 4.905 * time * time
 
 
-func _fall_time(from: Vector3, motion: Vector3) -> float:
+func _fall_time(from: Vector3, motion: Vector3, longest: float) -> float:
 	var time := 0.0
-	while time < WRECK_TIME:
+	while time < longest:
 		var point := _falling(from, motion, time + 0.2)
 		if point.y < 0.0 or (point.y < summit and point.y < terrain.clearance_height(point.x, point.z)):
 			break
 		time += 0.2
-	return minf(time, WRECK_TIME)
+	return minf(time, longest)
 
 
 ## A fireball drawn entirely by the GPU. The oldest is replaced when all are in use.

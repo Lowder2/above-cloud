@@ -44,10 +44,24 @@ This guide holds the rules, how the code is put together, and [what comes next](
 
 | Group | Units | Role |
 | --- | --- | --- |
-| Armor | Tanks, APCs, an anti-air gun | Attacks |
-| Infantry | Squads in trucks, APCs, an anti-air gun | Holds ground. Squads get out of their trucks to fight and dig in fastest |
-| Artillery | Howitzers, an anti-air gun | Shells from far behind the front |
-| Flotilla | A destroyer and patrol boats | Takes sea sectors and shells the coast |
+| Armor | 4 tanks, 2 APCs | Attacks |
+| Infantry | 5 squads in trucks, 2 APCs | Holds ground. Squads get out of their trucks to fight and dig in fastest |
+| Artillery | 3 howitzers | Shells from far behind the front |
+| Flotilla | A destroyer, 3 patrol boats | Takes sea sectors and shells the coast |
+
+One in four land groups of each side also has an anti-air gun (`ESCORTED` in [front.gd](../scripts/warfare/front.gd)). When it is lost, the next new group gets one.
+
+### Air defenses
+
+On land only anti-air guns and missile launchers shoot at aircraft, and at sea ships and platforms. Launchers only stand in bases (one) and headquarters (two). Fly at a group and you will usually find it without cover. Fly at a headquarters and you will not.
+
+**They go easy on you.** So many defenses stand close together in this mode that each is a smaller danger to your jet than to an AI jet, and a smaller one than in the campaign. `AGAINST_PLAYER` in [surface_catalog.gd](../scripts/surface/surface_catalog.gd) holds the numbers:
+
+- Guns fire just as many tracers in a burst, but spread them almost three times as wide and take twice as long to aim.
+- Missiles turn at 55% of their usual rate and come at most every 16 s from each launcher.
+- No more than two guns and one launcher go for you at a time. Those of a headquarters do not count toward that and have no limit.
+
+On Huge, one straight pass over enemy troops at 260 m/s costs about 1 of the 18 hull points of a fighter, and one over a headquarters about 7. Weaving brings that down to about 3.
 
 ### Digging in
 
@@ -55,13 +69,16 @@ A group digs in when it holds a place for some seconds, or when an attack is stu
 
 ### What hurts what
 
-| Target | Cannon | Missiles and rockets | Bombs | Shells of ground units |
+| Target | Cannon and rockets | Missiles | Bombs | Shells of ground units |
 | --- | --- | --- | --- | --- |
 | In the open | Full | Full | Full | Full |
-| Dug in, trenches | Half | Half | Full | Half |
-| Bunkers | A tenth | Half | Full | Half |
+| Dug in | Half | Full | Full | Half |
+| Trenches | Half | Half | Full | Four fifths |
+| Bunkers | A tenth | Half | Full | Four fifths |
 
-**This is what bombers are for.** Bunkers and dug-in groups stop an army for a long time, and bombs are the one thing that ignores their cover: two that land on a bunker destroy it, against 11 missiles. The B-29 stays an AI aircraft. You escort your own bombers, shoot down the enemy's, or bring an A-10C and drop bombs yourself.
+**Two missiles destroy a tank and one any other vehicle**, squad or anti-air site, dug in or not.
+
+**This is what bombers are for.** Bunkers and trenches stop an army for a long time, and bombs are the one weapon that ignores their cover: two that land on a bunker destroy it, against 11 missiles. The B-29 stays an AI aircraft. You escort your own bombers, shoot down the enemy's, or bring an A-10C and drop bombs yourself.
 
 ## How a commander thinks
 
@@ -72,19 +89,26 @@ Both commanders follow the same rules. Every few seconds each of them
 3. gives every other group a **post**, one of its own sectors on the front, and
 4. attacks a neighbor of each post as soon as the groups there are strong enough, or after a while with somewhat less.
 
-With a full army and full supply it spends the supply on a **push** instead: for 80 seconds its groups go on with their attacks against worse odds. That is what breaks up a front that has dug in.
+With a full army and full supply it spends the supply on a **push** instead: for 80 seconds its groups go on with their attacks against worse odds. Then it rests for at least as long (`PUSH_REST`), whatever the size of the army. That is what breaks up a front that has dug in.
 
-Without you, two even armies take a sector from each other every three to five minutes, and an operation can last well over half an hour. The player is meant to tip it.
+Without you, two even armies take a sector from each other about every five minutes, and an operation can last well over half an hour. The player is meant to tip it.
 
 ## The war in the air
 
-Each side keeps a few flights in the air and sends a new one some time after one is lost, so the sky stays busy with no more than 24 AI jets. `FLIGHTS` in [warfare_setup.gd](../scripts/world/warfare_setup.gd) lists them for each setting, with the most jets each can have:
+Each side keeps a few flights in the air and sends a new one some time after one is lost, so the sky stays busy. `FLIGHTS` in [warfare_setup.gd](../scripts/world/warfare_setup.gd) lists them for each setting, with the most jets each can have. Both sides always have the same number, 12, 18 or 24, and a budget in step with it:
 
 - **Fighters** patrol in formation over the sector that is being fought for. [patrol_squadron.gd](../scripts/warfare/patrol_squadron.gd) is their [squadron](PROJECT_GUIDE.md#squadrons).
 - **Attackers** (A-10C) go for ground units around it.
 - **Bombers** (B-29) go for bunkers, factories and bases.
 
-**Where they come from.** The general can call in most flights out of nowhere, from beyond the map. **Aces, Devils and bombers are the exception.** They take off from an airport, one after another, and circle over it until the whole flight is there (`is_heavy()` and `_gather()` in [air_wing.gd](../scripts/warfare/air_wing.gd)). If the general cannot wait, they leave at once and the rest follow: during a push, when a sector is about to fall, or with an enemy in the headquarters (`needs_haste()` in [commander.gd](../scripts/warfare/commander.gd)). Without an open airport they stay on the ground. Some of the other flights start from an airport as well, and the general makes up for their losses out of nowhere, a minute or so later.
+Two kinds of fighters come on top, and cost the general nothing:
+
+- **Escorts:** every flight of bombers, even a single one, has two fighters beside it while it is in the air (`_escort()` in [air_wing.gd](../scripts/warfare/air_wing.gd)). They turn on whoever comes near the bombers, and a lost one is replaced after about half a minute.
+- **Guards:** one Novice circles over each group of the army (`_guard_groups()`), but not over garrisons. A new one takes over after a minute or two. With huge armies that is up to 40 more jets for each side.
+
+**Where they come from.** The general can call in most flights out of nowhere. They appear over an own sector close to the fighting, or beside the friend they are to guard, but never within 12 km of you (`SPAWN_FAR`) or right beside a hostile jet (`_entry()`). **Aces, Devils and bombers are the exception.** They take off from an airport, one after another, and circle over it until the whole flight is there (`is_heavy()` and `_gather()` in [air_wing.gd](../scripts/warfare/air_wing.gd)). If the general cannot wait, they leave at once and the rest follow: during a push, when a sector is about to fall, or with an enemy in the headquarters (`needs_haste()` in [commander.gd](../scripts/warfare/commander.gd)). Without an open airport they stay on the ground. Some of the other flights start from an airport as well, and the general makes up for their losses out of nowhere, a minute or so later.
+
+**A bomber that is shot down falls all the way to the ground** and explodes there, which hurts every unit and every jet nearby, on both sides. Three in ten crews steer for a hostile unit on the way down, if there is one they can reach (`STEER_CHANCE` in [air_battle.gd](../scripts/world/air_battle.gd)).
 
 After five to eight minutes in the air a flight goes home, lands jet by jet and gets ready for the next sortie.
 
@@ -193,8 +217,10 @@ Measured with [war_shots.gd](../tests/war_shots.gd) and `--measure`, which flies
 | Farmland, medium | 372 | 10.0 ms (99 FPS) | 16.7 ms | 1194 |
 | Archipelago, large | 578 | 7.8 ms (128 FPS) | 13.8 ms | 509 |
 | Farmland, huge | 942 | 12.8 ms (78 FPS) | 19.2 ms | 852 |
+| Farmland, huge, many aircraft, smaller groups | 507 | 8.4 ms (119 FPS) | 14.8 ms | 882 |
+| The same with twice the aircraft, escorts and guards | 513 | 11.6 ms (85 FPS) | 19.7 ms | 1035 |
 
-Each row is one run, and what is in view changes the result, so compare runs of the same map and size. A physics step took 9 to 10 ms in all three, out of the 16.7 ms it may take. Most of that is the jets, not the ground units.
+Each row is one run, and what is in view changes the result, so compare runs of the same map and size. The first three are from before the groups were halved. The physics step it prints is the slowest of each second, not the average: about 18 ms with huge armies and many aircraft, out of the 16.7 ms a step may take. The game still ran all 60 steps a second there. Most of the work is the 24 to 32 jets nearest to you, which are complete. The distant ones cost little.
 
 ### Replacing a placeholder
 
@@ -210,7 +236,7 @@ To start with a certain map and layout:
 godot --path . res://scenes/flight/endless_warfare.tscn -- --map=farmland --war-seed=7
 ```
 
-[The warfare checks](../tests/warfare.gd) cover the layouts on every map, damage and cover, digging in, capturing, operations, calls, flights, hiring pilots, airports and their traffic, landing, the radio, the player and the menu. `--part=` runs one of them: `maps`, `units`, `digging`, `capture`, `operation`, `support`, `air`, `losses`, `hiring`, `airports`, `traffic`, `traffic_bomber`, `traffic_attacker`, `crowd`, `gather`, `landing`, `service`, `radio`, `player` or `menu`. Several can run side by side. Expect `WARFARE RESULT fail=0`.
+[The warfare checks](../tests/warfare.gd) cover the layouts on every map, damage and cover, digging in, capturing, operations, calls, flights, where jets come in, escorts, guards, hiring pilots, airports and their traffic, landing, the radio, the player and the menu. `--part=` runs one of them: `maps`, `units`, `defenses`, `digging`, `capture`, `operation`, `support`, `air`, `entry`, `escorts`, `guards`, `losses`, `hiring`, `airports`, `traffic`, `traffic_bomber`, `traffic_attacker`, `crowd`, `gather`, `landing`, `service`, `radio`, `player` or `menu`. Several can run side by side. Expect `WARFARE RESULT fail=0`.
 
 [war_watch.gd](../tests/war_watch.gd) plays a war without a player, several times faster than real time, and prints every minute who holds what. Use it after changing any number that affects the balance, with several seeds, because single wars differ widely. `--flights` adds what every flight of jets is doing, who flies it, and the air budgets:
 
@@ -225,10 +251,11 @@ godot --headless --path . --fixed-fps 20 res://tests/war_watch.tscn -- --map=far
 Not built yet, roughly in order of value:
 
 1. [Difficulty levels](#difficulty) besides Elite.
-2. Real models for the placeholders above.
-3. More to ask for on the radio, such as a bomber strike or artillery on your target.
-4. Saving a war, to go on later.
-5. Aircraft carriers.
-6. Troops landed on purpose behind the front, by sea or by parachute.
-7. Roads and bridges that can be bombed to slow an army down.
-8. Lights and searchlights at night.
+2. Commanders that choose between more groups and more anti-air guns or launchers, and pay for them.
+3. Real models for the placeholders above.
+4. More to ask for on the radio, such as a bomber strike or artillery on your target.
+5. Saving a war, to go on later.
+6. Aircraft carriers.
+7. Troops landed on purpose behind the front, by sea or by parachute.
+8. Roads and bridges that can be bombed to slow an army down.
+9. Lights and searchlights at night.

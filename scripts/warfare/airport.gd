@@ -22,7 +22,6 @@ const GUEST_RANGE := 11000.0
 const GUEST_GAP := Vector2(9.0, 22.0) # Seconds.
 const GUEST_SKILL := 2 # An ordinary Pilot, see enemy_pilot.gd.
 const GUEST_MOVERS := 3 # No visitors while this many jets move here.
-const GUEST_SPARE := 2 # Jets short of the limit of a detailed battle.
 const GUEST_FAR := 9000.0 # Visitors that are this far from the player disappear.
 
 var front: Node3D
@@ -223,7 +222,7 @@ func _welcome(delta: float) -> void:
 		return
 	_guest_in = randf_range(GUEST_GAP.x, GUEST_GAP.y)
 	var far: float = global_position.distance_to(world.jet.global_position)
-	if not is_open() or far > GUEST_RANGE or movers.size() >= GUEST_MOVERS or not has_room() or world.battle.jets.size() + GUEST_SPARE >= world.battle.DETAILED:
+	if not is_open() or far > GUEST_RANGE or movers.size() >= GUEST_MOVERS or not has_room():
 		return
 	var id: String = world.visitor(is_enemy)
 	if randf() < 0.5:

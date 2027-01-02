@@ -25,11 +25,11 @@ When every hostile in a squadron is down, the next squadron arrives after 3.5 se
 
 Completing rounds 20, 40, 60, and each subsequent multiple of 20 while alive restores hull, cannon ammo, and missile ammo for you and surviving allies in flight. AI jets never run out of either. A player crash still uses the sandbox respawn and preserves the current round.
 
-One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name and range. It does not show the hull, but any jet with half of it or less trails black smoke. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Missiles chase the engine exhaust, not the middle of the aircraft, and must pass close to it to explode: about four meters for enemy missiles against you, six for allied ones and eight for yours. A hard turn drags many of them past your tail. Flying straight does not. The alarm stops when the last missile loses track or detonates.
+One squad leader starts selected on radar. When your selected target goes down, the radar immediately selects the remaining contact best aligned with your heading, even outside the missile seeker cone. The seeker builds a fresh lock on that contact. Red triangles show hostile headings on radar, and the selected marker shows the aircraft name, its range and an **insignia for its pilot**: one chevron for a Novice, two for a Pilot, three for a Veteran, a star for an Ace and a horned head for a Devil. It does not show the hull, but any jet with half of it or less trails black smoke. **MISSILE INBOUND** and a repeating double tone mean at least one missile is guiding on you. Missiles chase the engine exhaust, not the middle of the aircraft, and must pass close to it to explode: about four meters for enemy missiles against you, six for allied ones and eight for yours. A hard turn drags many of them past your tail. Flying straight does not. The alarm stops when the last missile loses track or detonates.
 
-Press **LSB** (click the left stick) or **G** to release a pair of [flares](../scripts/weapons/flare.gd). Each AI missile already tracking your jet has an independent **90% chance** to chase a flare instead. Your own missiles fall for a flare only **10%** of the time, whatever the target. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Missiles launched after the burst are unaffected.
+Press **LSB** (click the left stick) or **G** to release six [flares](../scripts/weapons/flare.gd), two at a time. A B-29 releases ten. Each AI missile already tracking your jet has an independent **90% chance** to chase a flare instead. Your own missiles fall for a flare only **10%** of the time, whatever the target. A missile that resists keeps tracking you. Keep maneuvering, since even a diverted missile can still hit you or explode close enough to cause damage. Every missile gets one chance per burst, however many flares there are. Missiles launched after the burst has started are unaffected.
 
-Every jet can release flares once every **four seconds**, and an A-10C every 2.5 seconds, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown. Novices never dodge or release flares.
+Every jet can release flares once every **four seconds**, and an A-10C every 2.5 seconds, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown. Novices never dodge or release flares, except in a bomber, whose crew looks out for them.
 
 All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. AI missiles, allied and enemy, turn 20% slower than yours. Your missiles also have a 30% larger hitbox and enemy missiles a 20% smaller one. That covers the fuse, the missile body and the blast radius. Allied missiles keep the normal size. Your own aircraft is a 20% smaller target than an AI jet, for cannon rounds, missile fuses and collisions. Cannon rounds have to pass within 1.5 m of the body, wings or tail of a jet, and within 1.2 m of yours. `GRAZE` in [target](../scripts/weapons/target.gd) sets it, and the `hull` boxes in the [aircraft catalog](../scripts/player/aircraft_catalog.gd) hold the shape of each aircraft. AI jets lock you and launch in 30% less time than against each other, set by `PLAYER_LOCK_TIME` in [targeting](../scripts/weapons/targeting.gd). No AI jet or ground launcher fires a missile from closer than 1500 m, at anyone. This leaves time to dodge and makes for long flights to watch. `AI_MIN_RANGE` in [missile](../scripts/weapons/missile.gd) sets it. Your own missiles and all cannon have no minimum range. The cannon fires along the nose, including while holding the target camera. Your rounds fly at 1800 m/s, so a crossing target needs lead. When your missile detonates, **MISSILE HIT** confirms actual damage with a sharp blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
 
@@ -39,7 +39,9 @@ Each missile leaves a [thick gray smoke trail](../scripts/fx/missile_trail.gd) t
 
 When cannon or missile damage destroys an aircraft, the [burning wreck](../scripts/fx/aircraft_wreck.gd) keeps its velocity, rolls, and falls under gravity and drag. It explodes on contact with terrain or the sea, or in midair after a random 2.25 to 3 seconds, whichever happens first. A direct crash into terrain or water still explodes immediately.
 
-The kill counts and radar releases the aircraft at the moment of defeat. The wreck cannot fire, take damage, damage other aircraft, or award more points. The player camera follows the wreck until it explodes or you respawn. Automatic respawn takes 3.4 seconds. You can respawn early while the old wreck continues falling.
+A **bomber** never explodes in the air. It plummets to the ground or the sea and explodes there, which damages every surface unit within 75 m and every jet within 45 m, on both sides. In 30% of the cases its crew steers for a hostile surface unit that it can still reach. `last_target()` and `crash_heavy()` in [air_battle.gd](../scripts/world/air_battle.gd) do this for complete and distant bombers alike.
+
+The kill counts and radar releases the aircraft at the moment of defeat. The wreck of a fighter cannot fire, take damage, damage other aircraft, or award more points. The player camera follows the wreck until it explodes or you respawn. Automatic respawn takes 3.4 seconds. You can respawn early while the old wreck continues falling.
 
 ### Squadrons
 
@@ -543,6 +545,7 @@ These optional fields make an aircraft more than another fighter:
 | --- | --- |
 | `health` | Hull points, 6 without it. The player gets three times as many |
 | `flare_gap` | Seconds between two bursts of flares, 4 without it |
+| `flare_pairs` | Pairs of flares in a burst, 3 without it |
 | `gun` | What differs from `GUN`: rounds, rate of fire, spread, damage, sound. `heavy` adds a long flame, smoke, recoil and fountains of earth |
 | `special` | Its [special weapon](#special-weapons), as what differs from `SPECIAL` |
 | `sounds` | What differs from `ENGINE_SOUNDS` |
@@ -568,19 +571,19 @@ Every aircraft you can fly has a second weapon next to its cannon and standard m
 
 | Aircraft | HUD | Weapon | Stock | Damage | What it does |
 | --- | --- | --- | --- | --- | --- |
-| A-10C | UGB | Mk 82 bombs | 40 | 8 | Drops four in a row on ground and naval units |
-| F-14A | LAAM | AIM-54 Phoenix | 12 | 6 | Locks two targets up to 10 km away, steers wide |
-| F-15C | SAAM | AIM-7M Sparrow | 16 | 6 | Ignores flares, but only follows while the target is inside the circle |
-| F-35A | 4AAM | AIM-120 AMRAAM | 32 | 3 | Locks up to four targets and fires at all of them at once |
-| MiG-21bis | RKT | S-5 rockets | 192 | 1.2 | 16 unguided rockets that burst near a jet |
-| MiG-29A | QAAM | R-73 Archer | 16 | 3 | Locks 48 degrees off the nose within 2.2 km, turns hardest and tries again after a miss |
-| Typhoon | HVAA | Meteor | 18 | 4.5 | Flies at 1900 m/s, twice as fast as a standard missile |
+| A-10C | UGB | Mk 82 bombs | 100 | 8 | One with each press, for ground and naval units. Four are ready at a time |
+| F-14A | LAAM | AIM-54 Phoenix | 30 | 6 | Locks two targets up to 10 km away, steers wide |
+| F-15C | SAAM | AIM-7M Sparrow | 40 | 6 | Ignores flares, but only follows while the target is inside the circle |
+| F-35A | 4AAM | AIM-120 AMRAAM | 80 | 3 | Locks up to four targets and fires at all of them at once |
+| MiG-21bis | RKT | S-5 rockets | 480 | 1.2 | 16 unguided rockets that burst near a jet |
+| MiG-29A | QAAM | R-73 Archer | 40 | 3 | Locks 48 degrees off the nose within 2.2 km, turns hardest and tries again after a miss |
+| Typhoon | HVAA | Meteor | 45 | 4.5 | Flies at 1900 m/s, twice as fast as a standard missile |
 
 - **Switching:** X selects the special weapon or goes back to the standard missiles (`special_selected`), and the missile button fires whichever is selected. A frame on the HUD marks it. Every flight and respawn starts with the standard missiles.
 - **Locking** needs no button, but only happens while the weapon is selected. An amber diamond closes in on each target in reach and turns red when the lock is complete. Your selected target comes first. Without a lock the weapon does not fire, and the HUD says why.
 - **Sights:** while selected, a circle marks where the bombs would land, and a square where the rockets would pass.
 - **Stock** comes back with a repair or respawn, and in Endless Dogfight after every cleared round.
-- **AI jets** have no special weapons, except for the bombs of the A-10C.
+- **AI jets** have no special weapons, except for the bombs of the A-10C. They drop four at a time (`AI_BOMBS`).
 
 Adding one takes only data. `kind` is `missile`, `rocket` or `bomb`, and the comment above `SPECIAL` explains every field.
 
@@ -722,6 +725,7 @@ On an RTX 4060 laptop at 1440p Ultra, whole frames in these views take 3 to 5.6 
 
 ## Smoke, tracers and vapor
 
+- **[Smoke columns](../scripts/fx/smoke_column.gd)** rise from destroyed surface units. Buildings and ships, three in ten vehicles and every crashed bomber burn with a tower instead: flames at the foot and smoke that climbs several hundred metres, visible from 10 km and more. No more than `MAX_TOWERS` burn at a time.
 - **[Smoke trails](../scripts/fx/missile_trail.gd)** serve missiles, flares, wrecks and damaged jets, chosen by `kind`. Jets start to smoke at `SMOKE_HEALTH` in the flight controller. The player's own smoke is thinner and fades before it reaches the chase camera. Distant ones do so within `SMOKE_RANGE` of the view, while no more than `MAX_SMOKE` jets are smoking. Each puff is placed once, then the [smoke shader](../shaders/smoke_trail.gdshader) grows, lights and fades it as a small volume.
 - **[Tracers](../shaders/tracer.gdshader)** have a core bright enough to trigger the environment glow, plus a halo of their own, because the Low preset turns glow off. They keep a minimum width on screen so distant rounds stay visible. The A-10C and the turrets of the B-29 also have a [muzzle flame](../shaders/muzzle_flame.gdshader), which thins out close to the camera to keep the cockpit view clear.
 - **[Wing vapor](../shaders/wing_vapor.gdshader)** is a volume over the wings that appears in hard turns. Wingtip trails start at lower G. The `VAPOR` constants in the [flight controller](../scripts/player/jet_controller.gd) set the speeds and G loads. Damp air near cloud makes both appear sooner.

@@ -39,7 +39,7 @@ In the last three you also pick the battleground: islands, open ocean, farmland 
 
 | Aircraft | Second paint scheme | Character | Special weapon |
 | --- | --- | --- | --- |
-| A-10C Thunderbolt II | Timber | Armored ground attacker with a 30 mm cannon. Slow, and bad at dogfighting | Mk 82 bombs, four in a row |
+| A-10C Thunderbolt II | Timber | Armored ground attacker with a 30 mm cannon. Slow, and bad at dogfighting | Mk 82 bombs, one with each press |
 | F-14A Tomcat | Sundown | Fleet interceptor with moving swing wings | AIM-54 Phoenix: two targets, up to 10 km away |
 | F-15C Eagle | Redline | Highest top speed and strongest acceleration | AIM-7M Sparrow: one hit destroys a fighter, if you keep it in the circle |
 | F-35A Lightning II | | Sharpest turns | AIM-120 AMRAAM: four targets at once |

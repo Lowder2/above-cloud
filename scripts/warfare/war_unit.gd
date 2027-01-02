@@ -14,7 +14,7 @@ const AFLOAT := -0.4 # Ground lower than this is crossed in a landing craft.
 const AFLOAT_PACE := 0.7
 const DIG_TIME := {"infantry": 14.0}
 const DIG_TIME_VEHICLE := 24.0
-const DUG_COVER := 0.5 # Share of the damage that reaches a unit that is dug in.
+const DUG_COVER := 0.5 # Share of the damage that reaches a unit that is dug in. Missiles and bombs do all of theirs.
 const EXPOSED := 1.5 # Of the damage to units in trucks and landing craft.
 const SIGHT := 5.0 # Metres above the ground that guns and targets count as, for looking over hills.
 const CANDIDATES := 14 # Hostile units that a gunner compares.
@@ -104,7 +104,7 @@ func change_side(hostile: bool) -> void:
 
 func take_damage(amount: float, missile_hit := false) -> bool:
 	struck_from_air = true
-	return super(amount * (spec.cover.y if missile_hit else spec.cover.x) * _exposure(), missile_hit)
+	return super(amount * (spec.cover.y * maxf(_exposure(), 1.0) if missile_hit else spec.cover.x * _exposure()), missile_hit)
 
 
 func take_bomb(amount: float) -> bool:
@@ -345,7 +345,11 @@ func _die() -> void:
 		battle.draw_blast(global_position + Vector3.UP * 3.0, spec.blast * 1.2)
 		AudioBank.play_at("explosion", global_position, 200.0)
 	var pose := _ground_pose()
-	if kind != "infantry" and not afloat and front.may_smoke(global_position):
+	var burns := kind != "infantry" and not afloat
+	var tower: Node3D
+	if burns and SMOKE.wants_tower(spec.blast):
+		tower = SMOKE.raise_tower(front, global_position, clampf(spec.size.x, 6.0, 15.0), battle._eye())
+	if burns and tower == null and front.may_smoke(global_position):
 		var smoke := SMOKE.new()
 		smoke.width = clampf(spec.size.x, 5.0, 14.0)
 		add_child(smoke)
