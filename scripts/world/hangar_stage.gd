@@ -133,12 +133,13 @@ func _plan_shots(spec: Dictionary) -> void:
 	var nozzles := CATALOG.exhaust_center(spec)
 	var nose: float = spec.collision_offset.z - spec.collision_size.z * 0.5
 	var cockpit: Vector3 = spec.cockpit_offset
+	var canard := model.hinge("canard_r")
 	var length: float = spec.collision_size.z
 	var parts := {
 		"cockpit": [cockpit + Vector3(0, -0.2, 1.0), Vector3(-4.6, 1.3, -4.2), Vector3(-5.2, 1.0, -1.2), 34.0],
 		"nose": [Vector3(0, 0, nose + 1.6), Vector3(3.6, -0.5, -5.6), Vector3(1.4, 0.3, -6.4), 36.0],
 		"cannon": [spec.muzzle_offsets[0], Vector3(3.4, -0.35, -3.6), Vector3(-1.2, 0.1, -4.6), 34.0],
-		"canards": [cockpit + Vector3(0.8, -1.1, 1.4), Vector3(6.4, 1.6, -3.6), Vector3(6.0, 1.1, -0.6), 36.0],
+		"canards": [Vector3(canard.x + 0.28, cockpit.y - 1.1, canard.z + 0.4), Vector3(6.4, 1.6, -3.6), Vector3(6.0, 1.1, -0.6), 36.0],
 		"wings": [Vector3(tip.x * 0.42, 0.0, tip.z * 0.4), Vector3(10.5, 3.9, 5.0), Vector3(12.0, 3.2, 0.5), 42.0],
 		"engines": [nozzles + Vector3(0, 0.1, -0.6), Vector3(-3.4, 0.7, 6.0), Vector3(3.0, 0.3, 6.2), 36.0],
 		"tail": [Vector3(0, 1.1, nozzles.z - 1.6), Vector3(7.6, 2.4, 6.4), Vector3(8.8, 1.7, 2.6), 40.0],

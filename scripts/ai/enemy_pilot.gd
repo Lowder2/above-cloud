@@ -71,7 +71,7 @@ const PROFILES := {
 		"acts": {Act.CRUISE: 0.5, Act.ROLL: 2.0, Act.SPRINT: 1.5, Act.CLIMB: 3.0, Act.DIVE: 3.0, Act.LOW: 3.0},
 	},
 	# An Ace with every number 5% better. What sets a Devil apart are its stunts, and missiles
-	# from any distance.
+	# from any distance. They only fly aircraft that can do a Wingbreak, see best_for().
 	Skill.DEVIL: {
 		"threat": 3.15, "ally_priority": 0.19, "evade": 0.84,
 		"reaction": 0.152, "lead": 0.84, "authority": 1.0, "closure": 142.0,
@@ -143,6 +143,7 @@ const PAST_GAP := Vector2(1.2, 3.0)
 
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const STUNTS := preload("res://scripts/ai/stunts.gd")
+const AIRCRAFT := preload("res://scripts/player/aircraft_catalog.gd")
 const CHASE_RANGE := 2500.0 # Pilots fly flat out to a target farther away than this, where missiles start to lock.
 const CLOSE_IN := 5000.0 # And to a place to circle beyond this.
 const FLAT_OUT := 100.0 # Added to the top speed, so that the throttle stays open even in a dive.
@@ -245,9 +246,15 @@ var _diving := false # From the start of a dive until level again, even if the o
 static var _show_rng := RandomNumberGenerator.new() # Keeps the show out of the gameplay rolls.
 
 
+## The best pilot who flies an aircraft. A Devil takes none that cannot do a Wingbreak.
+static func best_for(aircraft: String) -> Skill:
+	return Skill.DEVIL if AIRCRAFT.can_wingbreak(aircraft) else Skill.ACE
+
+
+## Asked for a Devil in an aircraft that none would fly, an Ace comes instead.
 func _init(level: Skill, aircraft: String, terrain: Node3D) -> void:
-	skill = level
-	_skill = PROFILES[level]
+	skill = mini(level, best_for(aircraft)) as Skill
+	_skill = PROFILES[skill]
 	aircraft_id = aircraft
 	_terrain = terrain
 	_act_in = _between(_skill.act_gap)

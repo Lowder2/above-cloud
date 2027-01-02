@@ -141,7 +141,7 @@ var _throttle_down_rate := 0.55
 var _ab_spool_rate := 2.4
 var _stall_authority := 0.34
 var _stall_nose_drop := 0.42
-var _post_stall := 3.45
+var _post_stall := 0.0 # Without it the limiter stays on.
 
 var speed := 260.0
 var throttle := 0.68
@@ -257,6 +257,7 @@ func _ready() -> void:
 		add_to_group("allies" if pilot else "player_jet")
 	if pilot:
 		targeting.target_changed.connect(pilot.on_target_changed)
+	launcher.fired.connect(_open_bay)
 	apply_aircraft(pilot.aircraft_id if pilot else Settings.selected_aircraft)
 	if detailed:
 		_build_audio()
@@ -303,6 +304,7 @@ func apply_aircraft(aircraft_id: String) -> void:
 		gun.mount(spec)
 	if special == null and (pilot == null or spec.get("special", {}).get("kind") == "bomb"):
 		special = SPECIAL.new(self)
+		special.fired.connect(_open_bay)
 		add_child(special)
 	special_selected = false
 	if special:
@@ -353,6 +355,11 @@ func _mount_model(spec: Dictionary) -> void:
 		model.set_team(1.0 if is_enemy else 0.0)
 
 
+func _open_bay(_left: int) -> void:
+	if is_instance_valid(model): # Distant jets have none.
+		model.open_bay()
+
+
 func _apply_flight_profile(profile: Dictionary) -> void:
 	_speed_min = float(profile.get("speed_min", SPEED_MIN))
 	_speed_idle = float(profile.get("speed_idle", SPEED_IDLE))
@@ -379,7 +386,7 @@ func _apply_flight_profile(profile: Dictionary) -> void:
 	_ab_spool_rate = float(profile.get("ab_spool_rate", 2.4))
 	_stall_authority = float(profile.get("stall_authority", 0.34))
 	_stall_nose_drop = float(profile.get("stall_nose_drop", 0.42))
-	_post_stall = float(profile.get("post_stall", 3.45))
+	_post_stall = float(profile.get("post_stall", 0.0))
 	if gear_down:
 		_stall_speed *= FLAPS
 		_stall_recover_speed *= FLAPS
@@ -436,6 +443,7 @@ func set_detailed(value: bool) -> void:
 		turrets.cease_fire()
 	model.clear_trails()
 	model.clear_bullet_holes()
+	model.close_bay()
 	model.set_afterburner(0.0)
 	remove_child(model)
 	battle.return_model(aircraft_spec.id, model)
@@ -698,7 +706,7 @@ func _read_controls(delta: float) -> void:
 		_thrust = Input.get_action_strength("throttle_up")
 		_brake = Input.get_action_strength("throttle_down")
 		# Both at once are no airbrake but the grip that lets the nose go.
-		var gripped := _thrust > LIMITER_TRIGGERS and _brake > LIMITER_TRIGGERS
+		var gripped := _post_stall > 0.0 and _thrust > LIMITER_TRIGGERS and _brake > LIMITER_TRIGGERS
 		_limiter_cmd = gripped or Input.is_action_pressed("limiter_off")
 		if gripped:
 			_brake = 0.0
@@ -956,6 +964,7 @@ func _update_effects(delta: float) -> void:
 	var slow_ratio := clampf((_sink_speed + 30.0 - speed) / 80.0, 0.0, 1.0)
 	model.set_airspeed(speed, delta)
 	model.spin_engines(throttle, delta)
+	model.move_bay(delta)
 	model.set_control_surfaces(_pitch_cmd, _roll_cmd, _yaw_cmd, _brake, slow_ratio, delta)
 	var vapor: float = battle.vapor_level(self) if pilot else 1.0
 	if vapor <= 0.0:
@@ -1205,6 +1214,7 @@ func respawn() -> void:
 	if not is_instance_valid(model):
 		_mount_model(aircraft_spec)
 	model.lower_gear(false)
+	model.close_bay()
 	model.set_airspeed(speed)
 	model.visible = true
 	_engine.play()

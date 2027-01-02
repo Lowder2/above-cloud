@@ -14,7 +14,7 @@ const BOMB_GAP := 0.2 # Seconds between two of them.
 const RELOAD := 22.0 # Seconds before the next run.
 const BOMB_BAYS := [Vector3(0.0, -1.7, -3.2), Vector3(0.0, -1.7, 3.0)]
 ## How far the bombs stray to either side, in metres, by skill.
-const SCATTER := {Skill.NOVICE: 46.0, Skill.PILOT: 30.0, Skill.VETERAN: 24.0, Skill.ACE: 18.0, Skill.DEVIL: 17.0}
+const SCATTER := {Skill.NOVICE: 46.0, Skill.PILOT: 30.0, Skill.VETERAN: 24.0, Skill.ACE: 18.0}
 const LINE_UP := 0.75 # Radians off the nose at which a target this close cannot be reached any more.
 const AIM_ERROR := 70.0 # Metres beside the target at which the run is given up.
 const LATE := 250.0 # Metres past the release point at which it is too late for this run.

@@ -1,7 +1,8 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/enemy_ai.tscn.
 ## Add -- --part=airframes, combat, teams, turning, chase, overshoot, melee, acts, menu or modes to run one part.
-## The preset moves of newer jets have a part each: acts_f14a, acts_f15c, acts_mig29a and acts_typhoon.
+## The preset moves of newer jets have a part each: acts_f14a, acts_f15c, acts_j20,
+## acts_mig29a and acts_typhoon.
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const ICON := preload("res://scripts/ui/airframe_icon.gd")
@@ -65,7 +66,7 @@ func _run() -> void:
 		await _free_flight(_melees)
 	if _wants("acts"):
 		await _free_flight(_acts)
-	for id: String in ["f14a", "f15c", "mig29a", "typhoon"]:
+	for id: String in ["f14a", "f15c", "j20", "mig29a", "typhoon"]:
 		if _wants("acts_" + id):
 			await _free_flight(_twin_acts.bind(id))
 	if _wants("menu"):
@@ -95,7 +96,7 @@ func _free_flight(checks: Callable) -> void:
 func _airframes() -> void:
 	player.set_physics_process(false)
 	var ids := CATALOG.get_all().map(func(model): return model.id)
-	_check("There are fourteen aircraft with unique IDs", ids.size() == 14 and ids.all(func(id): return ids.count(id) == 1))
+	_check("There are sixteen aircraft with unique IDs", ids.size() == 16 and ids.all(func(id): return ids.count(id) == 1))
 	for id: String in ids:
 		player.apply_aircraft(id)
 		var spec: Dictionary = player.aircraft_spec
@@ -132,7 +133,7 @@ func _airframes() -> void:
 			_check("%s stands on a nose leg and two main legs" % id, legs.size() == 3 and nose_legs.size() == 1 and legs.all(func(contact): return contact == nose_legs[0] or contact.position.y > nose_legs[0].end.y))
 			var far: PackedVector3Array = distant[Mesh.ARRAY_VERTEX]
 			_check("%s shows no wheels when drawn far away" % id, Array(far).all(func(vertex): return vertex.y > model.wheel_height() - model._model_root.position.y + 0.2))
-	for id: String in ["f14a_sundown", "f15c_redline", "mig29a_splinter", "typhoon_kestrel", "a10c_timber"]:
+	for id: String in ["f14a_sundown", "f15c_redline", "j20_eclipse", "mig29a_splinter", "typhoon_kestrel", "a10c_timber"]:
 		var painted := CATALOG.get_by_id(id)
 		var plain := CATALOG.get_by_id(id.get_slice("_", 0))
 		_check("%s differs from its base only in paint" % id, painted.model_path != plain.model_path
@@ -151,11 +152,14 @@ func _turned(part: String) -> float:
 
 
 func _moving_parts() -> void:
-	player.apply_aircraft("typhoon")
-	player.model.set_control_surfaces(1.0, 0.0, 0.0, 1.0, 0.0, 10.0)
-	_check("Typhoon foreplanes and elevons work together to pitch up", _turned("canard_l") > 10.0 and _turned("canard_r") > 10.0 and _turned("elevoninner_l") < -10.0 and _turned("elevonouter_r") < -8.0)
-	player.model.set_control_surfaces(0.0, 1.0, 0.0, 0.0, 0.0, 10.0)
-	_check("Rolling left lowers the right elevons and raises the left ones", _turned("elevonouter_r") > 10.0 and _turned("elevonouter_l") < -10.0 and absf(_turned("canard_l")) < 0.1)
+	for id in ["typhoon", "j20"]:
+		player.apply_aircraft(id)
+		player.model.set_control_surfaces(1.0, 0.0, 0.0, 1.0, 0.0, 10.0)
+		_check("%s foreplanes and elevons work together to pitch up" % id, _turned("canard_l") > 10.0 and _turned("canard_r") > 10.0 and _turned("elevoninner_l") < -10.0 and _turned("elevonouter_r") < -8.0)
+		player.model.set_control_surfaces(0.0, 1.0, 0.0, 0.0, 0.0, 10.0)
+		_check("%s rolling left lowers the right elevons and raises the left ones" % id, _turned("elevonouter_r") > 10.0 and _turned("elevonouter_l") < -10.0 and absf(_turned("canard_l")) < 0.1)
+	player.model.set_control_surfaces(0.0, 0.0, 1.0, 0.0, 0.0, 10.0)
+	_check("Both fins of a J-20 turn to yaw", _turned("rudder_l") < -20.0 and _turned("rudder_r") < -20.0)
 	for id in ["f14a", "f15c", "typhoon"]:
 		player.apply_aircraft(id)
 		player.model.set_control_surfaces(0.0, 0.0, 0.0, 1.0, 0.0, 10.0)
@@ -308,7 +312,7 @@ func _high_g(pitch: float) -> float:
 func _handling() -> void:
 	var pose := player.global_transform
 	var turns := {}
-	for id in ["mig21bis", "f35a", "f14a", "f15c", "mig29a", "typhoon"]:
+	for id in ["mig21bis", "f35a", "f14a", "f15c", "mig29a", "typhoon", "j20"]:
 		player.apply_aircraft(id)
 		_hold(1000.0, 200.0, 0.0, 1.0, 0.6, 0.7)
 		turns[id] = rad_to_deg(player._pitch_vel)
@@ -335,6 +339,7 @@ func _handling() -> void:
 		_check("%s turns as well up high" % id, absf(turned[1] - turned[0]) < 0.01)
 	_check("Turn rates stay near Ace Combat 7: %d and %d deg/s" % [turns.f35a, turns.mig21bis], absf(turns.f35a - 32.0) < 2.0 and absf(turns.mig21bis - 28.0) < 2.0)
 	_check("Newer jets turn between the MiG-21 and the F-35A: %s" % turns, ["mig29a", "f15c", "f14a", "typhoon"].all(func(id): return turns[id] > turns.mig21bis and turns[id] < turns.f35a))
+	_check("The J-20 turns slightly better than the F-35A: %.1f and %.1f deg/s" % [turns.j20, turns.f35a], turns.j20 > turns.f35a and turns.j20 < turns.f35a * 1.05)
 	player.apply_aircraft("f35a")
 	player.global_transform = pose
 	player.respawn()
@@ -561,7 +566,7 @@ func _dive(id: String, level: int) -> void:
 ## The same dive as above, with nobody to fight.
 func _idle_novices() -> void:
 	var jets := []
-	for id in ["f14a", "f15c", "f35a", "mig21bis", "mig29a", "typhoon"]:
+	for id in ["f14a", "f15c", "f35a", "j20", "mig21bis", "mig29a", "typhoon"]:
 		var pose := Transform3D(Basis(Vector3.RIGHT, -0.9), Vector3(jets.size() * 80.0 - 200.0, 560, 2800))
 		var jet: CharacterBody3D = world._spawn_ally(PILOT.Skill.NOVICE, id, pose)
 		jet.pilot._act_in = INF
@@ -1210,7 +1215,7 @@ func _holes_on(jet: CharacterBody3D) -> int:
 
 ## The hull boxes fit the aircraft as it is drawn: they cover it, and hardly reach beyond it.
 func _hull_fit() -> void:
-	for id in ["f14a", "f15c", "f35a", "mig21bis", "mig29a", "typhoon", "a10c", "b29"]:
+	for id in ["f14a", "f15c", "f35a", "j20", "mig21bis", "mig29a", "typhoon", "a10c", "b29"]:
 		var model := MODEL.new()
 		model.configure(CATALOG.get_by_id(id))
 		add_child(model)
@@ -1494,10 +1499,11 @@ func _overshoots() -> void:
 		await _overshoot(level, "f35a", 0.0)
 		await _overshoot(level, "f35a", 0.12)
 	await _overshoot(PILOT.Skill.PILOT, "a10c", 0.0)
-	for id: String in ["f14a", "f15c", "mig21bis", "mig29a", "typhoon"]:
+	for id: String in ["f14a", "f15c", "j20", "mig21bis", "mig29a", "typhoon"]:
 		await _overshoot(PILOT.Skill.ACE, id, -0.12)
-		await _overshoot(PILOT.Skill.DEVIL, id, 0.0)
-		await _overshoot(PILOT.Skill.DEVIL, id, 0.12)
+		if CATALOG.can_wingbreak(id):
+			await _overshoot(PILOT.Skill.DEVIL, id, 0.0)
+			await _overshoot(PILOT.Skill.DEVIL, id, 0.12)
 	await _failed_cobra()
 	await _slow_chase()
 	player.set_physics_process(true)
@@ -1834,7 +1840,7 @@ func _deployment() -> void:
 	var menu := get_tree().current_scene
 	_check("The menu lists every way to fly and starts on the campaign", menu.entries.keys() == ["campaign", "endless", "warfare", "free_flight", "hangar", "settings", "quit"] and menu.entries.campaign.has_focus())
 	var cast: Dictionary = Global.menu_cast
-	_check("Four different aces dogfight behind it, and two attackers", menu.sky.aces().size() == 6
+	_check("Four different Devils dogfight behind it, and two Aces attack", menu.sky.aces().size() == 6
 		and cast.aces.map(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir()).all(func(folder): return cast.aces.filter(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir() == folder).size() == 1))
 	menu.entries.endless.pressed.emit()
 	await _step(2)
@@ -1910,9 +1916,9 @@ func _backdrop() -> void:
 	await get_tree().scene_changed
 	var sky: Node3D = get_tree().current_scene.sky
 	_check("The followed jet has a target from the start", sky.prey_of(sky.focus) != null)
-	_check("Every type they fly can do a Wingbreak", sky.aces().all(func(ace): return ace.aircraft_spec.flight_profile.post_stall > 0.0))
-	_check("Six Devils, two fighters and an attacker on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.skill == PILOT.Skill.DEVIL and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
-		and [true, false].all(func(side): return _flying(sky, side, PILOT.Skill.DEVIL, "fight") == 2 and _flying(sky, side, PILOT.Skill.DEVIL, "attack") == 1) and not sky.battle.cease_fire)
+	_check("The camera follows six jets, and every Devil can do a Wingbreak", sky.aces().size() == 6 and sky.aces().all(func(ace): return CATALOG.can_wingbreak(ace.aircraft_spec.id) == (ace.pilot.skill == PILOT.Skill.DEVIL)))
+	_check("Two Devils in fighters and an Ace in an attacker on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
+		and [true, false].all(func(side): return _flying(sky, side, PILOT.Skill.DEVIL, "fight") == 2 and _flying(sky, side, PILOT.Skill.ACE, "attack") == 1) and not sky.battle.cease_fire)
 	var menu := get_tree().current_scene
 	_check("The list is there at first", menu._front.modulate.a == 1.0 and not menu._away)
 	_check("No marker of the HUD shows on distant jets", not sky.battle.far.is_empty() and sky.battle._flocks.values().all(func(batch): return batch.materials.all(func(material): return material.get_shader_parameter("shown") == false)))
@@ -1940,7 +1946,7 @@ func _backdrop() -> void:
 	_check("  which the next press does", menu.pages.campaign.visible)
 	menu.pages.campaign.closed.emit()
 	_check("It keeps a target %d%% of the time, and the four shoot for %d frames" % [seen.engaged * 100.0, seen.shots], seen.engaged > 0.8 and seen.shots > 0)
-	_check("The camera only follows Devils, with the jet in the picture, and stays below those that fight jets", seen.devils and seen.framed > 0.97)
+	_check("The camera only follows Devils and Aces, with the jet in the picture, and stays below those that fight jets", seen.aces and seen.framed > 0.97)
 	# A steep climb may still carry it into the lowest one for a second.
 	_check("No cloud covers it: %.1f%% of the time" % (seen.clouded * 100.0), seen.clouded < 0.05)
 	_check("The camera never cuts", seen.turn < 3.0 and seen.step < 60.0)
@@ -1976,7 +1982,7 @@ func _film(sky: Node3D, seconds: float) -> Dictionary:
 	var known: Array = sky.aces().map(func(ace): return ace.get_instance_id())
 	var camera: Camera3D = sky.camera
 	var pose := camera.global_transform
-	var seen := {"shots": 0, "turn": 0.0, "step": 0.0, "entered": 0, "entered_in_view": 0, "devils": true, "armies": {}}
+	var seen := {"shots": 0, "turn": 0.0, "step": 0.0, "entered": 0, "entered_in_view": 0, "aces": true, "armies": {}}
 	var engaged := 0
 	var framed := 0
 	var clouded := 0
@@ -1999,7 +2005,7 @@ func _film(sky: Node3D, seconds: float) -> Dictionary:
 		var at: Vector3 = sky.focus.global_position
 		settled += 1
 		engaged += 1 if sky.prey_of(sky.focus) else 0
-		seen.devils = seen.devils and sky.focus.pilot.skill == PILOT.Skill.DEVIL
+		seen.aces = seen.aces and sky.focus.pilot.skill >= PILOT.Skill.ACE
 		# Over a target on the ground the camera looks down.
 		var strikes: bool = CATALOG.tactics(sky.focus.aircraft_spec.id) == "attack"
 		framed += 1 if camera.is_position_in_frustum(at) and (strikes or camera.global_position.y < at.y) else 0
@@ -2207,6 +2213,8 @@ func _custom_deployment() -> void:
 	_check("Invalid enemy data falls back to defaults and solo remains valid", invalid.allies.is_empty() and invalid.enemies == SETUP.DEFAULTS.enemies and invalid.grow)
 	var stale := SETUP.normalize({"allies": [{"aircraft": "gone", "skill": "OFF", "count": 999}]})
 	_check("Removed models and unusable skills are repaired without capping the count", stale.allies[0].aircraft == "f35a" and stale.allies[0].skill == "PILOT" and SETUP.total(stale.allies) == 999)
+	var devils := SETUP.normalize({"allies": [{"aircraft": "a10c", "skill": "DEVIL", "count": 1}], "enemies": [{"aircraft": "mig21bis", "skill": "DEVIL", "count": 1}, {"aircraft": "mig29a", "skill": "DEVIL", "count": 1}]})
+	_check("Saved Devils in aircraft without a Wingbreak become Aces", devils.allies[0].skill == "ACE" and devils.enemies[0].skill == "ACE" and devils.enemies[1].skill == "DEVIL")
 	_balance_estimate()
 	world.get_node("PauseMenu")._to_menu()
 	await get_tree().scene_changed
@@ -2220,6 +2228,16 @@ func _custom_deployment() -> void:
 		blue.controls[0].aircraft.item_count == SETUP.CATALOG.get_all().filter(SETUP.offers).size()
 		and blue.controls[0].skill.item_count == PILOT.PROFILES.size()
 		and red.controls[0].skill.item_count == PILOT.PROFILES.size() + 1)
+	var can_pick := func(key: String) -> bool:
+		var skill: OptionButton = red.controls[0].skill
+		return range(skill.item_count).any(func(index): return skill.get_item_metadata(index) == key and not skill.is_item_disabled(index))
+	_check("No Devil flies a MiG-21, but anybody else does", not can_pick.call("DEVIL") and ["progressive", "NOVICE", "PILOT", "VETERAN", "ACE"].all(can_pick))
+	_choose(red.controls[0].aircraft, "j20")
+	_check("  while one flies a J-20", can_pick.call("DEVIL"))
+	_choose(red.controls[0].skill, "DEVIL")
+	_choose(red.controls[0].aircraft, "f14a")
+	_check("  and hands over to an Ace if the aircraft changes", editor._draft.enemies[0].skill == "ACE" and red.controls[0].skill.get_selected_metadata() == "ACE" and not can_pick.call("DEVIL"))
+	_choose(red.controls[0].skill, "progressive")
 	_check("Small battles show no performance note", not editor._performance.visible)
 	_choose(red.controls[0].aircraft, "a10c")
 	_check("An A-10C can be chosen, with a warning", editor._attackers.visible and editor._draft.enemies[0].aircraft == "a10c")

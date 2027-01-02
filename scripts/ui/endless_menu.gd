@@ -43,7 +43,7 @@ func _ready() -> void:
 		_draft.grow = enabled
 		_update_summary())
 	rules.add_child(_growth)
-	_label(rules, "Progressive skill starts at Novice, adds Pilots from round 11 and Aces from round 31.", &"Caption")
+	_label(rules, "Progressive skill starts at Novice, adds Pilots from round 11 and Aces from round 31. Devils only fly aircraft with a Wingbreak.", &"Caption")
 	var advice := _line(column, 30)
 	_summary = _label(advice, "")
 	_balance = _label(advice, "")
@@ -135,6 +135,10 @@ func _rebuild(side: String, focus_index := -1) -> void:
 		var aircraft := _choice(row, _models, flight, "aircraft", 0)
 		aircraft.size_flags_horizontal = SIZE_EXPAND_FILL
 		var skill := _choice(row, SETUP.skills(hostile), flight, "skill", 170)
+		_offer_pilots(skill, flight)
+		aircraft.item_selected.connect(func(_index: int):
+			_offer_pilots(skill, flight)
+			_update_balance())
 		var remove := _button(row, "×", _remove_flight.bind(side, i), 46)
 		remove.tooltip_text = "Remove flight"
 		remove.disabled = hostile and flights.size() == 1
@@ -145,6 +149,16 @@ func _rebuild(side: String, focus_index := -1) -> void:
 		if i == mini(focus_index, flights.size() - 1):
 			_focus_row.call_deferred(aircraft)
 	_refresh_counts(side)
+
+
+## Gray out the pilots who do not fly the aircraft of a flight.
+func _offer_pilots(skill: OptionButton, flight: Dictionary) -> void:
+	SETUP.settle_pilot(flight)
+	for i in skill.item_count:
+		var id: String = skill.get_item_metadata(i)
+		skill.set_item_disabled(i, not SETUP.flies(id, flight.aircraft))
+		if id == flight.skill:
+			skill.select(i)
 
 
 func _focus_row(aircraft: OptionButton) -> void:

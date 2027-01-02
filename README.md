@@ -21,7 +21,7 @@ In the last three you also pick the battleground: islands, open ocean, farmland 
 
 **Dogfights against pilots who play by your rules.** AI jets use the same flight model, cannon and missiles as you. Novices, Pilots, Veterans and Aces differ in how they chase, dodge and react. Above them all, Devils throw their jets into cobras and kulbits in the middle of a fight. Missiles can be shaken off with a hard turn or decoyed with flares.
 
-**Maneuvers beyond the stall.** Switch off the AoA limiter and pull: the nose whips around far ahead of the flight path, and the speed is gone just as fast.
+**Maneuvers beyond the stall.** In five of the fighters you can switch off the AoA limiter and pull: the nose whips around far ahead of the flight path, and the speed is gone just as fast.
 
 **Huge battles.** Up to 1000 AI jets fight at once, and every one is flown by the same AI. A 500 v 500 battle ran at 67 to 76 fps on an RTX 4060 laptop at 1440p Ultra.
 
@@ -42,7 +42,8 @@ In the last three you also pick the battleground: islands, open ocean, farmland 
 | A-10C Thunderbolt II | Timber | Armored ground attacker with a 30 mm cannon. Slow, and bad at dogfighting | Mk 82 bombs, one with each press |
 | F-14A Tomcat | Sundown | Fleet interceptor with moving swing wings | AIM-54 Phoenix: two targets, up to 10 km away |
 | F-15C Eagle | Redline | Highest top speed and strongest acceleration | AIM-7M Sparrow: one hit destroys a fighter, if you keep it in the circle |
-| F-35A Lightning II | | Sharpest turns | AIM-120 AMRAAM: four targets at once |
+| F-35A Lightning II | | Very sharp turns, steady and forgiving | AIM-120 AMRAAM: four targets at once |
+| J-20 Mighty Dragon | Eclipse | Sharpest turns, just ahead of the F-35A, and faster | PL-15: four targets at once |
 | MiG-21bis | Field | Older delta wing, turns best at low speed, slowest of the fighters | S-5 rockets, 16 in a salvo |
 | MiG-29A Fulcrum | Splinter | Quick controls, even near a stall | R-73 Archer: locks far off the nose and comes back after a miss |
 | Eurofighter Typhoon | Kestrel | Turns almost as well as the F-35A, with more speed | Meteor: twice as fast as a standard missile |
@@ -76,7 +77,7 @@ Each has its own speed, turn rate, stall and control weight.
 
 Braking while you pull up hard makes a tighter High-G turn, at the cost of speed. Pitching down turns much slower and has no High-G turn, so roll first and pull.
 
-The **Wingbreak** is the move you fly with the **AoA limiter off**: pulling up swings the nose about four times as fast as a High-G turn while the jet keeps sliding the old way. Pushing down gains nothing from it. Use it to point at a target that no normal turn would reach, or to make a chaser overshoot. It costs so much speed that holding it for a few seconds ends in a stall.
+The **Wingbreak** is the move you fly with the **AoA limiter off**: pulling up swings the nose about four times as fast as a High-G turn while the jet keeps sliding the old way. Pushing down gains nothing from it. Use it to point at a target that no normal turn would reach, or to make a chaser overshoot. It costs so much speed that holding it for a few seconds ends in a stall. Only the F-15C, F-35A, J-20, MiG-29A and Typhoon can do it.
 
 ## Run it
 

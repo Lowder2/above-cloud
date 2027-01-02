@@ -777,12 +777,12 @@ func _losses() -> void:
 
 
 ## Of the pilots that a general wants, how many have each skill.
-func _wishes(general: RefCounted, role: String, hurry: bool) -> Dictionary:
+func _wishes(general: RefCounted, role: String, hurry: bool, aircraft := "mig29a") -> Dictionary:
 	var counts := {}
 	for skill: int in general.PRICES:
 		counts[skill] = 0
 	for i in 2000:
-		counts[general.choose_skill(role, hurry)] += 1
+		counts[general.choose_skill(role, aircraft, hurry)] += 1
 	return counts
 
 
@@ -804,7 +804,9 @@ func _hiring() -> void:
 	_check("  and all five skills are possible for both", crowd.values().all(func(count): return count > 0) and elite.values().all(func(count): return count > 0))
 	var hurried := _wishes(general, "fighter", true)
 	_check("In a hurry nobody waits for Aces and Devils", hurried[SKILL.ACE] + hurried[SKILL.DEVIL] == 0 and hurried[SKILL.NOVICE] > elite[SKILL.NOVICE])
-	_check("Bombers get no Aces", _wishes(general, "bomber", false)[SKILL.ACE] == 0)
+	_check("Bombers get no Aces", _wishes(general, "bomber", false, "b29")[SKILL.ACE] == 0)
+	var old := _wishes(general, "fighter", false, "mig21bis")
+	_check("MiG-21s get Aces but no Devils", old[SKILL.DEVIL] == 0 and old[SKILL.ACE] > 0)
 
 	general.air_supply = 100.0
 	_check("It saves up for the pilots it wants", general.hire("fighter", SKILL.DEVIL, 5, false).is_empty() and general.air_supply == 100.0)
@@ -1238,7 +1240,7 @@ func _service() -> void:
 	_check("The first choice is repair and rearm", screen.service_button.has_focus() and not screen._change.visible)
 	screen.change_button.pressed.emit()
 	await _step(2)
-	_check("The second opens the list of aircraft", screen._change.visible and screen.type_choice.has_focus() and screen.type_choice.text == "F-35A" and screen.type_choice.choices.size() == 7)
+	_check("The second opens the list of aircraft", screen._change.visible and screen.type_choice.has_focus() and screen.type_choice.text == "F-35A" and screen.type_choice.choices.size() == 8)
 	screen.type_choice.chosen.emit(screen.type_choice.choices.find("F-14A"))
 	await _step_until(func(): return jet.aircraft_spec.id == "f14a", 120.0) # Loading takes real time.
 	_check("The chosen one rolls onto the stand", jet.aircraft_spec.id == "f14a" and jet.gear_down and absf(jet.global_position.y + jet.model.wheel_height() - airport.global_position.y) < 0.05 and jet.speed == 0.0)

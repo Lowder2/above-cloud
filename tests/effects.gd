@@ -226,10 +226,10 @@ func _view_high_g_swept() -> void:
 ## Every airframe rolling left and pulling up with the airbrake out, above the same one at rest.
 func _view_surfaces() -> void:
 	jet.model.hide()
-	var ids := ["f14a", "f15c", "mig29a", "typhoon", "f35a", "mig21bis"]
+	var ids := ["f14a", "f15c", "j20", "mig29a", "typhoon", "f35a", "mig21bis"]
 	for i in ids.size():
 		for busy in [false, true]:
-			var model := _mount(ids[i], Vector3((i - 2.5) * 20.0, 0.0, 0.0 if busy else 24.0))
+			var model := _mount(ids[i], Vector3((i - (ids.size() - 1) * 0.5) * 20.0, 0.0, 0.0 if busy else 24.0))
 			model.set_airspeed(150.0)
 			model.set_control_surfaces(1.0 if busy else 0.0, 1.0 if busy else 0.0, 0.0, 1.0 if busy else 0.0, 0.0, 10.0)
 	camera.fov = 50.0

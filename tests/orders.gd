@@ -6,7 +6,7 @@ extends Node
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
 const STRAIT := preload("res://tests/stages/strait.tscn")
-const AIRFRAMES := ["f14a", "f15c", "f35a", "mig21bis", "mig29a", "typhoon"]
+const AIRFRAMES := ["f14a", "f15c", "f35a", "j20", "mig21bis", "mig29a", "typhoon"]
 const SECOND := 60
 
 var world: Node3D

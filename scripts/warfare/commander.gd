@@ -162,14 +162,15 @@ static func flight_size(skill: int, most: int) -> int:
 	return ceili(most * FLIGHT_SHARES[skill])
 
 
-## The skill it would like next. In a hurry it thinks more of numbers, and wants nobody who has to
+## The skill it would like next for an aircraft. In a hurry it thinks more of numbers, and wants nobody who has to
 ## gather first.
-func choose_skill(role: String, hurry: bool) -> int:
+func choose_skill(role: String, aircraft: String, hurry: bool) -> int:
 	var rich := air_supply > AIR_FULL * air_income * RICH
 	var belief := clampf(taste + (MOOD if rich else 0.0) - (MOOD if hurry else 0.0), 0.0, 1.0)
+	var best := mini(BEST[role], PILOT.best_for(aircraft))
 	var odds := {}
 	for skill: int in PRICES:
-		if skill <= BEST[role] and not (hurry and skill >= PILOT.Skill.ACE):
+		if skill <= best and not (hurry and skill >= PILOT.Skill.ACE):
 			odds[skill] = lerpf(NUMBERS[skill], QUALITY[skill], belief)
 	var pick: float = randf() * odds.values().reduce(func(sum, one): return sum + one, 0.0)
 	for skill: int in odds:

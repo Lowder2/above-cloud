@@ -1104,7 +1104,7 @@ func _draw_help(view: Vector2) -> void:
 		"W/S  PITCH      A/D  ROLL",
 		"Q/E  RUDDER     SHIFT  THROTTLE",
 		"SPACE  MISSILE  X  SWITCH MISSILE",
-		"RMB/F  CANNON  V  AOA LIMITER OFF",
+		"RMB/F  CANNON  V  AOA LIMITER OFF" if jet.aircraft_spec.flight_profile.post_stall > 0.0 else "RMB/F  CANNON",
 		"G / LSB  FLARES    N / RSB  MAP",
 		"C  CAMERA   M  MOUSE FLIGHT",
 		"R  RESPAWN  ESC  PAUSE & SETTINGS" if jet.respawns else "ESC  PAUSE & SETTINGS",
