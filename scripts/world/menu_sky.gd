@@ -1,10 +1,10 @@
 extends "res://scripts/world/flight_world.gd"
 ## The backdrop of the main menu: a real battle on one of the four maps, in any weather and at any
-## time of day, see menu_battle.gd. On each side fly two Devils in fighters, one in an A-10C, ten
-## Pilots and a bomber, and two groups fight on the ground or at sea, see menu_armies.gd.
+## time of day, see menu_battle.gd. On each side fly two Devils in fighters, an Ace in an A-10C,
+## ten Pilots and a bomber, and two groups fight on the ground or at sea, see menu_armies.gd.
 ##
-## The camera only flies with the six Devils, with one at a time, from below and behind, in line
-## with its target. It never cuts. When that jet is lost or has nobody to fight, the camera glides
+## The camera only flies with the Devils and the Aces, with one at a time, from below and behind, in
+## line with its target. It never cuts. When that jet is lost or has nobody to fight, the camera glides
 ## over to another one. The fight stays under the lowest cloud, so clouds frame it but do not hide it.
 
 const SETUP := preload("res://scripts/world/menu_battle.gd")
@@ -12,7 +12,7 @@ const ARMIES := preload("res://scripts/world/menu_armies.gd")
 const SKILL := preload("res://scripts/ai/enemy_pilot.gd").Skill
 const HALF_WIDTH := 6000.0 # Of the part of the map that they fight over.
 const RADAR := 6800.0
-const MOST_DETAILED := 8 # Six of them are the Devils. The menu has to run smoothly everywhere.
+const MOST_DETAILED := 8 # Six of them are the Devils and the Aces. The menu has to run smoothly everywhere.
 ## Pilots turn back 300 m below it, but a steep climb carries them far past that. The lowest cloud
 ## starts at 1350 m.
 const CEILING := 1100.0
@@ -189,7 +189,7 @@ func _start_mode() -> void:
 	for side in 2:
 		var hostile := side == 1
 		var toward := heading if hostile else -heading
-		_enter(SKILL.DEVIL, cast.attackers[side], hostile, place - toward * ATTACKER_RANGE + across * 2.0, toward)
+		_enter(SKILL.ACE, cast.attackers[side], hostile, place - toward * ATTACKER_RANGE + across * 2.0, toward)
 		_enter_pilots(cast.pilots[side], hostile, toward)
 		_enter(SKILL.PILOT, cast.bombers[side], hostile, place - toward * BOMBER_RANGE - across * 3.0, toward)
 	_anchor = focus.global_position
@@ -218,8 +218,8 @@ func _off_course(heading: Vector3) -> Vector3:
 
 func _enter(skill: int, aircraft_id: String, hostile: bool, at: Vector3, heading: Vector3) -> CharacterBody3D:
 	at.y = maxf(at.y, terrain.clearance_height(at.x, at.z) + 360.0)
-	# The camera needs the complete model of a Devil at any time.
-	var jet := _spawn_ai(skill, aircraft_id, Transform3D(Basis.looking_at(heading), at), hostile, skill == SKILL.DEVIL)
+	# The camera needs the complete model of whoever it may follow at any time.
+	var jet := _spawn_ai(skill, aircraft_id, Transform3D(Basis.looking_at(heading), at), hostile, skill >= SKILL.ACE)
 	jet._update_velocity()
 	return jet
 
@@ -246,10 +246,10 @@ func _send_replacements(delta: float) -> void:
 	if _waiting.is_empty() or _waiting[0].left > 0.0 or _glide < 1.0 or (_is_lost() and not aces().is_empty()):
 		return
 	var entry: Dictionary = _waiting.pop_front()
-	var distance := ENTRY_RANGE if entry.skill == SKILL.DEVIL else BOMBER_ENTRY_RANGE if SETUP.CATALOG.tactics(entry.id) == "bomb" else PILOT_ENTRY_RANGE
+	var distance := ENTRY_RANGE if entry.skill >= SKILL.ACE else BOMBER_ENTRY_RANGE if SETUP.CATALOG.tactics(entry.id) == "bomb" else PILOT_ENTRY_RANGE
 	var at := _hidden_entry(distance)
-	# Everybody else heads for the middle of the battle, and Devils for the camera.
-	var goal := _anchor if entry.skill == SKILL.DEVIL else place
+	# Devils and Aces head for the camera, and everybody else for the middle of the battle.
+	var goal := _anchor if entry.skill >= SKILL.ACE else place
 	_enter(entry.skill, entry.id, entry.hostile, at, (goal - at).slide(Vector3.UP).normalized())
 
 
@@ -271,9 +271,9 @@ func _hidden_entry(distance: Vector2) -> Vector3:
 	return best if least < INF else camera.position + back * distance.y + Vector3.UP * 200.0
 
 
-## The Devils, whom the camera follows.
+## The Devils and the Aces, whom the camera follows.
 func aces() -> Array[CharacterBody3D]:
-	return battle.jets.filter(func(jet): return not jet.dead and jet.pilot.skill == SKILL.DEVIL)
+	return battle.jets.filter(func(jet): return not jet.dead and jet.pilot.skill >= SKILL.ACE)
 
 
 func _is_lost() -> bool:

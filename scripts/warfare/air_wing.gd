@@ -213,7 +213,7 @@ func _stand_down(flight: Flight, wait: Vector2) -> void:
 	flight.landed = 0
 	flight.escort_wait = 0.0
 	if flight.hired:
-		flight.skill = front.commanders[is_enemy].choose_skill(flight.role, _is_pressed())
+		flight.skill = front.commanders[is_enemy].choose_skill(flight.role, flight.aircraft[0], _is_pressed())
 	flight.from_home = flight.is_heavy() or randf() < HOME_START
 	flight.wait = randf_range(wait.x, wait.y) * (HOME_WAIT if flight.from_home and wait != TURNAROUND else _pace(flight))
 
@@ -248,7 +248,7 @@ func _hire(flight: Flight, has_airport: bool) -> bool:
 	var general: RefCounted = front.commanders[is_enemy]
 	var pressed := _is_pressed()
 	if flight.skill == PILOT.Skill.OFF or (flight.role != "bomber" and flight.is_heavy() and (pressed or not has_airport)):
-		flight.skill = general.choose_skill(flight.role, pressed or not has_airport)
+		flight.skill = general.choose_skill(flight.role, flight.aircraft[0], pressed or not has_airport)
 	var deal: Dictionary = general.hire(flight.role, flight.skill, flight.aircraft.size(), pressed or -flight.wait > SAVING)
 	if deal.is_empty():
 		return false
@@ -677,10 +677,11 @@ func _escort(flight: Flight) -> void:
 	else:
 		flight.escort_wait -= 1.0
 		if flight.escort_wait <= 0.0:
-			var skill: int = front.commanders[is_enemy].choose_skill("fighter", true)
+			var aircraft: String = world.SETUP.GUARDS[is_enemy]
+			var skill: int = front.commanders[is_enemy].choose_skill("fighter", aircraft, true)
 			var at := leader.global_position
 			for pose in _poses(_entry_beside(at), missing, at, HEIGHTS.bomber):
-				flight.escorts.append(world._spawn_ai(skill, world.SETUP.GUARDS[is_enemy], pose, is_enemy))
+				flight.escorts.append(world._spawn_ai(skill, aircraft, pose, is_enemy))
 	for i in flight.escorts.size():
 		var pilot = flight.escorts[i].pilot
 		if pilot.order != pilot.Order.ESCORT or not is_same(pilot.subject, leader):

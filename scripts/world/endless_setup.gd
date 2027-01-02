@@ -22,6 +22,17 @@ static func skills(hostile: bool) -> Dictionary:
 	return choices
 
 
+## Whether a pilot with this skill flies an aircraft. Devils are picky.
+static func flies(skill: String, aircraft: String) -> bool:
+	return skill == PROGRESSIVE or PILOT.Skill[skill] <= PILOT.best_for(aircraft)
+
+
+## Replaces a pilot who does not fly the aircraft of a flight with the best one who does.
+static func settle_pilot(flight: Dictionary) -> void:
+	if not flies(flight.skill, flight.aircraft):
+		flight.skill = PILOT.Skill.find_key(PILOT.best_for(flight.aircraft))
+
+
 ## Whether an aircraft can take part.
 static func offers(model: Dictionary) -> bool:
 	return model.get("tactics", "fight") != "bomb"
@@ -59,6 +70,7 @@ static func normalize(saved: Variant) -> Dictionary:
 		# An explicitly empty allied flight is a valid solo sortie.
 		if flights.is_empty() and not (side == "allies" and source is Array and source.is_empty()):
 			flights.append({"count": default_flight.count, "aircraft": fallback, "skill": default_flight.skill})
+		flights.map(settle_pilot)
 		setup[side] = flights
 	return setup
 

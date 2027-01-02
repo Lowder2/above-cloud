@@ -55,15 +55,12 @@ static func _degrees(direction: Vector3) -> float:
 	return rad_to_deg(asin(clampf(direction.y, -1.0, 1.0)))
 
 
-## Aircraft IDs: "aces" are four fighters of different types, "attackers" and "bombers" one for each
-## side, and "pilots" the types that the many others fly, for each side.
+## Aircraft IDs: "aces" are four fighters of different types that can do a Wingbreak, "attackers"
+## and "bombers" one for each side, and "pilots" the types that the many others fly, for each side.
 static func pick_cast() -> Dictionary:
 	var fighters := []
 	var attackers := []
 	for paints: Array in CATALOG.by_type().values():
-		# All of them can do a Wingbreak.
-		if paints[0].flight_profile.post_stall <= 0.0:
-			continue
 		match CATALOG.tactics(paints[0].id):
 			"fight":
 				fighters.append(paints)
@@ -77,6 +74,7 @@ static func pick_cast() -> Dictionary:
 		# Both sides fly other types, as far as there are enough.
 		var types := range(PILOT_TYPES).map(func(i): return fighters[(side * PILOT_TYPES + i) % fighters.size()])
 		pilots.append(types.map(paint))
+	fighters = fighters.filter(func(paints): return CATALOG.can_wingbreak(paints[0].id))
 	fighters.shuffle()
 	return {
 		"aces": fighters.slice(0, 4).map(paint),

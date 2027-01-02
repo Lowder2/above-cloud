@@ -124,7 +124,7 @@ Novice, Pilot, Veteran, Ace and Devil say **how a pilot flies**. They are not di
 | Ace | 50 | 2 | An airport |
 | Devil | 75 | 2 | An airport |
 
-- **The budget** grows with every sector and every working factory, next to the supply for the army. Bomb the enemy's factories, and it has to fly with worse pilots. An A-10C costs 1.2 times as much and a B-29 1.5 times. A-10Cs get Aces at best, and B-29s Veterans.
+- **The budget** grows with every sector and every working factory, next to the supply for the army. Bomb the enemy's factories, and it has to fly with worse pilots. An A-10C costs 1.2 times as much and a B-29 1.5 times. A-10Cs get Aces at best, and B-29s Veterans. Devils only fly aircraft that can do a [Wingbreak](PROJECT_GUIDE.md#aoa-limiter), so MiG-21bis fighters get Aces at best as well.
 - **Every general has a taste** of its own, drawn anew for each operation. One floods the sky with Novices, another saves up for Aces and Devils. A full budget makes any of them pickier.
 - **In a hurry it takes numbers.** When its army pushes, a sector is about to fall or the other side has more than twice as many fighters up, it hires nobody who has to gather first, and takes what it can pay for at once.
 - **Losses cost money, landings do not.** Replacing a lost jet costs its price again. Whoever lands is paid back.

@@ -12,7 +12,8 @@ const SETUP := preload("res://scripts/world/endless_setup.gd")
 const SECOND := 60
 const DELTA := 1.0 / SECOND
 const FIELD := Vector3(100, 0, 1550) # Flat high ground in the middle of the main island.
-const TYPES := ["a10c", "f14a", "f15c", "f35a", "mig21bis", "mig29a", "typhoon"]
+const TYPES := ["a10c", "f14a", "f15c", "f35a", "j20", "mig21bis", "mig29a", "typhoon"]
+const WINGBREAKERS := ["f15c", "f35a", "j20", "mig29a", "typhoon"] # Nobody else, unless asked for.
 const HELD := ["pitch_up", "pitch_down", "throttle_up", "throttle_down", "limiter_off", "fire_missile", "respawn"]
 
 var world: Node3D
@@ -223,17 +224,44 @@ func _limiter() -> void:
 	var rates := {}
 	for id: String in TYPES:
 		rates[id] = CATALOG.get_by_id(id).flight_profile.post_stall
-	_check("Every type has its own nose rate, below that of a master: %s" % rates,
-		rates.values().all(func(rate): return rates.values().count(rate) == 1 and rate > 0.0 and rate < CATALOG.POST_STALL_MASTER))
-	_check("American jets are more modest than the Typhoon and the MiG-29A",
-		["a10c", "f14a", "f15c", "f35a"].all(func(id): return rates[id] < minf(rates.typhoon, rates.mig29a)))
-	for id: String in TYPES:
+	_check("The J-20 swings its nose as fast as the MiG-29A", rates.j20 == rates.mig29a)
+	_check("Five types can do a Wingbreak and no other: %s" % rates,
+		CATALOG.get_all().all(func(entry): return CATALOG.can_wingbreak(entry.id) == (entry.id.get_slice("_", 0) in WINGBREAKERS)))
+	_check("None of them is as quick as a master", rates.values().all(func(rate): return rate < CATALOG.POST_STALL_MASTER))
+	_check("American jets are more modest than the Typhoon, the MiG-29A and the J-20",
+		["f15c", "f35a"].all(func(id): return rates[id] < [rates.typhoon, rates.mig29a, rates.j20].min()))
+	for id: String in WINGBREAKERS:
 		player.apply_aircraft(id)
 		var entry: float = player._corner_speed + 20.0
 		var normal := await _quarter_turn(false)
 		var post := await _quarter_turn(true)
 		_check("%s turns 90 degrees from %d m/s. High-G: nose and path %.2f s, %d m/s left. Limiter off: nose %.2f s, path %.2f s, %d m/s left" % [id, entry, normal.path, normal.speed, post.nose, post.path, post.speed],
 			post.nose > 0.0 and post.path > 0.0 and post.nose < normal.nose * 0.55 and post.path < normal.path * 0.9 and (entry - post.speed) / post.path > (entry - normal.speed) / normal.path)
+	player.apply_aircraft("f35a")
+	# The others cannot.
+	for id: String in TYPES.filter(func(type): return type not in WINGBREAKERS):
+		player.apply_aircraft(id)
+		var turned := []
+		var widest := 0.0
+		for off in [false, true]:
+			_place_player(Vector3(0, 5000, 0), player._corner_speed)
+			if off:
+				Input.action_press("limiter_off")
+			Input.action_press("pitch_up")
+			for i in SECOND:
+				await _step(1)
+				widest = maxf(widest, player.aoa)
+			turned.append((-player.global_basis.z).angle_to(Vector3.FORWARD))
+			_release()
+		Input.action_press("throttle_up")
+		Input.action_press("throttle_down")
+		await _step(5)
+		_check("%s cannot do it: %d degrees in a second, and %d with the button. Both triggers still brake" % [id, rad_to_deg(turned[0]), rad_to_deg(turned[1])],
+			widest == 0.0 and absf(turned[0] - turned[1]) < 0.01 and not player.limiter_off and player._brake > 0.5)
+		_release()
+		var devil := _spawn(id, Vector3(0, 3500, 0), Vector3(0, 3500, -100), true, PILOT.Skill.DEVIL)
+		_check("  and no Devil flies it, but an Ace", devil.pilot.skill == PILOT.Skill.ACE and devil.pilot.stunts == null)
+		await _clear()
 	player.apply_aircraft("f35a")
 	# Without the button, nothing has changed.
 	_place_player(Vector3(0, 5000, 0))
@@ -323,6 +351,31 @@ func _path() -> void:
 	_release()
 
 
+## The doors of the J-20 open for each kind of missile, and close again. In degrees.
+func _bay() -> void:
+	player.apply_aircraft("j20")
+	_place_player(Vector3(0, 5000, 7000), 230.0)
+	var door := func(part: String) -> float:
+		var model: Node3D = player.model
+		var turn: Basis = model._rests[part].basis.inverse() * model._parts[part].basis
+		return rad_to_deg(atan2(turn.y.z, turn.y.y))
+	_dummy(Vector3(0, 5000, 5200))
+	for special in [false, true]:
+		player.special_selected = special
+		if special:
+			await _step_until(func(): return not player.special.locks().is_empty(), 4.0)
+		var closed: float = door.call("bay_main_r")
+		Input.action_press("fire_missile")
+		await _step(2)
+		Input.action_release("fire_missile")
+		await _step(12)
+		var open := [door.call("bay_main_l"), door.call("bay_main_r")]
+		await _step(SECOND * 2)
+		_check("The bay of a J-20 opens for %s: %d and %d degrees, and closes again" % [player.special.rules.name if special else "a standard missile", open[0], open[1]],
+			absf(closed) < 0.1 and open[0] < -80.0 and open[1] > 80.0 and absf(door.call("bay_main_l")) < 0.1 and absf(door.call("bay_main_r")) < 0.1)
+	await _clear()
+
+
 func _weapons() -> void:
 	var codes := {}
 	for id: String in TYPES:
@@ -330,9 +383,9 @@ func _weapons() -> void:
 		codes[player.special.rules.code] = true
 		var own := CATALOG.get_by_id(id)
 		_check("%s carries the %s (%s), %d rounds" % [own.short_name, player.special.rules.name, player.special.rules.code, player.special.ammo], player.special.rules.name != "" and player.special.ammo > 0)
-	_check("All seven are different", codes.size() == TYPES.size())
+	_check("All are different, except that the F-35A and the J-20 both bring a 4AAM", codes.size() == TYPES.size() - 1 and CATALOG.special(CATALOG.get_by_id("j20")).code == "4AAM")
 	_check("Another paint scheme has the same", CATALOG.special(CATALOG.get_by_id("f14a_sundown")).code == "LAAM")
-	for row: Array in [["f35a", 1800.0, 4], ["f14a", 7500.0, 2], ["f15c", 3800.0, 1], ["mig29a", 1300.0, 1], ["typhoon", 4200.0, 1]]:
+	for row: Array in [["f35a", 1800.0, 4], ["j20", 1800.0, 4], ["f14a", 7500.0, 2], ["f15c", 3800.0, 1], ["mig29a", 1300.0, 1], ["typhoon", 4200.0, 1]]:
 		player.apply_aircraft(row[0])
 		_place_player(Vector3(0, 5000, 7000), 230.0)
 		var special: Node3D = player.special
@@ -361,6 +414,7 @@ func _weapons() -> void:
 		var damage: float = prey.map(func(jet): return jet.max_health - jet.health).max()
 		_check("%s: %d of %d strike jets that fly straight, for %.1f damage" % [special.rules.code, hits, row[2], damage], hits >= row[2] and is_equal_approx(damage, special.rules.damage))
 		await _clear()
+	await _bay()
 	# The Sparrow needs the nose on the target.
 	player.apply_aircraft("f15c")
 	_check("Another aircraft starts with standard missiles", not player.special_selected)
@@ -468,7 +522,7 @@ func _ai() -> void:
 
 func _attackers() -> void:
 	player.global_position = Vector3(0, 6000, 6500)
-	for level: int in levels:
+	for level: int in levels.filter(func(one): return one <= PILOT.best_for("a10c")):
 		await _bomb_runs(level, false)
 	if levels.has(PILOT.Skill.ACE):
 		player.global_position = Vector3(0, 6000, 30000)
@@ -511,7 +565,7 @@ func _bomb_runs(level: int, distant: bool) -> void:
 func _stunts() -> void:
 	player.global_position = Vector3(0, 6000, 6500)
 	# "master" is an F-35A with the quickest nose the catalog allows for.
-	for id: String in ["f35a", "mig29a", "f15c", "mig21bis", "typhoon", "f14a", "master"]:
+	for id: String in WINGBREAKERS + ["master"]:
 		for move: int in [STUNTS.Move.COBRA, STUNTS.Move.KULBIT, STUNTS.Move.J_TURN, STUNTS.Move.HOOK]:
 			var jet := _spawn(id if id != "master" else "f35a", Vector3(0, 3500, 0), Vector3(0, 3500, -100), true, PILOT.Skill.DEVIL)
 			if id == "master":
@@ -567,7 +621,7 @@ func _chase() -> void:
 		var pairs := []
 		for side in 6:
 			var spot := Vector3(-2600 + (side % 3) * 2600, 3500, -2600 + (side / 3) * 4200)
-			var jet := _spawn(["f35a", "mig29a", "typhoon", "f15c", "f14a", "mig21bis"][side], spot, spot + Vector3.FORWARD, true, level)
+			var jet := _spawn((WINGBREAKERS + ["f35a"])[side], spot, spot + Vector3.FORWARD, true, level)
 			var rival := _spawn("f35a", spot + Vector3(0, 0, 700), spot, false, PILOT.Skill.ACE)
 			for one in [jet, rival]:
 				one.max_health = 2000.0

@@ -19,7 +19,7 @@ const JINK_TIME := 2.1
 const BOMB_RANGE := 1600.0 # Of the target along the ground, to start watching where bombs would land.
 const BOMB_MARGIN := 24.0 # How close to the target that has to be.
 
-## What the skills do differently while there are ground targets.
+## What the skills do differently while there are ground targets. Devils do not fly such aircraft.
 ##
 ## notice      How close a fighter comes before the pilot runs from it, in metres.
 ## flee, calm  Seconds to run, and how long the pilot attacks again before running once more.
@@ -47,10 +47,6 @@ const ATTACK_PROFILES := {
 		"notice": 2300.0, "flee": 4.5, "calm": 16.0, "jink": 1.25, "low": true, "hunts": true,
 		"gun_range": 1600.0, "burst": 1.2, "gun_pause": 0.5, "bomb_gap": 12.0, "bomb_error": 11.0,
 	},
-	Skill.DEVIL: {
-		"notice": 2415.0, "flee": 4.3, "calm": 16.8, "jink": 1.3, "low": true, "hunts": true,
-		"gun_range": 1680.0, "burst": 1.26, "gun_pause": 0.475, "bomb_gap": 11.4, "bomb_error": 10.0,
-	},
 }
 
 var ground: Node3D # The surface unit it chose. May be gone.
@@ -69,7 +65,7 @@ var _bombs_in := 0.0
 
 func _init(level: Skill, aircraft: String, terrain: Node3D) -> void:
 	super(level, aircraft, terrain)
-	_rules = ATTACK_PROFILES[level]
+	_rules = ATTACK_PROFILES[skill]
 	_air_skill = _skill
 	_ground_skill = _rules.merged(_skill)
 

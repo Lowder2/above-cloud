@@ -9,7 +9,7 @@ Choose **Endless Dogfight** in the main menu. The two lists control AI jets only
 - Type a flight's size, or use **+** and **-**. Hold a button to change it faster. Pick its aircraft and pilot skill. **Add Flight** lets you mix models and skills on the same team. Use **×** to remove a flight. There is no upper limit on either side. You need at least one enemy.
 - The line above the buttons compares both sides for round 1 using jet count, pilot skill and aircraft stats, and counts you as a Pilot in the aircraft you flew last. It warns when enemies are at least 1.5 times stronger, or when your side is at least twice as strong. A separate note appears above 1000 AI jets. Neither blocks deployment.
 - **Add 1 enemy every 5 rounds** increases the enemy count in rounds 6, 11, 16 and so on. Reinforcements cycle through the original enemy slots in list order.
-- **Progressive** enemy flights start at Novice. Pilot enters the mix in round 11 and Ace in round 31. Veteran and Devil only appear if you choose them. Named skill choices stay fixed. To repeat the same matchup, choose a named skill for each flight and turn off enemy growth.
+- **Progressive** enemy flights start at Novice. Pilot enters the mix in round 11 and Ace in round 31. Veteran and Devil only appear if you choose them. A Devil only flies aircraft that can do a [Wingbreak](#aoa-limiter), and is grayed out for any other. If you change the aircraft of a Devil to one of those, an Ace takes over. Named skill choices stay fixed. To repeat the same matchup, choose a named skill for each flight and turn off enemy growth.
 - **Ground attack aircraft** such as the A-10C can fly on either side, and you can bring one. The setup page and the hangar then warn that they are bad at dogfighting. Bombers are not offered.
 - **Choose Aircraft** saves the setup for restarts and later sessions and opens the hangar. **Reset Defaults** restores the original matchup in the editor. **Back**, Esc or gamepad B returns to the main menu and discards changes.
 
@@ -104,9 +104,8 @@ In a minute of 8 against 8 this happens two to four times among Pilots, Veterans
 | Pilot | 2 km | 7 s, low and weaving | 11 s | 1300 m |
 | Veteran | 2.15 km | 5.8 s, low and weaving. Destroys air defenses first, like the ranks above | 13.5 s | 1450 m |
 | Ace | 2.3 km | 4.5 s, low and weaving hard. Destroys air defenses first | 16 s | 1600 m |
-| Devil | 2.4 km | 4.3 s, low and weaving hard | 16.8 s | 1680 m |
 
-On the way over a target it also drops four of its [bombs](#special-weapons), as soon as they would land there. `bomb_gap` and `bomb_error` in the same table set how often, from every 26 s for a Novice to every 11 s for a Devil, and how far they stray.
+On the way over a target it also drops four of its [bombs](#special-weapons), as soon as they would land there. `bomb_gap` and `bomb_error` in the same table set how often, from every 26 s for a Novice to every 12 s for an Ace, and how far they stray.
 
 **`bomb`**, for the B-29: the [bomber pilot](../scripts/ai/bomber_pilot.gd) flies level over one hostile surface unit after another and lays a carpet of 24 [bombs](../scripts/weapons/bomb.gd) across each. It reloads for 22 seconds and comes around again. Up to four bombers that start close together fly as a box and drop together. They keep the height they start at. A bomb does up to 8 points of damage within 40 m, and only to hostile surface units. Better pilots scatter their bombs less.
 
@@ -134,7 +133,7 @@ The odds and timing are in `PROFILES`. Shared durations are constants in the sam
 
 #### The maneuvers of a Devil
 
-A pilot whose profile has `stunts` turns the [AoA limiter](#aoa-limiter) off in a dogfight. That is only the Devil. The [maneuvers](../scripts/ai/stunts.gd) use the same controls as yours, 3.5 to 7 seconds apart, and each has its situation:
+A pilot whose profile has `stunts` turns the [AoA limiter](#aoa-limiter) off in a dogfight. That is only the Devil, who never flies an aircraft without the [Wingbreak](#aoa-limiter). `best_for()` in [enemy_pilot.gd](../scripts/ai/enemy_pilot.gd) holds that rule for the menus, the generals and every mission: ask for a Devil in such an aircraft, and an Ace flies it. The [maneuvers](../scripts/ai/stunts.gd) use the same controls as yours, 3.5 to 7 seconds apart, and each has its situation:
 
 | Move | What it looks like | When |
 | --- | --- | --- |
@@ -491,15 +490,15 @@ A new change may begin while another is still fading. Both the colors and the ex
 
 ## Aircraft handling
 
-The [aircraft profiles](../scripts/player/aircraft_catalog.gd) follow a [community data sheet](https://docs.google.com/spreadsheets/d/1BKWbxQ8D6JemnWy4QNVH3Kn1WwUVxyXw7yZbXjsaCow/htmlview) of Ace Combat 7, scaled to this map. AI pilots fly the same numbers. The F-35A uses its F-35C. The others have an exact match.
+The [aircraft profiles](../scripts/player/aircraft_catalog.gd) follow a [community data sheet](https://docs.google.com/spreadsheets/d/1BKWbxQ8D6JemnWy4QNVH3Kn1WwUVxyXw7yZbXjsaCow/htmlview) of Ace Combat 7, scaled to this map. AI pilots fly the same numbers. The F-35A uses its F-35C, and the others have an exact match, except for the J-20, which the sheet lacks. It is meant as a slightly weaker F-22A. That one would reach 1498 and 2012 km/h here. Its handling is set just above the F-35A instead, because the sheet's F-22A turns less well than its F-35C.
 
-| | F-35A | MiG-21bis | F-14A | F-15C | MiG-29A | Typhoon | A-10C |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Best pitch rate, normal / High-G, deg/s | 32 / 48 | 28 / 40 | 30 / 45 | 30 / 46 | 30 / 43 | 31 / 47 | 25 / 32 |
-| Roll / yaw rate, deg/s | 80 / 8.6 | 69 / 6.6 | 73 / 7.3 | 77 / 7.0 | 76 / 7.6 | 78 / 7.6 | 53 / 7.7 |
-| Best turning speed, up to, km/h | 720 | 612 | 742 | 824 | 742 | 742 | 450 |
-| Top speed, normal / afterburner, km/h | 1339 / 1818 | 1210 / 1688 | 1339 / 1850 | 1548 / 2077 | 1314 / 1818 | 1393 / 1915 | 851 / none |
-| Nose rate with the AoA limiter off, deg/s | 198 | 166 | 178 | 180 | 218 | 206 | 138 |
+| | F-35A | J-20 | MiG-21bis | F-14A | F-15C | MiG-29A | Typhoon | A-10C |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Best pitch rate, normal / High-G, deg/s | 32 / 48 | 33 / 49 | 28 / 40 | 30 / 45 | 30 / 46 | 30 / 43 | 31 / 47 | 25 / 32 |
+| Roll / yaw rate, deg/s | 80 / 8.6 | 81 / 8.7 | 69 / 6.6 | 73 / 7.3 | 77 / 7.0 | 76 / 7.6 | 78 / 7.6 | 53 / 7.7 |
+| Best turning speed, up to, km/h | 720 | 742 | 612 | 742 | 824 | 742 | 742 | 450 |
+| Top speed, normal / afterburner, km/h | 1339 / 1818 | 1458 / 1966 | 1210 / 1688 | 1339 / 1850 | 1548 / 2077 | 1314 / 1818 | 1393 / 1915 | 851 / none |
+| Nose rate with the AoA limiter off, deg/s | 198 | 218 | none | none | 180 | 218 | 206 | none |
 
 The A-10C and the B-29 are tuned by feel. The A-10C stalls at 158 km/h and has no afterburner. The B-29 reaches 540 km/h and turns very slowly.
 
@@ -519,7 +518,7 @@ Gravity and air resistance matter moderately. The constants sit at the top of th
 
 ### AoA limiter
 
-The move you fly with the limiter off is called the **Wingbreak**.
+The move you fly with the limiter off is called the **Wingbreak**. Only the F-15C, F-35A, J-20, MiG-29A and Typhoon can do it. Give it to another aircraft only if that is decided for it.
 
 Normally a jet flies where its nose points. While `limiter_off` is held, pulling up swings the nose at `post_stall` radians per second, from the flight profile, and the flight path only follows at about a third of that. `aoa` is the angle between the two, and exactly 0 in normal flight.
 
@@ -529,16 +528,15 @@ Normally a jet flies where its nose points. While `limiter_off` is held, pulling
 - **Letting go** brings path and nose together again.
 - **Gun, rockets and missiles** leave along the nose, and the camera stays with the flight path.
 
-The HUD shows **AOA LIMITER OFF** and the angle. The `POST_STALL` constants in the [flight controller](../scripts/player/jet_controller.gd) hold for every jet. A `post_stall` of 0 keeps the limiter on for good, as on the B-29.
+The HUD shows **AOA LIMITER OFF** and the angle. The `POST_STALL` constants in the [flight controller](../scripts/player/jet_controller.gd) hold for every jet. A `post_stall` of 0 keeps the limiter on for good, and the button and both triggers together do nothing special then. That is also what a model without an entry in the catalog gets. `can_wingbreak()` in the catalog tells them apart.
 
-Every aircraft has its own `post_stall`, and the **Post-stall** bar in the hangar shows it as a share of `POST_STALL_MASTER`. Devils read the same number, so their maneuvers adapt to whatever they fly. Pick the value of a new aircraft by its kind:
+Every aircraft that can do it has a `post_stall`, and the **Post-stall** bar in the hangar shows it as a share of `POST_STALL_MASTER`. Devils read the same number, so their maneuvers adapt to whatever they fly. Pick the value of a new aircraft by its kind:
 
 | `post_stall` | Hangar bar | For |
 | --- | --- | --- |
-| 0 | 0 | Bombers and others that cannot do it |
-| 2.4 to 3.1 | 48 to 62 | Heavy or old: A-10C, MiG-21bis, F-14A |
+| 0 | 0 | All that cannot do it, such as the A-10C, F-14A, MiG-21bis and B-29. The default for a new aircraft |
 | 3.1 to 3.45 | 62 to 69 | American fighters, modest at it: F-15C, F-35A |
-| 3.6 to 3.8 | 72 to 76 | Agile European and Russian fighters: Typhoon, MiG-29A |
+| 3.6 to 3.8 | 72 to 76 | Agile European, Russian and Chinese fighters: Typhoon, MiG-29A, J-20 |
 | 4.3 to 5.0 | 86 to 100 | Reserved for the Sukhois, the masters of it. None is in the game yet |
 
 ### Swing wings
@@ -554,7 +552,7 @@ The F-14A sweeps its wings from 20 to 68 degrees by itself. They start to move a
 
 Put the `.glb` in its own folder under `assets/models/aircraft/`, such as `aircraft/F15C/`, and describe it in `KNOWN_MODELS` in the catalog. A second paint scheme only needs `variant_of`, an ID, names and a description. Moving parts are found by node name, listed in `PARTS` in the aircraft model, and must have their hinge along local X. Draw its damage display in [airframe_icon.gd](../scripts/ui/airframe_icon.gd). Without one it uses the F-35A's. List what the hangar should point out under `features`.
 
-Its flight profile needs a `post_stall`, which sets how good it is [with the AoA limiter off](#aoa-limiter).
+Its flight profile needs a `post_stall`, which sets how good it is [with the AoA limiter off](#aoa-limiter). Use 0 unless it is meant to have the Wingbreak.
 
 These optional fields make an aircraft more than another fighter:
 
@@ -572,6 +570,8 @@ These optional fields make an aircraft more than another fighter:
 
 Nodes called `Prop_...` and `Fan_...` spin.
 
+`Bay_Main_L` and `Bay_Main_R` are the doors of a weapon bay under the belly, as on the J-20. They snap open whenever a missile or bomb leaves and close about a second after the last one. This is only for show and never delays a shot. Put `hardpoint_offsets` right below them. The J-20 also has doors on its sides, `Bay_Side_L` and `Bay_Side_R`, which stay closed, and the `BayDoors` animation in its file is not used.
+
 Every current model has landing gear, but it is optional. The aircraft model looks for two nodes. `Gear_Down` holds the legs, wheels, wheel wells and open doors, and `Gear_Up` the closed doors. Only one of them shows, and in flight that is always `Gear_Up`. With gear the aircraft stands on its wheels in the hangar, and without it on jacks. Keep the bottom of every tyre at the same height and nothing below it, because `wheel_height()` and the shadows under the wheels are measured from there. Nothing else has to change.
 
 The Mobile renderer has no ambient occlusion of its own, so it is baked into the models. Run the [bake script](../assets/models/source/bake_ao.py) on a new or changed model, then let Godot reimport it:
@@ -580,7 +580,7 @@ The Mobile renderer has no ambient occlusion of its own, so it is baked into the
 blender -b --factory-startup --python assets/models/source/bake_ao.py -- assets/models/aircraft/F15C/F15C.glb
 ```
 
-It needs Blender 5 and takes well under a minute. The script changes the `.glb` itself: painted surfaces get a second texture layout and an occlusion texture, and the gear gets darker vertex colors. Running it again replaces the earlier bake. `OCCLUSION_IN_SUN` in the aircraft model sets how much of it shows in direct light.
+It needs Blender 5 and takes well under a minute. The script changes the `.glb` itself: painted surfaces get a second texture layout and an occlusion texture, and the gear gets darker vertex colors. Gear with textures, as on the J-20, gets an occlusion texture of its own instead. Running it again replaces the earlier bake. `OCCLUSION_IN_SUN` in the aircraft model sets how much of it shows in direct light.
 
 ## Special weapons
 
@@ -592,6 +592,7 @@ Every aircraft you can fly has a second weapon next to its cannon and standard m
 | F-14A | LAAM | AIM-54 Phoenix | 30 | 6 | Locks two targets up to 10 km away, steers wide |
 | F-15C | SAAM | AIM-7M Sparrow | 40 | 6 | Ignores flares, but only follows while the target is inside the circle |
 | F-35A | 4AAM | AIM-120 AMRAAM | 80 | 3 | Locks up to four targets and fires at all of them at once |
+| J-20 | 4AAM | PL-15 | 80 | 3 | The same as the AIM-120 of the F-35A |
 | MiG-21bis | RKT | S-5 rockets | 480 | 1.2 | 16 unguided rockets that burst near a jet |
 | MiG-29A | QAAM | R-73 Archer | 40 | 3 | Locks 48 degrees off the nose within 2.2 km, turns hardest and tries again after a miss |
 | Typhoon | HVAA | Meteor | 45 | 4.5 | Flies at 1900 m/s, twice as fast as a standard missile |
@@ -675,9 +676,9 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 The game starts in the [boot scene](../scripts/ui/boot.gd), which only raises the loading screen. Each page of the main menu prepares a sortie in `Global.sortie`, the hangar launches it with `Global.launch_sortie()`, and every step goes through the loading screen.
 
 - **Style:** every page extends [menu_page.gd](../scripts/ui/menu_page.gd), which has the title, the margins, the row of buttons at the bottom and helpers for labels, buttons and panels. Fonts and control styles are in the [theme](../assets/ui/theme.tres), and colors in [style.gd](../scripts/ui/style.gd). Solid orange marks the button in focus or the main action. Use the theme variations `Title`, `Heading`, `Caption`, `Entry` and `Primary` before you set a size or a color by hand.
-- **Main menu:** the [battle behind it](../scripts/world/menu_sky.gd) is a real one. On each side fly two Devils in fighters, a Devil in an A-10C, ten Pilots and a B-29, and two groups fight on the ground or at sea. [menu_battle.gd](../scripts/world/menu_battle.gd) picks the cast, the map, the date, the time and the clouds for every visit. Maps, kinds of light and weather take turns, so none returns before all others were shown, and nights always have a moon. To see a certain one, run `godot --path . res://scenes/ui/main_menu.tscn -- --map=highlands --clouds=storm --hour=18`.
+- **Main menu:** the [battle behind it](../scripts/world/menu_sky.gd) is a real one. On each side fly two Devils in fighters, an Ace in an A-10C, ten Pilots and a B-29, and two groups fight on the ground or at sea. [menu_battle.gd](../scripts/world/menu_battle.gd) picks the cast, the map, the date, the time and the clouds for every visit. Maps, kinds of light and weather take turns, so none returns before all others were shown, and nights always have a moon. To see a certain one, run `godot --path . res://scenes/ui/main_menu.tscn -- --map=highlands --clouds=storm --hour=18`.
   - **Place:** [menu_armies.gd](../scripts/world/menu_armies.gd) looks for low ground with room for two lanes, in which groups of Endless Warfare meet without generals or sectors. A lost group is replaced out of sight. `center` of the stage moves a small flight area there, which keeps the fight together on a 90 km map. A low `CEILING` keeps it under the clouds.
-  - **Camera:** it only follows the six Devils, one at a time, from below and behind, in line with the target. Over a target on the ground it looks down instead. When that jet is lost or has had nobody to fight for a moment, the camera glides to the one with the best fight, chosen by `_rate()`. Replacements enter behind the camera.
+  - **Camera:** it only follows the four Devils and the two Aces, one at a time, from below and behind, in line with the target. Over a target on the ground it looks down instead. When that jet is lost or has had nobody to fight for a moment, the camera glides to the one with the best fight, chosen by `_rate()`. Replacements enter behind the camera.
   - **Left alone:** after `IDLE_TIME` without input, the front page of the [menu](../scripts/ui/main_menu.gd) fades out. Any input brings it back, and that first press does nothing else.
   - **Speed:** `MOST_DETAILED` sends most Pilots to the cheap path for distant jets, see `most_detailed` in [air_battle.gd](../scripts/world/air_battle.gd). `shows_markers` is off, since those belong to a HUD.
 - **Battleground:** [one page](../scripts/ui/battleground_menu.gd) serves both open modes. It previews the light, clouds and waves of the choice in the sky behind the menu, and restores them when you go back.
@@ -817,7 +818,7 @@ godot --headless --path . --fixed-fps 60 res://tests/warfare.tscn
 godot --headless --path . --script res://tests/cockpit_feedback_check.gd
 ```
 
-All but the daylight, grading and graphics checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `overshoot`, `melee`, `acts`, `acts_f14a`, `acts_f15c`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the battlegrounds, and `spread`, `approach`, `hunt`, `throttle` or `map` for the squadrons, and `rules`, `hull`, `gun`, `attack`, `flee`, `duel`, `bombs`, `squadron`, `boat`, `turrets`, `orders` or `far` for the heavies, and `input`, `limiter`, `path`, `weapons`, `rockets`, `bombs`, `ai`, `attackers`, `stunts`, `chase`, `far` or `ranks` for the special weapons. There `--level=DEVIL` limits `attackers`, `chase` and `ranks` to one skill, and `--seed=7` changes the dice.
+All but the daylight, grading and graphics checks accept a part to run on its own, so the parts can run side by side: `-- --part=airframes`, `combat`, `teams`, `turning`, `chase`, `overshoot`, `melee`, `acts`, `acts_f14a`, `acts_f15c`, `acts_j20`, `acts_mig29a`, `acts_typhoon`, `menu` or `modes` for the first, `skies` or `waves` for the second, `archipelago`, `strait` or `tower` for the third, `flow`, `failures`, `progress`, `shakedown` or `readout` for the fourth, `route`, `tower`, `dodge`, `formation`, `escort`, `attack` or `limits` for the fifth, `radio`, `scene`, `skip`, `trouble` or `crowd` for the sixth, `units`, `player`, `strike`, `defense`, `battle` or `mission` for the seventh, `phases`, `retries`, `flown` or `guide` for the eighth, `choices`, `menu`, `archipelago`, `ocean`, `farmland` or `highlands` for the battlegrounds, and `spread`, `approach`, `hunt`, `throttle` or `map` for the squadrons, and `rules`, `hull`, `gun`, `attack`, `flee`, `duel`, `bombs`, `squadron`, `boat`, `turrets`, `orders` or `far` for the heavies, and `input`, `limiter`, `path`, `weapons`, `rockets`, `bombs`, `ai`, `attackers`, `stunts`, `chase`, `far` or `ranks` for the special weapons. There `--level=DEVIL` limits `attackers`, `chase` and `ranks` to one skill, and `--seed=7` changes the dice.
 
 The [grading checks](../tests/grading.gd) cover looks and auto exposure. Run them without `--headless` as well, which adds what only a graphics card can do: the color table and the light meter. Expect `GRADING RESULT fail=0`. The [graphics checks](../tests/graphics.gd) cover presets, saving, resolutions, the settings page and the advice of the performance check. Without `--headless` they also move the window over all monitors. Expect `GRAPHICS RESULT fail=0`.
 

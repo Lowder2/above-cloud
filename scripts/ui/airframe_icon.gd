@@ -1,7 +1,7 @@
 extends RefCounted
 ## Top view of one aircraft for the damage display, nose up, in pixels from the nose.
 ## Outlines are half profiles from nose to nozzle, mirrored about the centerline.
-## The four newest are traced from their models in metres and scaled to fit.
+## The newer ones are traced from their models in metres and scaled to fit.
 
 const ICONS := {
 	"f35a": {
@@ -82,6 +82,21 @@ const ICONS := {
 			[Vector2(0.62, 4.5), Vector2(0.8, 8.0), Vector2(0.4, 14.4)],
 			[Vector2(1.85, 12.4), Vector2(5.5, 13.4)],
 			[Vector2(1.6, 12.4), Vector2(1.7, 15.2)]],
+	},
+	"j20": {
+		"scale": 6.9,
+		"height": 141.0,
+		"outline": [
+			Vector2(0, 0), Vector2(0.3, 0.7), Vector2(0.6, 2.1), Vector2(0.77, 3.2), Vector2(0.87, 4.7), Vector2(1.6, 5.1),
+			Vector2(1.88, 6.1), Vector2(3.6, 7.9), Vector2(3.64, 9.4), Vector2(1.9, 9.0), Vector2(1.9, 9.75), Vector2(6.75, 15.7),
+			Vector2(6.77, 17.0), Vector2(2.1, 18.05), Vector2(2.26, 20.1), Vector2(1.4, 19.9), Vector2(1.3, 20.5), Vector2(0.35, 20.5),
+			Vector2(0.25, 19.8), Vector2(0, 19.8)],
+		"canopy": [Vector2(0, 3.3), Vector2(0.5, 4.3), Vector2(0.5, 5.5), Vector2(0, 6.6)],
+		"spine": 19.5,
+		"details": [
+			[Vector2(1.6, 5.3), Vector2(1.45, 9.0), Vector2(1.3, 19.0)],
+			[Vector2(2.1, 16.9), Vector2(6.7, 15.9)],
+			[Vector2(1.7, 16.1), Vector2(2.9, 18.6), Vector2(2.9, 20.1), Vector2(1.75, 19.0)]],
 	},
 	"a10c": {
 		"scale": 7.0,

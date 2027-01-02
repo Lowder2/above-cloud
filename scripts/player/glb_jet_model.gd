@@ -6,6 +6,7 @@ extends Node3D
 ##   set_airspeed(speed, delta) for swing wings
 ##   spin_engines(power, delta) for propellers and open fans
 ##   aim_turret(part, yaw, pitch)
+##   open_bay(), close_bay(), move_bay(delta) for a weapon bay
 ##   update_trails(body_level, tip_level, exhaust_level, delta)
 ##   clear_trails()
 ##   set_team(team)
@@ -36,7 +37,7 @@ const PARTS := ["wing_l", "wing_r", "flaperon_l", "flaperon_r", "aileron_l", "ai
 	"spoiler_l", "spoiler_r", "elevoninner_l", "elevoninner_r", "elevonouter_l", "elevonouter_r", "canard_l", "canard_r",
 	"stabilator_l", "stabilator_r", "rudder_l", "rudder_r", "rudder", "airbrake",
 	"flapinner_l", "flapinner_r", "flapouter_l", "flapouter_r", "upper_l", "upper_r", "lower_l", "lower_r",
-	"fan_l", "fan_r", "prop_l_inner", "prop_l_outer", "prop_r_inner", "prop_r_outer"]
+	"bay_main_l", "bay_main_r", "fan_l", "fan_r", "prop_l_inner", "prop_l_outer", "prop_r_inner", "prop_r_outer"]
 const SPLIT_AILERON := 44.0 # Degrees that each half of the ailerons of an A-10 opens as an airbrake.
 ## Radians per second. Any faster, and the blades would seem to stand still or turn backward.
 const PROPELLER_SPEED := 41.0
@@ -50,6 +51,12 @@ const FLAP_LOCK := Vector2(4.0, 20.0) # Flaps fade out, or they would cut into t
 const SPOILER_LOCK := Vector2(34.0, 42.0) # The F-14 rolls with its tail alone past 62 degrees of sweep.
 const TAIL_LIMIT := Vector2(38.0, 48.0) # From here the tail lies under the wing...
 const TAIL_TRAVEL := Vector2(26.0, 9.0) # ...and may only move this far.
+
+# A weapon bay (J-20) snaps open as a missile leaves and closes a while after the last one.
+const BAY_ANGLE := 88.0 # Degrees.
+const BAY_OPENING := 0.15 # Seconds.
+const BAY_CLOSING := 0.6
+const BAY_HOLD := 0.9
 
 # Landing gear, where the model has it. Gear_Down holds the legs, wheels, wells and open doors,
 # Gear_Up the closed doors. Only one of them shows, and in flight that is always Gear_Up.
@@ -74,6 +81,8 @@ var _surf_roll := 0.0
 var _surf_yaw := 0.0
 var _surf_brake := 0.0
 var _surf_flap := 0.0
+var _bay := 0.0 # From 0 when closed to 1.
+var _bay_left := 0.0 # Seconds until it closes.
 
 # Afterburner FX
 var _flame_meshes: Array[MeshInstance3D] = []
@@ -351,6 +360,11 @@ func _add_gear_part(mesh: Mesh, at: Vector3, turn: float) -> void:
 	_gear_down.add_child(part)
 
 
+## Where a moving part turns, in the aircraft's space. Zero without such a part.
+func hinge(part: String) -> Vector3:
+	return _local_transform_to_self(_parts[part]).origin if _parts.has(part) else Vector3.ZERO
+
+
 ## The height of the ground under the wheels, in the aircraft's space.
 func wheel_height() -> float:
 	var lowest := INF
@@ -601,6 +615,32 @@ func _turn(part: String, degrees: float, hinge := Vector3.ZERO) -> void:
 	if _parts.has(part):
 		var turn := Basis(Vector3.RIGHT, deg_to_rad(degrees))
 		_parts[part].transform = _rests[part] * Transform3D(turn, hinge - turn * hinge)
+
+
+## For a missile that leaves now. Nothing happens on a model without a bay.
+func open_bay() -> void:
+	_bay_left = BAY_OPENING + BAY_HOLD
+
+
+## At once.
+func close_bay() -> void:
+	_bay_left = 0.0
+	_bay = 0.0
+	_turn_bay()
+
+
+func move_bay(delta: float) -> void:
+	if _bay_left <= 0.0 and _bay <= 0.0:
+		return
+	_bay_left -= delta
+	_bay = move_toward(_bay, 1.0 if _bay_left > 0.0 else 0.0, delta / (BAY_OPENING if _bay_left > 0.0 else BAY_CLOSING))
+	_turn_bay()
+
+
+func _turn_bay() -> void:
+	var angle := BAY_ANGLE * smoothstep(0.0, 1.0, _bay)
+	_turn("bay_main_r", angle)
+	_turn("bay_main_l", -angle)
 
 
 ## Turn whatever spins in the open. Power goes from 0 to 1.

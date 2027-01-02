@@ -3,9 +3,10 @@
     blender -b --factory-startup --python assets/models/source/bake_ao.py -- assets/models/aircraft/F14A/F14A.glb
 
 Painted surfaces get a second texture layout without overlaps (TEXCOORD_1) and an occlusion
-texture. The landing gear has no textures, so there the occlusion darkens the vertex colors
-and is kept in their alpha. Everything else in the file stays as it is. Running it again
-replaces the earlier bake. Let Godot reimport afterwards.
+texture. Landing gear without textures gets darker vertex colors instead, with the occlusion
+kept in their alpha. Gear with textures gets a layout and an occlusion texture of its own,
+because it is baked with its doors open. Everything else in the file stays as it is. Running
+it again replaces the earlier bake. Let Godot reimport afterwards.
 """
 import json
 import os
@@ -21,6 +22,8 @@ SAMPLES = 256
 REACH = 2.5  # Metres. Surfaces farther away than this hide no light.
 GEAR_FLOOR = 0.25  # The darkest a vertex of the gear gets.
 IMAGE = "Occlusion"
+GEAR_IMAGE = "Gear_Occlusion"
+GEAR_MATERIAL = " | Gear"  # Ends the name of the copy of a material that textured gear gets.
 TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
@@ -199,6 +202,60 @@ def bake_texture(thing, size, samples):
     return light, layout
 
 
+def is_painted(material):
+    return "baseColorTexture" in material.get("pbrMetallicRoughness", {})
+
+
+def set_layout(model, pieces, layout):
+    """Gives the pieces the second texture layout, which lists their corners one after another."""
+    first = 0
+    for piece in pieces:
+        faces = piece["faces"]
+        corners = layout[first:first + len(faces)].reshape(-1, 2)
+        first += len(faces)
+        if not is_painted(model.json["materials"][piece["primitive"]["material"]]):
+            continue
+        attributes = {k: model.read(v) for k, v in piece["primitive"]["attributes"].items() if k != "TEXCOORD_1"}
+        # A vertex on a seam of the new layout becomes several.
+        rows = np.concatenate([values[faces.reshape(-1)] for values in attributes.values()] + [corners.round(6)], 1).astype(np.float32)
+        _, chosen, where = np.unique(rows, axis=0, return_index=True, return_inverse=True)
+        order = np.argsort(chosen)  # Keeps neighbours close in memory.
+        rank = np.empty_like(order)
+        rank[order] = np.arange(len(order))
+        chosen = chosen[order]
+        kinds = {2: "VEC2", 3: "VEC3", 4: "VEC4"}
+        fresh = {k: model.add(v[faces.reshape(-1)][chosen].astype("<f4"), kinds[v.shape[1]], 34962, k == "POSITION") for k, v in attributes.items()}
+        fresh["TEXCOORD_1"] = model.add(corners[chosen].astype("<f4"), "VEC2", 34962)
+        piece["primitive"]["attributes"] = fresh
+        piece["primitive"]["indices"] = model.add(rank[where.reshape(-1)].astype("<u4").reshape(-1, 1), "SCALAR", 34963)
+
+
+def set_image(model, name, png):
+    """Adds an image, or replaces the one from an earlier bake, and returns its texture."""
+    images = model.json["images"]
+    textures = model.json["textures"]
+    found = [i for i, entry in enumerate(images) if entry["name"] == name]
+    if found:
+        images[found[0]]["bufferView"] = model.view(png)
+        return next(i for i, entry in enumerate(textures) if entry["source"] == found[0])
+    images.append({"name": name, "mimeType": "image/png", "bufferView": model.view(png)})
+    textures.append({"sampler": textures[0].get("sampler", 0), "source": len(images) - 1})
+    return len(textures) - 1
+
+
+def gear_material(model, index):
+    """A copy of a material for the gear, whose occlusion is in another texture."""
+    materials = model.json["materials"]
+    if materials[index]["name"].endswith(GEAR_MATERIAL):
+        return index
+    name = materials[index]["name"] + GEAR_MATERIAL
+    for i, material in enumerate(materials):
+        if material["name"] == name:
+            return i
+    materials.append({**materials[index], "name": name})
+    return len(materials) - 1
+
+
 def bake(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -220,7 +277,7 @@ def bake(path):
                      "position": model.read(attributes["POSITION"]), "normal": model.read(attributes["NORMAL"])}
             if "Gear_Down" in names:
                 gear.append(piece)
-            elif "baseColorTexture" in material.get("pbrMetallicRoughness", {}):
+            elif is_painted(material):
                 painted.append(piece)
             else:
                 rest.append(piece)
@@ -231,44 +288,25 @@ def bake(path):
     light, layout = bake_texture(hull, SIZE, SAMPLES)
     png = gray_png(light)
 
-    first = 0
-    for piece in painted:
-        faces = piece["faces"]
-        corners = layout[first:first + len(faces)].reshape(-1, 2)
-        first += len(faces)
-        attributes = {k: model.read(v) for k, v in piece["primitive"]["attributes"].items() if k != "TEXCOORD_1"}
-        # A vertex on a seam of the new layout becomes several.
-        rows = np.concatenate([values[faces.reshape(-1)] for values in attributes.values()] + [corners.round(6)], 1).astype(np.float32)
-        _, chosen, where = np.unique(rows, axis=0, return_index=True, return_inverse=True)
-        order = np.argsort(chosen)  # Keeps neighbours close in memory.
-        rank = np.empty_like(order)
-        rank[order] = np.arange(len(order))
-        chosen = chosen[order]
-        kinds = {2: "VEC2", 3: "VEC3", 4: "VEC4"}
-        fresh = {k: model.add(v[faces.reshape(-1)][chosen].astype("<f4"), kinds[v.shape[1]], 34962, k == "POSITION") for k, v in attributes.items()}
-        fresh["TEXCOORD_1"] = model.add(corners[chosen].astype("<f4"), "VEC2", 34962)
-        piece["primitive"]["attributes"] = fresh
-        piece["primitive"]["indices"] = model.add(rank[where.reshape(-1)].astype("<u4").reshape(-1, 1), "SCALAR", 34963)
-
-    images = model.json["images"]
-    textures = model.json["textures"]
-    found = [i for i, entry in enumerate(images) if entry["name"] == IMAGE]
-    if found:
-        images[found[0]]["bufferView"] = model.view(png)
-        texture = next(i for i, entry in enumerate(textures) if entry["source"] == found[0])
-    else:
-        images.append({"name": IMAGE, "mimeType": "image/png", "bufferView": model.view(png)})
-        textures.append({"sampler": textures[0].get("sampler", 0), "source": len(images) - 1})
-        texture = len(textures) - 1
+    set_layout(model, painted, layout)
+    texture = set_image(model, IMAGE, png)
     for material in materials:
-        if "baseColorTexture" in material.get("pbrMetallicRoughness", {}):
+        if is_painted(material):
             material["occlusionTexture"] = {"index": texture, "texCoord": 1}
 
     if gear:
         hull.hide_render = True
         body = build("body", [piece for piece in painted if "Gear_Up" not in piece["names"]])
         legs = build("legs", gear)
-        light, places = bake_texture(legs, SIZE, SAMPLES // 4)
+        textured = [piece for piece in gear if is_painted(materials[piece["primitive"]["material"]])]
+        light, places = bake_texture(legs, SIZE, SAMPLES if textured else SAMPLES // 4)
+        if textured:
+            set_layout(model, gear, places)
+            texture = set_image(model, GEAR_IMAGE, gray_png(light))
+            for piece in textured:
+                index = gear_material(model, piece["primitive"]["material"])
+                piece["primitive"]["material"] = index
+                materials[index]["occlusionTexture"] = {"index": texture, "texCoord": 1}
         # The ends of a strut are buried in other parts and would darken all of it, so look
         # at the middle of the faces around a vertex instead.
         shade = np.zeros(places.shape[:2])
@@ -283,6 +321,8 @@ def bake(path):
             corners = (shade * size[:, None])[first:first + len(faces)].reshape(-1)
             weights = np.repeat(size[first:first + len(faces)], 3)
             first += len(faces)
+            if is_painted(materials[piece["primitive"]["material"]]):
+                continue
             color = model.read(piece["primitive"]["attributes"]["COLOR_0"]).astype(np.float32)
             color = np.concatenate([color, np.ones((len(color), 4 - color.shape[1]), np.float32)], 1)
             plain = color[:, :3] / np.maximum(color[:, 3:], 0.01)

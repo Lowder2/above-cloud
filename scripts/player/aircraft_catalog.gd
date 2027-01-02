@@ -47,6 +47,7 @@ const OTHER_SPECIALS := {
 	"f14a": [{"like": "f15c"}, {"like": "a10c", "rounds": 60}],
 	"f15c": [{"like": "f35a", "rounds": 60}, {"like": "a10c", "rounds": 70}],
 	"f35a": [{"like": "typhoon", "rounds": 35}, {"like": "a10c", "rounds": 50}],
+	"j20": [{"like": "mig29a", "name": "PL-10", "rounds": 30}, {"like": "a10c", "name": "250 KG BOMBS", "rounds": 50}],
 	"mig21bis": [{"like": "mig29a", "code": "AAM", "name": "R-60 APHID", "rounds": 25, "cone": 36.0}, {"like": "a10c", "name": "FAB-250 BOMBS", "rounds": 50}],
 	"mig29a": [{"like": "mig21bis", "name": "S-8 ROCKETS", "rounds": 400}, {"like": "a10c", "name": "FAB-250 BOMBS", "rounds": 60}],
 	"typhoon": [{"like": "f35a", "rounds": 60}, {"like": "a10c", "name": "MK 82 BOMBS", "rounds": 60}],
@@ -61,6 +62,7 @@ const PILOTS := {
 
 ## Handling follows Ace Combat 7. Top speeds, acceleration, High-G gain, turn, roll and yaw
 ## rates and the loss of turn rate at speed keep the ratios to its F-35C, scaled to this map.
+## Its F-22A would reach 416 and 559 m/s here, and the J-20, which it lacks, stays a little below.
 ## Two deliberate differences: its MiG-21bis pitches 8% and rolls 28% faster than its F-35C,
 ## while here the F-35A keeps an edge. All of its jets also roll much faster than these.
 ## Its data has no match for control weight, energy bleed and stall behavior. Those are tuned
@@ -71,9 +73,9 @@ const PILOTS := {
 const POST_STALL_MASTER := 5.0
 
 ## Modern fly-by-wire: the quickest and steadiest handling. Also used for unknown models.
-## "post_stall" is how fast the nose swings with the AoA limiter off, in radians per second. Every
-## profile has its own, and 0 means no such move. American jets are modest at it, with 3.45 at
-## most. The Typhoon and the MiG-29A do better, and the top belongs to the Sukhois.
+## "post_stall" is how fast the nose swings with the AoA limiter off, in radians per second, and 0
+## means no such move. Only a few aircraft have it: the F-15C and the F-35A, with 3.45 at most, and
+## the Typhoon, the MiG-29A and the J-20, which do better. The top belongs to the Sukhois.
 const DEFAULT_FLIGHT_PROFILE := {
 	"handling_label": "MODERN FLY-BY-WIRE",
 	"speed_min": 48.0,
@@ -137,7 +139,7 @@ const MIG21_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.45,
 	"stall_authority": 0.26,
 	"stall_nose_drop": 0.60,
-	"post_stall": 2.9,
+	"post_stall": 0.0,
 	"stats": {
 		"speed": 79,
 		"agility": 70,
@@ -174,7 +176,7 @@ const F14_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.7,
 	"stall_authority": 0.30,
 	"stall_nose_drop": 0.52,
-	"post_stall": 3.1,
+	"post_stall": 0.0,
 	"stats": {
 		"speed": 90,
 		"agility": 73,
@@ -293,6 +295,43 @@ const TYPHOON_FLIGHT_PROFILE := {
 	},
 }
 
+## Stealth air superiority fighter, a little short of an F-22A: it handles slightly better than the
+## F-35A and is clearly faster, and its nose swings as quickly as that of the MiG-29A.
+const J20_FLIGHT_PROFILE := {
+	"handling_label": "CANARD DELTA  •  FLY-BY-WIRE",
+	"speed_min": 48.0,
+	"speed_idle": 166.67,
+	"stall_speed": 88.0,
+	"stall_recover_speed": 102.0,
+	"speed_max": 405.0,
+	"speed_ab": 546.0,
+	"pitch_rate": 0.572,
+	"roll_rate": 1.42,
+	"yaw_rate": 0.152,
+	"pitch_accel": 1.75,
+	"roll_accel": 3.7,
+	"yaw_accel": 0.71,
+	"corner_speed": 206.0,
+	"turn_curve_min": 0.65,
+	"high_g_bonus": 0.50,
+	"high_g_drag_mult": 1.0,
+	"g_drag": 2.05,
+	"accel_rate": 35.1,
+	"ab_accel_bonus": 57.8,
+	"throttle_up_rate": 0.66,
+	"throttle_down_rate": 0.56,
+	"ab_spool_rate": 2.4,
+	"stall_authority": 0.35,
+	"stall_nose_drop": 0.42,
+	"post_stall": 3.8,
+	"stats": {
+		"speed": 95,
+		"agility": 82,
+		"accel": 88,
+		"stability": 91,
+	},
+}
+
 ## Ground attack aircraft: far slower than any fighter in a straight line, a turn and a roll, but
 ## it stays in the air at half their speed. It has no afterburner, so both top speeds are the same.
 const A10_FLIGHT_PROFILE := {
@@ -322,7 +361,7 @@ const A10_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.6,
 	"stall_authority": 0.42,
 	"stall_nose_drop": 0.34,
-	"post_stall": 2.4,
+	"post_stall": 0.0,
 	"stats": {
 		"speed": 42,
 		"agility": 49,
@@ -595,10 +634,10 @@ const KNOWN_MODELS := {
 		"short_name": "F-35A",
 		"role": "STEALTH MULTIROLE",
 		"propulsion": "SINGLE-ENGINE  •  F135",
-		"description": "Stealth fighter with the sharpest turns of all and steady, forgiving controls. Its single engine gives up some speed to the twin-engine jets.",
+		"description": "Stealth fighter with very sharp turns and steady, forgiving controls. Its single engine gives up some speed to the twin-engine jets.",
 		"features": [
-			["cockpit", "FLY-BY-WIRE", "The quickest and steadiest controls of all."],
-			["tail", "ALL-MOVING TAIL", "Gives it the sharpest turns in the hangar."],
+			["cockpit", "FLY-BY-WIRE", "Quick and steady controls that forgive mistakes."],
+			["tail", "ALL-MOVING TAIL", "Only the J-20 turns a little tighter."],
 			["engines", "SINGLE F135 ENGINE", "Strong thrust from one engine, with less speed at the top."],
 		],
 		"special": {
@@ -626,6 +665,52 @@ const KNOWN_MODELS := {
 		"tip_vapor_anchor": Vector3(5.32, 0.10, 3.30),
 		"exhaust_vapor_anchor": Vector3(0.0, -0.017, 6.00),
 		"flight_profile": DEFAULT_FLIGHT_PROFILE,
+	},
+	"J20.glb": {
+		"id": "j20",
+		"name": "J-20 MIGHTY DRAGON",
+		"short_name": "J-20",
+		"role": "STEALTH AIR SUPERIORITY",
+		"propulsion": "TWIN-ENGINE  •  WS-10C",
+		"description": "Large stealth fighter with the sharpest turns of all, a little ahead of the F-35A, and more speed from its two engines. Without the AoA limiter its nose swings as fast as that of a MiG-29A.",
+		"features": [
+			["canards", "FOREPLANES", "They help it to the sharpest turns in the hangar."],
+			["tail", "ALL-MOVING FINS", "Both fins turn as a whole, for a strong rudder."],
+			["engines", "TWIN WS-10C ENGINES", "Only the F-15C is faster."],
+		],
+		"special": {
+			"code": "4AAM", "name": "PL-15", "text": "Locks up to four targets and sends a missile after each at once.",
+			"rounds": 80, "rails": 4, "targets": 4, "reload": 9.0, "range": 4500.0, "cone": 30.0,
+		},
+		"cockpit_offset": Vector3(0.0, 1.42, -7.53),
+		"chase_height": 4.4,
+		"chase_distance": 20.3,
+		"collision_size": Vector3(13.4, 2.7, 20.2),
+		"collision_offset": Vector3(0.0, 0.3, -0.4),
+		"hull": [
+			[0.7, -0.8, 0.6, -10.3, -7.3], [0.9, -0.9, 1.3, -7.3, -5.2], [1.9, -0.9, 1.0, -5.2, 7.0], [2.1, -1.2, 0.6, 7.0, 9.8],
+			[3.5, 0.2, 0.6, -3.4, -1.3], [4.4, -0.1, 0.3, 1.8, 7.3], [6.7, -0.1, 0.2, 4.6, 6.7], [2.8, 0.3, 2.4, 6.2, 9.4],
+		],
+		"muzzle_offsets": [Vector3(-1.2, 0.55, -5.3), Vector3(1.2, 0.55, -5.3)],
+		# In front of the doors of the main weapon bay.
+		"hardpoint_offsets": [
+			Vector3(0.6, -1.2, 0.5),
+			Vector3(-0.6, -1.2, 0.5),
+		],
+		"exhaust_offsets": [Vector3(-0.827, -0.073, 9.91), Vector3(0.827, -0.073, 9.91)],
+		"exhaust_radius": 0.45,
+		"exhaust_length": 5.8,
+		"body_vapor_anchor": Vector3(1.9, 0.35, -0.6),
+		"tip_vapor_anchor": Vector3(6.74, 0.02, 5.9),
+		"exhaust_vapor_anchor": Vector3(0.827, -0.073, 9.94),
+		"flight_profile": J20_FLIGHT_PROFILE,
+	},
+	"J20_Eclipse.glb": {
+		"variant_of": "J20.glb",
+		"id": "j20_eclipse",
+		"name": "J-20 ECLIPSE",
+		"short_name": "J-20 ECLIPSE",
+		"description": "Mighty Dragon in charcoal with red dragons on its fins and wings. It flies exactly like the grey one.",
 	},
 	"MiG21bis.glb": {
 		"id": "mig21bis",
@@ -796,6 +881,11 @@ static func get_by_id(id: String) -> Dictionary:
 	return all[0]
 
 
+## Whether it can swing its nose off the flight path with the AoA limiter off.
+static func can_wingbreak(id: String) -> bool:
+	return get_by_id(id).flight_profile.post_stall > 0.0
+
+
 ## Whether the player may choose this aircraft.
 static func is_playable(id: String) -> bool:
 	return not get_by_id(id).get("ai_only", false)
@@ -957,7 +1047,7 @@ static func _entry_for_file(model_path: String) -> Dictionary:
 		"tip_vapor_anchor": Vector3.ZERO,
 		"exhaust_vapor_anchor": Vector3.ZERO,
 		"features": [],
-		"flight_profile": DEFAULT_FLIGHT_PROFILE.duplicate(true),
+		"flight_profile": DEFAULT_FLIGHT_PROFILE.merged({"post_stall": 0.0}, true),
 	}
 	if KNOWN_MODELS.has(file_name):
 		var meta: Dictionary = KNOWN_MODELS[file_name]
