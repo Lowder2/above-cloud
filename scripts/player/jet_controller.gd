@@ -63,6 +63,8 @@ const POST_STALL_DRAG := 0.45 # Share of the speed lost per second while flying 
 const LIMITER_FLOOR := 0.72 # Of the stall speed, where the limiter comes back on by itself.
 ## With the gear down a jet cannot fly faster, and the gear only comes out at this speed or less.
 const GEAR_SPEED := 800.0 / 3.6
+const ALARM_DB := -12.0 # At the edge of the map and the ceiling.
+const STALL_HORN_DB := 1.0
 const GEAR_DRAG := 20.0 # Metres per second lost each second above it.
 const FLAPS := 0.74 # They come out with the gear, and multiply the speeds at which the jet stalls and sinks.
 const LIMITER_TRIGGERS := 0.55 # Holding throttle and airbrake beyond this turns it off.
@@ -483,7 +485,7 @@ func _build_audio() -> void:
 	_alarm = AudioStreamPlayer.new()
 	_alarm.bus = &"SFX"
 	_alarm.stream = AudioBank.stream("alarm")
-	_alarm.volume_db = -12.0
+	_alarm.volume_db = ALARM_DB
 	add_child(_alarm)
 
 	_flare_sound = AudioStreamPlayer3D.new()
@@ -968,6 +970,10 @@ func _update_effects(delta: float) -> void:
 	model.update_trails(lex_vapor, tip_vapor, exhaust_level, delta)
 	if pilot:
 		return
+	var sound := AudioBank.stream("cockpit/tones/stall_horn" if stalling else "alarm")
+	if _alarm.stream != sound: # Setting it stops the other one.
+		_alarm.stream = sound
+		_alarm.volume_db = STALL_HORN_DB if stalling else ALARM_DB
 	if (out_of_bounds or too_high or stalling) and not _alarm.playing:
 		_alarm.play()
 	elif not out_of_bounds and not too_high and not stalling and _alarm.playing:

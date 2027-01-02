@@ -44,6 +44,14 @@ func stream(sound: String) -> AudioStreamWAV:
 	return _cache[sound]
 
 
+## The same sound without an end.
+func looped(sound: String) -> AudioStreamWAV:
+	var wav: AudioStreamWAV = stream(sound).duplicate()
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = roundi(wav.get_length() * wav.mix_rate)
+	return wav
+
+
 func play_ui(sound: String, pitch_variation: float = 0.0, volume_db: float = 0.0) -> void:
 	if _repeats_too_soon(sound):
 		return
@@ -125,8 +133,6 @@ func _build(sound: String) -> AudioStreamWAV:
 	match sound:
 		"drone":
 			return _drone_loop(4.0)
-		"missile_warning":
-			return _missile_warning()
 		"beep":
 			return _tone(0.075, 1450.0, 0.32, true)
 		"lock":
@@ -179,19 +185,6 @@ func _drone_loop(seconds: float) -> AudioStreamWAV:
 		sample += sin(TAU * 110.0 * t) * 0.05
 		sample += _rng.randf_range(-0.01, 0.01)
 		_put(wav, i, sample * swell)
-	return wav
-
-
-func _missile_warning() -> AudioStreamWAV:
-	# Two descending pulses with silent gaps, distinct from the seeker and stall tones.
-	var frames := int(RATE * 0.56)
-	var wav := _wav(frames, true)
-	for i in frames:
-		var t := float(i) / RATE
-		var age := t if t < 0.18 else t - 0.18
-		var envelope := smoothstep(0.0, 0.006, age) * (1.0 - smoothstep(0.10, 0.135, age))
-		var phase := TAU * (1180.0 - 1500.0 * age) * age
-		_put(wav, i, (0.38 * sin(phase) + 0.10 * sin(phase * 2.0)) * envelope)
 	return wav
 
 

@@ -10,6 +10,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Airports in Endless Warfare:** each side has airfields with one to four runways, on land or floating at sea. Call the nearest one on the radio, lower the landing gear at 800 km/h or less, and touch down. At the base you repair and rearm or change aircraft, pick one of three special weapons, and take off again. With several runways one is always free for you, and with a single one you may have to wait. Raising the gear on the way down cancels the landing. After the take-off it comes up by itself.
 - **AI jets use the airports:** they taxi, take off, land and park in hangars. Aces, Devils and bombers can only come from there, and circle until their flight is complete, unless the general is in a hurry.
 - **The generals hire the pilots** in Endless Warfare. Each has an air budget from its sectors and factories, and spends it its own way: on many Novices, a few Aces and Devils, or something in between. Bomb factories to make the enemy fly with worse pilots. This replaces the **Enemy pilots** option, which gave every enemy jet the same skill. A difficulty setting is in the works, and the menu shows it as Elite for now.
+- **A cockpit voice** warns you of missiles, enemy locks, the ground, stalls, damage, empty weapons and bad landings, with tones and gamepad vibration to match. It calls "Over stress" when you whip the nose around without the AoA limiter.
 - **Pilot insignia:** the marker of your selected target shows who flies it, from one chevron for a Novice to a horned head for a Devil.
 - **Radio** in Endless Warfare, with **B** or **D-pad down**: request a landing, call fighters to cover you, or send a flight after your target.
 - **Special weapons:** every aircraft you can fly has one of its own. **X**, the middle mouse button or gamepad **X** switches between it and the standard missiles, and the missile button fires whichever is selected. The F-35A sends four missiles at four targets, the F-14A reaches two from 10 km away, the F-15C guides one that ignores flares, the Typhoon's is twice as fast as a standard missile, and the MiG-29A's locks far off the nose and turns back after a miss. The MiG-21bis fires salvos of rockets and the A-10C drops bombs, both with a sight on the HUD. Endless Dogfight fills the stock up after every round.
@@ -47,6 +48,8 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 ### Changed
 
+- **PULL UP** on the HUD now means that you are about to hit the ground, not that you fly low, and it works over hills as well. **LOW SPEED** comes before **STALL**, at a speed that suits each aircraft.
+- New tones for incoming missiles, the stall and the missile lock.
 - **The D-pad no longer steers.** Up is now the landing gear and down the radio, both in Endless Warfare. The left stick flies the jet, as before.
 - **Endless Warfare:** flying low over a base no longer repairs the jet, you land instead. With normal air forces your side also has a pair of Typhoons.
 - **Twice as many aircraft in Endless Warfare:** 12, 18 or 24 on each side. On top of that, two fighters escort every flight of bombers, and a Novice guards each group of the army.
