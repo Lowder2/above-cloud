@@ -102,6 +102,15 @@ func change_side(hostile: bool) -> void:
 	draw()
 
 
+## It moves on between its steps, as the GPU draws it.
+func current_position() -> Vector3:
+	return global_position + velocity * clampf(battle.now - stepped, 0.0, 1.0) if alive else global_position
+
+
+func aim_point() -> Vector3:
+	return current_position()
+
+
 # --- Damage ---
 
 func take_damage(amount: float, missile_hit := false) -> bool:
@@ -154,7 +163,10 @@ func step(now: float) -> void:
 
 ## Returns whether it has to be drawn anew.
 func _drive(delta: float) -> bool:
-	var here := Vector2(position.x, position.z) + Vector2(velocity.x, velocity.z) * delta
+	# Where it touches the ground. On a slope the middle of the hull is not above that, and it would
+	# slide a little further down with every step.
+	var foot: Vector3 = position - basis.y * spec.size.y * 0.5
+	var here := Vector2(foot.x, foot.z) + Vector2(velocity.x, velocity.z) * delta
 	var offset := goal - here
 	var distance := offset.length()
 	var moving := distance > ARRIVED and pace > 0.0

@@ -4,7 +4,7 @@ extends Node
 ##   godot --path . --fixed-fps 30 res://tests/war_shots.tscn -- --map=farmland --war-seed=7 --after=150 --out=C:/some/folder
 ##
 ## "--airport" shows the airport at the headquarters, and the landing of the player step by step.
-## "--march" stops after a group on the march.
+## "--guns" takes only pictures of artillery in action, and "--march" stops after a group on the march.
 ## "--menu" takes the two pages of the menu instead, and "--measure" reports how long frames take
 ## over the fighting. Run that alone and without --fixed-fps.
 
@@ -59,6 +59,31 @@ func _run() -> void:
 		return
 	if "--airport" in OS.get_cmdline_user_args():
 		await _take_airport()
+		return
+	if "--guns" in OS.get_cmdline_user_args():
+		for kind: String in ["howitzer", "destroyer"]:
+			for i in 1800:
+				await get_tree().physics_frame
+				var shots: Array = world.front._flying.filter(func(shell): return shell.blast >= 0.8 and shell.until - world.battle.now > 2.0)
+				var guns: Array = world.front.units.filter(func(unit): return unit.kind == kind and unit._reload > unit.arms.pause - 2.5 and is_instance_valid(unit.prey))
+				if shots and guns:
+					var aim: Vector3 = guns[0].prey.global_position
+					var mid: Vector3 = (guns[0].global_position + aim) * 0.5
+					var across: Vector3 = (aim - mid).cross(Vector3.UP).normalized()
+					await _shoot("guns_" + kind, mid + across * mid.distance_to(aim) * 1.9 + Vector3.UP * 700.0, mid + Vector3.UP * 300.0, 1.5)
+					break
+		var hq: Vector3 = world.front.headquarters(false).position
+		await _shoot("impact", hq + Vector3(700, 190, 0), hq + Vector3.UP * 60.0, 0.1)
+		for i in 3:
+			var spot := hq + Vector3(0, 0, (i - 1) * 190.0)
+			spot.y = world.terrain.surface_height(spot.x, spot.z)
+			world.front._explode(spot, 0.9, true)
+		world.hud.visible = false
+		for seconds: float in [0.3, 1.2, 4.0, 6.0]:
+			for i in ceili(seconds * 60.0):
+				await get_tree().physics_frame
+			await _save("impact_%d" % roundi(seconds * 10.0))
+		get_tree().quit()
 		return
 	# The home base, then every kind of thing close up.
 	var home = world.front.headquarters(false)

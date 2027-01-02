@@ -7,7 +7,7 @@ Small phases, each one playable and testable by itself. The goal: a simulated wa
 | 1. Formations (built) | Staggered files on the march, a wedge for attacking armor, faster ground units | `war_group.gd` | None |
 | 2. Stutter (built) | Every aircraft type is built while loading. Before, the game stopped for 80 to 450 ms when a type first joined the war | `endless_warfare.gd`, `prepare()` in `air_battle.gd` | Removes the worst spikes |
 | 3. Dust (built) | Dust behind vehicles on the move, white powder on snow, in one batch drawn by the GPU | `raise_dust()` in `front.gd`, `war_dust.gdshader` | Small |
-| 4. Artillery | Glowing shells of howitzers and destroyers in a high arc, with bursts of earth | `front.gd`, `war_shell.gdshader` | Small |
+| 4. Artillery (built) | Glowing shells of howitzers and destroyers in a high arc, with large explosions and lasting smoke. Also: no more stutter when the player looks at ground units and ships | `_streak()` and `_explode()` in `front.gd`, `war_shell.gdshader` | Small |
 | 5. Flak | Black puffs around AI jets over a fought-for sector. Only for show, no damage | `air_defense.gd`, `front.gd` | Small |
 | 6. Rivals | Ace and Devil flights get a name, a marker of their own, and radio lines when they arrive and fall | `air_wing.gd`, `endless_warfare.gd`, `hud.gd` | None |
 | 7. Convoys | Trucks drive from a factory to the front. Destroying them costs the general supply | `commander.gd`, `war_group.gd` | Small, they replace nothing |

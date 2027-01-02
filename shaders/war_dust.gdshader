@@ -1,6 +1,7 @@
 shader_type spatial;
-// Dust behind ground vehicles, or powder on snow. Each instance is one puff and never changes after
-// it was raised. COLOR is its tint, and INSTANCE_CUSTOM when it was raised, its size and a seed.
+// Dust behind ground vehicles, powder on snow, and the fountains where heavy shells land. Each instance is one puff and never changes after
+// it was raised. COLOR is its tint, and INSTANCE_CUSTOM when it was raised, its size, a seed
+// and how fast it rises: 0 for dust, more for earth and water, and less than 0 for lasting smoke.
 render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled;
 
 #include "res://shaders/battle_motion.gdshaderinc"
@@ -11,6 +12,7 @@ const vec3 WIND = vec3(1.3, 0.55, 0.5);
 
 varying flat float seed;
 varying flat float density;
+varying flat float thick; // 1 for smoke.
 varying flat vec3 light;
 
 float grain(vec2 p) {
@@ -24,11 +26,16 @@ float billow(vec2 p) {
 }
 
 void vertex() {
-	float progress = (battle_time - INSTANCE_CUSTOM.x) / LIFE;
+	float rise = INSTANCE_CUSTOM.w;
+	bool smokes = rise < 0.0;
+	float life = rise > 0.0 ? LIFE * 0.6 : smokes ? LIFE * 2.2 : LIFE;
+	float drag = smokes ? 0.16 : 1.6;
+	float age = battle_time - INSTANCE_CUSTOM.x;
+	float progress = age / life;
 	bool visible = INSTANCE_CUSTOM.y > 0.0 && progress >= 0.0 && progress < 1.0;
 	seed = INSTANCE_CUSTOM.z * 30.0;
 	float radius = INSTANCE_CUSTOM.y * mix(0.3, 1.0, sqrt(clamp(progress, 0.0, 1.0)));
-	vec3 center = MODEL_MATRIX[3].xyz + WIND * progress * LIFE + vec3(0.0, radius * 0.35, 0.0);
+	vec3 center = MODEL_MATRIX[3].xyz + WIND * age + vec3(0.0, radius * 0.35 + abs(rise) * (1.0 - exp(-drag * age)) / drag, 0.0);
 	vec4 view = VIEW_MATRIX * vec4(center, 1.0);
 	float gap = length(view.xyz);
 	view.xy += VERTEX.xy * radius;
@@ -37,8 +44,9 @@ void vertex() {
 	// Count as closer than it is, so that the ground does not cut the puff off in a line.
 	vec4 front = PROJECTION_MATRIX * vec4(view.xyz * (1.0 - min(radius / max(gap, 1.0), 0.5)), 1.0);
 	clip.z = front.z / front.w * clip.w;
-	density = visible ? smoothstep(0.0, 0.06, progress) * pow(1.0 - progress, 1.4) * smoothstep(8.0, 45.0, gap)
+	density = visible ? smoothstep(0.0, 0.06, progress) * (smokes ? 1.0 - smoothstep(0.3, 1.0, progress) : pow(1.0 - progress, 1.4)) * smoothstep(8.0, 45.0, gap)
 			* cloud_veil(CAMERA_POSITION_WORLD, center) : 0.0;
+	thick = smokes ? 1.0 : 0.0;
 	light = air_sun * 0.6 + air_sky * 0.4;
 	POSITION = visible ? clip : vec4(2.0, 2.0, 2.0, 1.0);
 }
@@ -46,6 +54,8 @@ void vertex() {
 void fragment() {
 	vec2 uv = UV * 2.0 - 1.0;
 	float noise = billow(uv * 2.4 + seed) * 0.65 + billow(uv * 6.0 + seed) * 0.35;
-	ALBEDO = COLOR.rgb * light * (0.75 + 0.5 * noise);
-	ALPHA = (1.0 - smoothstep(0.25, 1.0, length(uv) + (1.0 - noise) * 0.45)) * 0.85 * density;
+	// Smoke is lit from above and billows more.
+	float shade = mix(0.75 + 0.5 * noise, 0.35 + 1.1 * noise - 0.35 * uv.y, thick);
+	ALBEDO = COLOR.rgb * light * shade;
+	ALPHA = (1.0 - smoothstep(mix(0.25, 0.5, thick), 1.0, length(uv) + (1.0 - noise) * 0.45)) * mix(0.85, 0.97, thick) * density;
 }
