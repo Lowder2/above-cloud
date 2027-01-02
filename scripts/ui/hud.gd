@@ -15,6 +15,12 @@ const SOFT_RED := Color("ff8a80e6") # The selected target.
 const CYAN := Color("65dfff")
 const INK := Color("031711")
 const PANEL := Color("041b1bcb")
+const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
+## The color of each kind of AI pilot.
+const INSIGNIA := {
+	PILOT.Skill.NOVICE: Color("b0e7c1"), PILOT.Skill.PILOT: Color("65dfff"), PILOT.Skill.VETERAN: Color("ffbf4c"),
+	PILOT.Skill.ACE: Color("ffd75e"), PILOT.Skill.DEVIL: Color("ff5149"),
+}
 const MARGIN := Vector2(92, 52)
 const RADAR_SIZE := 304.0
 const RADAR_SCOPE := Rect2(0.0, 0.0, RADAR_SIZE, RADAR_SIZE)
@@ -87,6 +93,9 @@ var _zoom_wait := 0.0
 var _icon: AIRFRAME_ICON
 var _icon_id := ""
 var _icon_sweep := 0.0
+var _star_shape := _make_star()
+var _devil_shape := PackedVector2Array([Vector2(-9, -10), Vector2(-4.5, -4), Vector2(0, -5.5), Vector2(4.5, -4), Vector2(9, -10),
+	Vector2(7.5, 2), Vector2(3.5, 8), Vector2(0, 10), Vector2(-3.5, 8), Vector2(-7.5, 2)])
 var _missile_shape := AIRFRAME_ICON.mirror([
 	Vector2(0, 0), Vector2(3, 8), Vector2(3, 31), Vector2(7, 38), Vector2(7, 42),
 	Vector2(3, 42), Vector2(3, 71), Vector2(9, 81), Vector2(9, 88),
@@ -754,10 +763,48 @@ func _draw_target(view: Vector2) -> void:
 	if fighting:
 		_text(label, tracked.short_name, 14, WHITE)
 	_text(label + Vector2(0, 16), _distance_text(distance), 14, color)
+	if tracked.is_aircraft and tracked.pilot:
+		_draw_insignia(label + Vector2(11.0, 36.0), tracked.pilot.skill)
 	if locked:
 		_text(pos + Vector2(-70.0, -size - 15.0), "LOCK", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 140.0)
 	if lock > 0.0:
 		_arc(pos, size + 9.0, -PI * 0.5, -PI * 0.5 + TAU * lock, 40, color, 1.6)
+
+
+## Who flies the selected jet: one to three chevrons from Novice to Veteran, a star for an Ace, and
+## a horned head for a Devil.
+func _draw_insignia(at: Vector2, skill: int) -> void:
+	if not INSIGNIA.has(skill):
+		return
+	var color: Color = INSIGNIA[skill]
+	match skill:
+		PILOT.Skill.ACE:
+			_badge(_star_shape, at, color)
+		PILOT.Skill.DEVIL:
+			_badge(_devil_shape, at, color)
+			for side: float in [-1.0, 1.0]: # Its eyes.
+				canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(side * 1.4, 1.2), at + Vector2(side * 5.2, -1.6), at + Vector2(side * 4.4, 2.2)]), INK)
+		_:
+			var count := skill - PILOT.Skill.NOVICE + 1
+			for i in count:
+				var y := (count - 1) * 2.5 - i * 5.0
+				_stroke(PackedVector2Array([at + Vector2(-8.0, y + 3.0), at + Vector2(0.0, y - 3.0), at + Vector2(8.0, y + 3.0)]), color, 2.2)
+	_text(at + Vector2(15.0, 5.0), PILOT.Skill.find_key(skill), 13, color)
+
+
+func _badge(shape: PackedVector2Array, at: Vector2, color: Color) -> void:
+	var points := Transform2D(0.0, at) * shape
+	var closed := points.duplicate()
+	closed.append(points[0])
+	canvas.draw_polyline(closed, INK, 3.0, true)
+	canvas.draw_colored_polygon(points, color)
+
+
+static func _make_star() -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in 10:
+		points.append(Vector2.UP.rotated(i * TAU / 10.0) * (10.0 if i % 2 == 0 else 4.2))
+	return points
 
 
 ## One of many units in an army, with little more than a dot.

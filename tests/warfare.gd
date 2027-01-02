@@ -1,6 +1,6 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/warfare.tscn.
-## Add -- --part=maps, units, digging, capture, operation, support, air, losses, hiring, airports, traffic,
+## Add -- --part=maps, units, defenses, digging, capture, operation, support, air, entry, escorts, guards, losses, hiring, airports, traffic,
 ## traffic_bomber, traffic_attacker, crowd, gather, landing, service, radio, player or menu to run one part.
 ##
 ## war_watch.gd plays whole wars to judge the balance, and war_shots.gd takes pictures.
@@ -44,8 +44,8 @@ func _run() -> void:
 	seed(7117)
 	Settings.config_path = "user://test_settings.cfg"
 	Settings.selected_aircraft = "f35a"
-	for part: Array in [["maps", _maps], ["units", _units], ["digging", _digging], ["capture", _capture], ["operation", _operation],
-			["support", _support], ["air", _air], ["losses", _losses], ["hiring", _hiring], ["airports", _airports], ["traffic", _traffic], ["traffic_bomber", _traffic_bomber], ["traffic_attacker", _traffic_attacker], ["crowd", _crowd], ["gather", _gather], ["landing", _landing],
+	for part: Array in [["maps", _maps], ["units", _units], ["defenses", _defenses], ["digging", _digging], ["capture", _capture], ["operation", _operation],
+			["support", _support], ["air", _air], ["entry", _entry], ["escorts", _escorts], ["guards", _guards], ["losses", _losses], ["hiring", _hiring], ["airports", _airports], ["traffic", _traffic], ["traffic_bomber", _traffic_bomber], ["traffic_attacker", _traffic_attacker], ["crowd", _crowd], ["gather", _gather], ["landing", _landing],
 			["service", _service], ["radio", _radio], ["player", _player], ["menu", _menu]]:
 		if _wants(part[0]):
 			await part[1].call()
@@ -93,6 +93,7 @@ func _peace() -> void:
 	for side: bool in world.wings:
 		world.wings[side].disband()
 		world.wings[side].flights.clear()
+		world.wings[side].guards_army = false
 		front.commanders[side].supply = 0.0
 		front.commanders[side].income = 0.0
 	for group in front.groups.duplicate():
@@ -166,6 +167,18 @@ func _maps() -> void:
 		_check("  on dry or open ground, shared fairly, connected and within reach", placed and fair and linked and reachable)
 		_check("  airfields are spread out, never closer than %.1f km" % (closest * 0.001), closest > (10000.0 if id == "farmland" else 4500.0))
 		_check("  both headquarters have an airfield, clear of sectors and other airfields, with %s runways" % str(counts.keys()), fields_ok and apart and counts.keys().all(func(count): return count >= 1 and count <= 4))
+		var most := SETUP.rules(SETUP.DEFAULTS.merged({"size": "huge"}, true), 1, id)
+		fewest = 99
+		linked = true
+		for war_seed in 6:
+			map.lay_out(most.land, most.sea, war_seed)
+			fewest = mini(fewest, map.sites.size())
+			for naval: bool in [false, true]:
+				var own: Array[int] = []
+				own.assign(range(map.sites.size()).filter(func(i): return map.sites[i].naval == naval))
+				linked = linked and (own.is_empty() or map._is_connected(own))
+				fields_ok = fields_ok and [false, true].all(func(side): return map.airfields.any(func(field): return map.sites[field.site].hostile == side))
+		_check("  huge armies fight over %d, at least %d" % [most.land + most.sea, fewest], fewest >= (7 if id == "highlands" else most.land + most.sea) and most.land + most.sea <= WAR_MAP.NAMES.size() and linked and fields_ok)
 		map.lay_out(rules.land, rules.sea, 3)
 		var print_of := func(): return [map.sites.map(func(site): return [site.at, site.kind, site.hostile]), map.airfields.map(func(field): return [field.at, field.yaw, field.runways])]
 		var first: Array = print_of.call()
@@ -243,6 +256,17 @@ func _units() -> void:
 	_check("Only what falls from the air scores", unpaid and Global.score == tank.spec.score)
 	_check("A wreck is no target any more", not tank.is_in_group("targets") and not front.units.has(tank))
 
+	# Digging in does not help against missiles.
+	var needed := {}
+	for kind: String in ["tank", "apc", "aa", "sam", "gun_pit", "howitzer", "infantry"]:
+		var prey: Node3D = front._raise(kind, true, far.at + Vector2(700, 0), 0.0)
+		prey.dug = 1.0
+		needed[kind] = 0
+		while prey.alive and needed[kind] < 9:
+			prey.take_damage(preload("res://scripts/weapons/missile.gd").DAMAGE, true)
+			needed[kind] += 1
+	_check("Two missiles destroy a tank and one any other vehicle, dug in or not: %s" % needed, needed.tank == 2 and needed.keys().all(func(kind): return kind == "tank" or needed[kind] == 1))
+
 	# The same weapons tell sides apart after a unit changes hands.
 	var post: Node3D = front._raise("gun_pit", true, home.at + Vector2(500, 0), 0.0)
 	post.change_side(false)
@@ -274,6 +298,50 @@ func _units() -> void:
 	army.go_to(front.headquarters(true), false)
 	await _step(20)
 	_check("Squads on the march ride in trucks", army.units.filter(func(unit): return unit.kind == "infantry").all(func(unit): return unit.look == "truck"))
+
+
+## Few groups have an anti-air gun, and few guns go for the player at a time.
+func _defenses() -> void:
+	await _load("farmland")
+	await _peace()
+	var guns := func(group): return group.units.filter(func(unit): return unit.defense != null).size()
+	var army := []
+	for i in 8:
+		army.append(front.raise_group(["armor", "infantry", "artillery"][i % 3], true, front.headquarters(true).at, 0.0))
+	_check("Two of eight groups have an anti-air gun", army.filter(func(group): return guns.call(group) == 1).size() == 2 and army.all(func(group): return guns.call(group) <= 1))
+	for group in army.filter(func(group): return guns.call(group) == 1).slice(0, 1):
+		_fell(group.units.filter(func(unit): return unit.kind == "aa"))
+	army.append(front.raise_group("armor", true, front.headquarters(true).at, 0.0))
+	_check("  and the next group replaces a lost one", guns.call(army[-1]) == 1)
+	for group in army:
+		_fell(group.units)
+	await _step(3)
+
+	var player: CharacterBody3D = world.jet
+	player.max_health = 1.0e6
+	var spot: Vector3 = front.headquarters(true).position + Vector3(9000.0, 0.0, 0.0)
+	var site := []
+	for i in 5:
+		site.append(front._raise("aa", true, Vector2(spot.x + i * 60.0, spot.z), 0.0))
+		site.append(front._raise("sam", true, Vector2(spot.x + i * 60.0, spot.z + 1800.0), 0.0))
+	var after := func(units: Array, kind: String): return units.filter(func(unit): return is_instance_valid(unit) and unit.kind == kind and unit.defense.target == player).size()
+	player.global_position = Vector3(spot.x + 120.0, spot.y + 900.0, spot.z)
+	player.velocity = Vector3.ZERO
+	player.invulnerable = 0.0
+	await _step(SECOND * 2)
+	_check("Two guns and one launcher of ten go for the player at a time", after.call(site, "aa") == 2 and after.call(site, "sam") == 1)
+	var gunner: Node3D = site.filter(func(unit): return unit.kind == "aa" and unit.defense.target == player)[0]
+	gunner.take_shell(999.0)
+	await _step(SECOND)
+	_check("  and another takes over when one is gone", after.call(site, "aa") == 2)
+	_check("They take longer to aim at the player, and aim worse", gunner.defense._rules_for(player).spread > gunner.defense.rules.spread * 2.0 and gunner.defense._rules_for(player).delay > gunner.defense.rules.delay)
+	var home: RefCounted = front.headquarters(true)
+	player.global_position = home.position + Vector3(0.0, 2200.0, 0.0)
+	await _step(SECOND * 2)
+	_check("A headquarters uses all it has", after.call(home.buildings, "sam") == 2)
+	player.invulnerable = INF
+	await _step(SECOND)
+	_check("Nobody is after a jet that cannot be hurt", get_tree().get_node_count_in_group(&"guns_on_player") + get_tree().get_node_count_in_group(&"launchers_on_player") == 0)
 
 
 func _digging() -> void:
@@ -491,10 +559,8 @@ func _air() -> void:
 	_check("The general calls fighters and attackers of both sides out of nowhere", [false, true].all(func(side): return ["fighter", "attacker"].all(func(role): return not wings[side].flying(role).is_empty())))
 	_check("Bombers have to come from an airport", [false, true].all(func(side): return wings[side].flying("bomber").is_empty() \
 		and wings[side].flights.any(func(flight): return flight.role == "bomber" and flight.state == wings[side].State.GATHERING and not flight.jets.is_empty())))
-	var count: int = world.get_children().filter(func(node): return node is CharacterBody3D).size() - 1
-	_check("%d jets at once are few enough to fly in detail" % count, count <= 24)
 	_check("  no flight is larger than a formation", SETUP.FLIGHTS.values().all(func(sides): return sides.values().all(func(list): return list.all(func(flight): return flight[2] <= world.WING_FORMATION.size()))))
-	_check("  at every setting", SETUP.FLIGHTS.values().all(func(flights): return [false, true].reduce(func(sum, side): return sum + flights[side].reduce(func(jets, flight): return jets + flight[2], 0), 0) <= 24))
+	_check("  both sides can have as many, and more at every setting", SETUP.FLIGHTS.values().map(func(flights): return [false, true].map(func(side): return flights[side].reduce(func(jets, flight): return jets + flight[2], 0))) == [[12, 12], [18, 18], [24, 24]])
 	var away: RefCounted = wings[true].flights.filter(func(flight): return flight.role == "bomber")[0]
 	_skip_take_off(wings[true], away)
 	await _step(SECOND * 2)
@@ -509,7 +575,7 @@ func _air() -> void:
 	_check("A lost flight is replaced after a while", fighters.jets.is_empty() and fighters.wait > 40.0 * (wings[false].HOME_WAIT if fighters.from_home else 1.0))
 	wings[false]._call_in(fighters)
 	await _step(SECOND * 2)
-	_check("  from behind the own headquarters", fighters.jets.size() == fighters.crew.size() and fighters.jets[0].global_position.z > front.headquarters(false).at.y)
+	_check("  far from the player", fighters.jets.size() == fighters.crew.size() and fighters.jets[0].global_position.distance_to(world.jet.global_position) > wings[false].SPAWN_FAR * 0.95)
 
 	# A bomber that reaches its target flattens it.
 	var target: Node3D = bombers.prey
@@ -573,6 +639,116 @@ func _quiet() -> void:
 	for unit in front.units:
 		if unit.defense:
 			unit.defense.set_physics_process(false)
+
+
+## Where jets come in, for a player who is anywhere.
+func _entry() -> void:
+	await _load("farmland", {"size": "large"})
+	await _peace()
+	_quiet()
+	for side: bool in world.wings:
+		var wing: RefCounted = world.wings[side]
+		var least := INF
+		var over := 0
+		var tries := 0
+		var inside := true
+		for sector in front.sectors:
+			world.jet.global_position = sector.position + Vector3(400.0, 1500.0, 0.0)
+			for aim in front.sectors:
+				var at: Vector2 = wing._entry(aim.position)
+				tries += 1
+				least = minf(least, at.distance_to(Vector2(world.jet.global_position.x, world.jet.global_position.z)))
+				over += 1 if front.sectors_of(side).any(func(own): return own.at.distance_to(at) < 2500.0) else 0
+				inside = inside and world.stage.edge_distance(at) >= 1000.0
+		_check("%s jets come in %.1f km from the player at least, and inside the map" % ["Enemy" if side else "Allied", least * 0.001], least >= wing.SPAWN_FAR - 1.0 and inside)
+		_check("  over an own sector in %d of %d cases" % [over, tries], over > tries * 0.7)
+	# Nobody appears beside a hostile jet.
+	world.jet.global_position = front.headquarters(true).position + Vector3.UP * 2000.0
+	var wing: RefCounted = world.wings[false]
+	var first: Vector2 = wing._entry(front.headquarters(true).position)
+	world._spawn_ai(PILOT.Skill.PILOT, "mig29a", Transform3D(Basis.IDENTITY, Vector3(first.x, 2500.0, first.y)), true)
+	var second: Vector2 = wing._entry(front.headquarters(true).position)
+	_check("They keep away from hostile jets too", second.distance_to(first) > wing.SPAWN_CLEAR - 2000.0)
+
+
+func _escorts() -> void:
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	var wing: RefCounted = world.wings[false]
+	wing.add_flight("bomber", ["b29", "b29"], 0.0, PILOT.Skill.PILOT)
+	wing.add_flight("bomber", ["b29"], 0.0, PILOT.Skill.PILOT)
+	wing._launch(wing.flights[0])
+	wing._launch(wing.flights[1])
+	await _step(SECOND)
+	_check("Bombers on the ground have no escort yet", wing.flights.all(func(flight): return flight.escorts.is_empty()))
+	for flight in wing.flights:
+		_skip_take_off(wing, flight)
+	await _step(SECOND * 2)
+	_check("A pair of bombers and a single one both get two fighters once they fly", wing.flights.all(func(flight): return flight.escorts.size() == 2 and flight.escorts.all(func(jet): return jet.pilot.skill > PILOT.Skill.OFF and not jet.is_heavy())))
+	var flight: RefCounted = wing.flights[0]
+	var gap := func() -> float: return flight.escorts.reduce(func(most, jet): return maxf(most, jet.global_position.distance_to(flight.jets[0].global_position)), 0.0)
+	var took := await _step_until(func(): return gap.call() < 1200.0, 150.0)
+	_check("  who are beside them after %.0f s" % took, took < 150.0)
+	var widest := 0.0
+	var slow := false
+	for i in 40:
+		await _step(SECOND / 2)
+		widest = maxf(widest, gap.call())
+		slow = slow or flight.escorts.any(func(jet): return jet.stalling)
+	_check("  stay within %d m, and never stall at the pace of a bomber" % widest, widest < 1800.0 and not slow)
+	var foe: CharacterBody3D = world._spawn_ai(PILOT.Skill.PILOT, "mig29a", Transform3D(Basis.IDENTITY, flight.jets[0].global_position + Vector3(0.0, 200.0, 1900.0)), true)
+	foe.pilot.attack(flight.jets[0])
+	took = await _step_until(func(): return flight.escorts.any(func(jet): return jet.targeting.tracked == foe), 20.0)
+	_check("  turn on a fighter that attacks the bombers after %.0f s" % took, took < 20.0)
+	foe.queue_free()
+	await _step(3)
+	flight.escorts[0].invulnerable = 0.0
+	flight.escorts[0].take_damage(99.0)
+	took = await _step_until(func(): return flight.escorts.size() == 2 and flight.escorts.all(func(jet): return wing._flies(jet)), 60.0)
+	_check("  and a lost one is replaced after %.0f s" % took, took > 5.0 and took < 45.0)
+	for jet in flight.jets.duplicate():
+		jet.queue_free()
+	await _step(SECOND * 2)
+	_check("Without bombers they fight on their own", flight.escorts.size() == 2 and flight.escorts.all(func(jet): return jet.pilot.order == PILOT.Order.FREE))
+	wing.disband()
+	await _step(3)
+	_check("They leave with everybody else", world.battle.jets.is_empty())
+
+
+func _guards() -> void:
+	await _load("farmland", {"size": "medium"})
+	for side: bool in world.wings:
+		world.wings[side].disband()
+		world.wings[side].flights.clear()
+		front.commanders[side].income = 0.0
+		front.commanders[side].supply = 0.0
+	_quiet()
+	var wing: RefCounted = world.wings[false]
+	var mine := func() -> Array: return front.groups.filter(func(group): return not group.fixed and not group.is_enemy)
+	var took := await _step_until(func(): return mine.call().all(func(group): return wing._flies(wing._guards.get(group))), 40.0)
+	_check("Each of %d allied groups has a guard after %.0f s" % [mine.call().size(), took], took < 40.0)
+	_check("  a Novice, and no other jet", world.battle.jets.all(func(jet): return jet.pilot.skill == PILOT.Skill.NOVICE) and wing._guards.size() == mine.call().size())
+	_check("  while garrisons have none", wing._guards.keys().all(func(group): return not group.fixed))
+	world.wings[true].guards_army = false
+	world.wings[true].disband()
+	took = await _step_until(func(): return wing._guards.keys().all(func(group): return wing._guards[group].global_position.distance_to(group.center) < 4200.0), 90.0)
+	_check("All are with their groups %.0f s later" % took, took < 90.0)
+	var groups: Array = mine.call()
+	var orphan: CharacterBody3D = wing._guards[groups[0]]
+	for unit in groups[0].units.duplicate():
+		unit.take_shell(9999.0)
+	wing._guards[groups[1]].take_damage(99.0)
+	wing._guards[groups[1]].invulnerable = 0.0
+	wing._guards[groups[1]].take_damage(99.0)
+	await _step(SECOND * 3)
+	_check("The guard of a lost group takes over another that has lost its own", wing._guards.get(groups[1]) == orphan and not wing._guards.has(groups[0]))
+	wing._guards[groups[1]].invulnerable = 0.0
+	wing._guards[groups[1]].take_damage(99.0)
+	await _step(SECOND * 3)
+	_check("A lost one is not replaced at once", not wing._guards.has(groups[1]))
+	took = await _step_until(func(): return groups[1].is_lost() or wing._guards.has(groups[1]), 120.0)
+	_check("  but after %.0f s" % took, wing._guards.has(groups[1]) and took > 50.0)
 
 
 func _losses() -> void:
@@ -643,7 +819,7 @@ func _hiring() -> void:
 	factory.is_enemy = false
 	_check("Sectors and factories pay for pilots", general.air_rate() < rate - 0.1 and front.commanders[false].air_rate() > rate)
 	factory.is_enemy = true
-	_check("A stronger enemy can afford better ones, and more with every operation", SETUP.rules(SETUP.normalize({"enemy": "hard"}), 1, "farmland").air[true] > 1.2 and SETUP.rules(SETUP.DEFAULTS, 3, "farmland").air[true] > SETUP.rules(SETUP.DEFAULTS, 1, "farmland").air[true]
+	_check("A stronger enemy can afford better ones, and more with every operation", SETUP.rules(SETUP.normalize({"enemy": "hard"}), 1, "farmland").air[true] > SETUP.rules(SETUP.DEFAULTS, 1, "farmland").air[true] * 1.2 and SETUP.rules(SETUP.DEFAULTS, 3, "farmland").air[true] > SETUP.rules(SETUP.DEFAULTS, 1, "farmland").air[true]
 		and SETUP.rules(SETUP.DEFAULTS, 3, "farmland").air[false] == SETUP.rules(SETUP.DEFAULTS, 1, "farmland").air[false])
 
 	# Flights that somebody pays for.
@@ -1078,7 +1254,7 @@ func _service() -> void:
 	_check("The weapons are those of the chosen aircraft", screen.weapon_choice.text == "HYDRA 70 ROCKETS")
 	screen.go_button.pressed.emit()
 	await _step_until(func(): return landing.state == landing.State.READY, 8.0)
-	_check("The player goes on in it, with that weapon and full stocks", jet.aircraft_spec.id == "a10c" and jet.special.rules.code == "RKT" and jet.special.ammo == 224 and jet.health == jet.max_health
+	_check("The player goes on in it, with that weapon and full stocks", jet.aircraft_spec.id == "a10c" and jet.special.rules.code == "RKT" and jet.special.ammo == 560 and jet.health == jet.max_health
 		and jet.max_health == 30.0 and Settings.selected_aircraft == "a10c")
 	Input.action_press("throttle_up")
 	await _step_until(func(): return landing.state == landing.State.DEPARTING, 20.0)

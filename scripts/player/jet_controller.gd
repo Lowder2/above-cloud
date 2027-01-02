@@ -173,6 +173,8 @@ var fire_special := false
 var special_selected := false
 var drop_flares := false
 var flare_cooldown := 0.0
+var _pairs_left := 0 # Of the burst of flares under way.
+var _next_pair := 0.0
 var _thrust := 0.0
 var _brake := 0.0
 var invulnerable := 0.0
@@ -532,6 +534,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(cloud_volume):
 		cloud_density = move_toward(cloud_density, cloud_volume.density_at(global_position), delta * 2.5)
 	flare_cooldown = maxf(flare_cooldown - delta, 0.0)
+	_finish_burst(delta)
 	if run:
 		_ride(delta)
 		_update_effects(delta)
@@ -591,6 +594,7 @@ func _let_go() -> void:
 func far_step(delta: float) -> void:
 	invulnerable = maxf(invulnerable - delta, 0.0)
 	flare_cooldown = maxf(flare_cooldown - delta, 0.0)
+	_finish_burst(delta)
 	if run:
 		_ride(delta)
 		_update_smoke()
@@ -994,27 +998,47 @@ func _update_smoke() -> void:
 	get_parent().add_child(smoke)
 
 
+## A burst of several pairs, one shortly after the other.
 func _release_flares() -> void:
 	flare_cooldown = aircraft_spec.get("flare_gap", AIRCRAFT_CATALOG.FLARE_GAP)
-	if not detailed:
-		battle.add_flash(global_position, 5.0)
-		for missile in inbound.keys():
-			if randf() < missile.flare_chance:
-				missile.target = null
+	_pairs_left = aircraft_spec.get("flare_pairs", AIRCRAFT_CATALOG.FLARE_PAIRS) - 1
+	_next_pair = AIRCRAFT_CATALOG.FLARE_PAIR_GAP
+	var pair := _eject_pair()
+	# Roll once per tracking missile for the whole burst, never once per pair or frame.
+	for missile in inbound.keys():
+		if randf() < missile.flare_chance:
+			missile.target = pair.pick_random() if detailed else null
+
+
+func _finish_burst(delta: float) -> void:
+	if _pairs_left == 0:
 		return
-	_flare_sound.play()
+	_next_pair -= delta
+	while _pairs_left > 0 and _next_pair <= 0.0:
+		_pairs_left -= 1
+		_next_pair += AIRCRAFT_CATALOG.FLARE_PAIR_GAP
+		_eject_pair()
+
+
+## Distant jets only flash.
+func _eject_pair() -> Array[Node3D]:
 	var pair: Array[Node3D] = []
+	if not detailed:
+		battle.add_flash(current_position(), 5.0)
+		return pair
+	_flare_sound.play()
 	for side in [-1.0, 1.0]:
 		var flare := FLARE.new()
 		flare.position = to_global(Vector3(side * 1.8, -0.6, 1.0))
 		flare.velocity = velocity + global_basis * Vector3(side * 68.0, -10.0, 0.0)
 		get_tree().current_scene.add_child(flare)
 		pair.append(flare)
+	return pair
 
-	# Roll once per tracking missile for the whole pair, never once per frame.
-	for missile in inbound.keys():
-		if randf() < missile.flare_chance:
-			missile.target = pair.pick_random()
+
+## Whether it is a bomber, which falls to the ground in one piece.
+func is_heavy() -> bool:
+	return aircraft_spec.get("tactics", "") == "bomb"
 
 
 func missile_inbound() -> bool:
@@ -1097,6 +1121,7 @@ func _crash() -> void:
 	fire_gun = false
 	fire_past = false
 	drop_flares = false
+	_pairs_left = 0
 	_update_smoke()
 	set_deferred("collision_layer", 0)
 	var impact_speed := speed
@@ -1141,6 +1166,7 @@ func respawn() -> void:
 	set_gear(false)
 	special_selected = false
 	flare_cooldown = 0.0
+	_pairs_left = 0
 	collision_layer = 2
 	_pitch_vel = 0.0
 	_roll_vel = 0.0

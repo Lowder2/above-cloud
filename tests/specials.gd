@@ -372,8 +372,8 @@ func _rockets() -> void:
 	Input.action_press("fire_missile")
 	await _step(2)
 	Input.action_release("fire_missile")
-	await _step_until(func(): return player.special.ammo == 176, 2.0)
-	_check("One press fires 16 rockets", player.special.ammo == 176 and not player.special.can_fire())
+	await _step_until(func(): return player.special.ammo == 464, 2.0)
+	_check("One press fires 16 rockets", player.special.ammo == 464 and not player.special.can_fire())
 	await _step(SECOND * 2)
 	var harm: float = prey.max_health - prey.health
 	_check("Fired from behind they do %.1f damage" % harm, harm >= 6.0)
@@ -409,9 +409,9 @@ func _bombs() -> void:
 		for bomb in get_tree().get_nodes_in_group("bombs"):
 			bombs[bomb.get_instance_id()] = true
 			nearest = minf(nearest, bomb.global_position.distance_to(predicted))
-	_check("One press drops %d bombs" % bombs.size(), bombs.size() == 4)
-	_check("The first lands %.1f m from the mark" % nearest, nearest < 12.0)
-	_check("They destroy the tank", tank.dead)
+	_check("One press drops a single bomb, and the next is ready", bombs.size() == 1 and player.special.ammo == player.special.rules.rounds - 1)
+	_check("It lands %.1f m from the mark" % nearest, nearest < 12.0)
+	_check("It destroys the tank", tank.dead)
 	await _clear()
 
 
@@ -422,6 +422,8 @@ func _ai() -> void:
 		_check("An AI %s has %s" % [id, "its bombs" if jet.special else "no special weapon"], (jet.special != null) == (id == "a10c"))
 	await _clear()
 	var bomber := _spawn("b29", Vector3(0, 4000, 0), Vector3(0, 4000, -100))
+	var striker := _spawn("a10c", Vector3(0, 4500, 0), Vector3(0, 4500, -100))
+	_check("An AI pilot drops four bombs at a time", striker.special.salvo == 4)
 	_check("A B-29 keeps its own bomb bay, and its limiter", bomber.special == null and bomber._post_stall == 0.0)
 	await _clear()
 	# In a fight against other jets an A-10 keeps its bombs.

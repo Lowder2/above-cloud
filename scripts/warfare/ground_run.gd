@@ -30,6 +30,7 @@ var _way: Curve3D
 var _length := 0.0
 var _along := 0.0
 var _wheels := 2.0 # The height of the jet above the ground.
+var _measured: Node3D # The model that this is for. Distant jets have none.
 var _touch_speed := 95.0
 var _push := 10.0
 var _rolled := 0.0 # Metres of a take-off on the ground.
@@ -42,9 +43,16 @@ func _init(base: Node3D, aircraft: CharacterBody3D) -> void:
 	_touch_speed = profile.stall_speed * ROTATE
 	_push = clampf(profile.accel_rate * 0.33, 4.5, 12.0)
 	_rolled = _touch_speed * _touch_speed / (2.0 * _push)
-	if is_instance_valid(jet.model):
-		jet.model.lower_gear(true)
+	_measure_wheels()
+
+
+func _measure_wheels() -> void:
+	if is_instance_valid(jet.model) and jet.model != _measured:
+		_measured = jet.model
+		jet.model.lower_gear(true) # It may not have its wheels yet.
 		_wheels = -jet.model.wheel_height()
+		if phase == Phase.TAKE_OFF:
+			jet.model.lower_gear(jet.gear_down)
 
 
 ## Start inside a hangar.
@@ -87,6 +95,7 @@ func _take(way: Curve3D) -> void:
 
 
 func drive(delta: float) -> void:
+	_measure_wheels() # It may have been a distant jet until now.
 	var wanted := 0.0
 	var push := TAXI_PUSH
 	var brake := TAXI_BRAKE

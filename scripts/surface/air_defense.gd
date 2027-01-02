@@ -8,6 +8,7 @@ const TRACER := preload("res://scripts/fx/tracer.gd")
 const MISSILE_SCENE := preload("res://scenes/weapons/missile.tscn")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
+const CATALOG := preload("res://scripts/surface/surface_catalog.gd")
 const ROUND_SPEED := 1500.0
 const DAMAGE := 0.6
 const SCAN_TIME := 0.4
@@ -18,8 +19,18 @@ const TRAVERSE := 2.4 # Radians per second.
 
 var unit: Node3D
 var rules: Dictionary
-var target: Node3D
+var target: Node3D:
+	set(value):
+		target = value
+		var counts := _is_limited() and _is_player(value)
+		if counts != is_in_group(_watch):
+			if counts:
+				add_to_group(_watch)
+			else:
+				remove_from_group(_watch)
 
+var _player_rules: Dictionary # Instead of "rules", against the player.
+var _watch: StringName # The group of those that are after the player.
 var _scan_in := randf() * SCAN_TIME # Units take turns.
 var _sighted := 0.0
 var _wait := 0.0
@@ -41,6 +52,8 @@ class Shell:
 
 
 func _ready() -> void:
+	_watch = &"guns_on_player" if rules.has("burst") else &"launchers_on_player"
+	_player_rules = rules.merged(CATALOG.AGAINST_PLAYER[unit.spec.defense], true) if unit.massed else rules
 	_yaw = unit.model.find_child("GunYaw")
 	_pitch = unit.model.find_child("GunPitch")
 	_muzzle = unit.model.find_child("Muzzle")
@@ -70,21 +83,40 @@ func _physics_process(delta: float) -> void:
 		return
 	_sighted += delta
 	_aim_gun(delta)
-	if _sighted < rules.delay or _wait > 0.0:
+	var now := _rules_for(target)
+	if _sighted < now.delay or _wait > 0.0:
 		return
-	if not rules.has("burst"):
-		_wait = rules.pause
+	if not now.has("burst"):
+		_wait = now.pause
 		_launch()
 		return
 	if _left == 0:
-		_left = rules.burst
+		_left = now.burst
 		_sound.play()
 	_left -= 1
-	_wait = rules.interval
+	_wait = now.interval
 	_fire()
 	if _left == 0:
-		_wait = rules.pause
+		_wait = now.pause
 		_sound.stop()
+
+
+func _is_player(jet: Variant) -> bool:
+	return is_instance_valid(jet) and jet == unit.battle.player
+
+
+func _rules_for(jet: Node3D) -> Dictionary:
+	return _player_rules if _is_player(jet) else rules
+
+
+## Whether only so many of its kind may be after the player.
+func _is_limited() -> bool:
+	return unit.massed and not (unit.group and unit.group.fixed and unit.group.sector and unit.group.sector.kind == "headquarters")
+
+
+## Whether enough others are after the player already.
+func _is_spared(jet: Node3D) -> bool:
+	return _is_player(jet) and _is_limited() and get_tree().get_node_count_in_group(_watch) >= _player_rules.most
 
 
 func _can_shoot(jet: Variant) -> bool:
@@ -92,7 +124,7 @@ func _can_shoot(jet: Variant) -> bool:
 		return false
 	var distance: float = jet.current_position().distance_to(global_position)
 	var nearest := 0.0 if rules.has("burst") else MISSILE.AI_MIN_RANGE
-	return distance < rules.range and distance > nearest
+	return distance < _rules_for(jet).range and distance > nearest
 
 
 func _look_for_target() -> void:
@@ -102,7 +134,7 @@ func _look_for_target() -> void:
 	_sighted = 0.0
 	var near := []
 	for jet in get_tree().get_nodes_in_group(unit.target_group):
-		if _can_shoot(jet):
+		if _can_shoot(jet) and not _is_spared(jet):
 			near.append([jet.current_position().distance_squared_to(global_position), jet])
 	near.sort_custom(func(a, b): return a[0] < b[0])
 	for contact in near.slice(0, 4):
@@ -138,7 +170,7 @@ func _fire() -> void:
 	shell.prey = target
 	shell.time_left = from.distance_to(spot) / ROUND_SPEED
 	shell.at = spot + target.velocity * shell.time_left
-	var error: float = from.distance_to(shell.at) * rules.spread
+	var error: float = from.distance_to(shell.at) * _rules_for(target).spread
 	shell.at += Vector3(randfn(0.0, error), randfn(0.0, error), randfn(0.0, error))
 	shell.course = from.direction_to(shell.at)
 	_rounds.append(shell)
@@ -180,6 +212,7 @@ func _launch() -> void:
 		return
 	var missile: MISSILE = MISSILE_SCENE.instantiate()
 	missile.hit_scale = accuracy
+	missile.air_turn_rate *= _rules_for(target).get("turn", 1.0)
 	missile.target_group = unit.target_group
 	missile.collision_mask = unit.weapon_mask
 	missile.add_to_group("missiles")

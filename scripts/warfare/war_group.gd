@@ -1,5 +1,5 @@
 extends RefCounted
-## A dozen or so units that march, fight and dig in together. The commander tells a group where to
+## Half a dozen or so units that march, fight and dig in together. The commander tells a group where to
 ## go and whether to attack. How it gets there, when it stops to fight and when it digs in by
 ## itself is decided here.
 ##
@@ -7,10 +7,11 @@ extends RefCounted
 
 enum State { HOLD, MARCH, FIGHT }
 
+## Some land groups also get an anti-air gun, see ESCORTED in front.gd.
 const KINDS := {
-	"armor": {"title": "ARMOR", "units": ["tank", "tank", "tank", "tank", "tank", "tank", "tank", "tank", "apc", "apc", "apc", "aa"], "cost": 120.0},
-	"infantry": {"title": "INFANTRY", "units": ["infantry", "infantry", "infantry", "infantry", "infantry", "infantry", "infantry", "infantry", "infantry", "infantry", "apc", "apc", "apc", "aa"], "cost": 90.0},
-	"artillery": {"title": "ARTILLERY", "units": ["howitzer", "howitzer", "howitzer", "howitzer", "howitzer", "howitzer", "aa"], "cost": 100.0, "stays_back": true, "sight": 7000.0},
+	"armor": {"title": "ARMOR", "units": ["tank", "tank", "tank", "tank", "apc", "apc"], "cost": 120.0},
+	"infantry": {"title": "INFANTRY", "units": ["infantry", "infantry", "infantry", "infantry", "infantry", "apc", "apc"], "cost": 90.0},
+	"artillery": {"title": "ARTILLERY", "units": ["howitzer", "howitzer", "howitzer"], "cost": 100.0, "stays_back": true, "sight": 7000.0},
 	"flotilla": {"title": "FLOTILLA", "units": ["destroyer", "patrol_boat", "patrol_boat", "patrol_boat"], "cost": 170.0, "naval": true, "sight": 6500.0, "gap": 190.0},
 	"garrison": {"title": "GARRISON", "units": [], "cost": 0.0},
 }

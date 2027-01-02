@@ -6,6 +6,8 @@ const MODELS_DIR := "res://assets/models/aircraft"
 const DEFAULT_ID := "f35a"
 const AI_HEALTH := 6.0
 const FLARE_GAP := 4.0
+const FLARE_PAIRS := 3 # In one burst, so six flares.
+const FLARE_PAIR_GAP := 0.22 # Seconds between two pairs.
 ## The cannon of most jets. "rounds" is the stock and "interval" the seconds between two of them.
 ## "spread" is in radians. "damage" scales the harm to aircraft, and "surface_damage" that to
 ## ground and naval units. "reach" is how far it is heard at full volume. A "heavy" one has a
@@ -20,6 +22,7 @@ const GUN := {
 ## code, name  For the HUD and the hangar.
 ## rounds      The stock, and "rails" how many salvos are ready at once. Each reloads in "reload"
 ##             seconds. A missile is a salvo by itself. Of the others, "salvo" leave in a row.
+##             AI pilots drop more bombs at once, see AI_BOMBS in special_weapon.gd.
 ## interval    Seconds between two rounds.
 ## targets     How many aircraft it locks at once. Each gets one missile.
 ## range, cone, lock_time  In metres, degrees off the nose and seconds.
@@ -28,7 +31,7 @@ const GUN := {
 ## guided      It only follows while its target stays inside the cone of the nose.
 ## tenacious   It turns around for another try after a miss.
 const SPECIAL := {
-	"kind": "missile", "code": "SP", "name": "", "text": "", "rounds": 16, "rails": 2, "salvo": 1, "reload": 7.0,
+	"kind": "missile", "code": "SP", "name": "", "text": "", "rounds": 40, "rails": 2, "salvo": 1, "reload": 7.0,
 	"interval": 0.14, "targets": 1, "range": 4000.0, "cone": 25.0, "lock_time": 0.9,
 	"turn": 0.8, "top_speed": 920.0, "accel": 620.0, "life": 9.0, "flares": 0.1, "damage": 3.0,
 	"guided": false, "tenacious": false,
@@ -37,16 +40,16 @@ const SPECIAL := {
 ## aircraft whose weapon it is, and the rest replaces some of its values.
 const OTHER_SPECIALS := {
 	"a10c": [
-		{"like": "mig21bis", "name": "HYDRA 70 ROCKETS", "rounds": 224},
+		{"like": "mig21bis", "name": "HYDRA 70 ROCKETS", "rounds": 560},
 		{"like": "f15c", "code": "AAM", "name": "AIM-9M SIDEWINDER", "text": "Two missiles for a ground attacker that has to fend for itself. They lock up close and turn hard.",
-			"rounds": 8, "rails": 2, "reload": 8.0, "range": 2200.0, "cone": 30.0, "turn": 1.7, "top_speed": 820.0, "life": 7.0, "flares": 0.15, "damage": 4.0, "guided": false},
+			"rounds": 20, "rails": 2, "reload": 8.0, "range": 2200.0, "cone": 30.0, "turn": 1.7, "top_speed": 820.0, "life": 7.0, "flares": 0.15, "damage": 4.0, "guided": false},
 	],
-	"f14a": [{"like": "f15c"}, {"like": "a10c", "rounds": 24}],
-	"f15c": [{"like": "f35a", "rounds": 24}, {"like": "a10c", "rounds": 28}],
-	"f35a": [{"like": "typhoon", "rounds": 14}, {"like": "a10c", "rounds": 20}],
-	"mig21bis": [{"like": "mig29a", "code": "AAM", "name": "R-60 APHID", "rounds": 10, "cone": 36.0}, {"like": "a10c", "name": "FAB-250 BOMBS", "rounds": 20}],
-	"mig29a": [{"like": "mig21bis", "name": "S-8 ROCKETS", "rounds": 160}, {"like": "a10c", "name": "FAB-250 BOMBS", "rounds": 24}],
-	"typhoon": [{"like": "f35a", "rounds": 24}, {"like": "a10c", "name": "MK 82 BOMBS", "rounds": 24}],
+	"f14a": [{"like": "f15c"}, {"like": "a10c", "rounds": 60}],
+	"f15c": [{"like": "f35a", "rounds": 60}, {"like": "a10c", "rounds": 70}],
+	"f35a": [{"like": "typhoon", "rounds": 35}, {"like": "a10c", "rounds": 50}],
+	"mig21bis": [{"like": "mig29a", "code": "AAM", "name": "R-60 APHID", "rounds": 25, "cone": 36.0}, {"like": "a10c", "name": "FAB-250 BOMBS", "rounds": 50}],
+	"mig29a": [{"like": "mig21bis", "name": "S-8 ROCKETS", "rounds": 400}, {"like": "a10c", "name": "FAB-250 BOMBS", "rounds": 60}],
+	"typhoon": [{"like": "f35a", "rounds": 60}, {"like": "a10c", "name": "MK 82 BOMBS", "rounds": 60}],
 }
 const ENGINE_SOUNDS := {"engine": "engine", "turbine": "turbine", "flyby": "jet_flyby"}
 const PILOTS := {
@@ -376,6 +379,7 @@ const B29_FLIGHT_PROFILE := {
 ##               as many.
 ## afterburner   False for engines without one. Make "speed_max" and "speed_ab" the same then.
 ## flare_gap     Seconds between two bursts of flares, FLARE_GAP by default.
+## flare_pairs   Pairs of flares in a burst, FLARE_PAIRS by default.
 ## gun           Replaces values of GUN. One entry in "muzzle_offsets" makes it a single gun.
 ## special       Replaces values of SPECIAL. AI jets only use theirs if it is a bomb.
 ## sounds        Replaces engine sounds of ENGINE_SOUNDS.
@@ -408,8 +412,8 @@ const KNOWN_MODELS := {
 			"sound": "avenger", "tail": "avenger_tail", "reach": 70.0, "heavy": true,
 		},
 		"special": {
-			"kind": "bomb", "code": "UGB", "name": "MK 82 BOMBS", "text": "Four unguided bombs in a row, for ground and naval targets. The HUD shows where they land.",
-			"rounds": 40, "rails": 1, "salvo": 4, "reload": 9.0, "interval": 0.13, "damage": 8.0,
+			"kind": "bomb", "code": "UGB", "name": "MK 82 BOMBS", "text": "Unguided bombs for ground and naval targets, one with each press. The HUD shows where they land.",
+			"rounds": 100, "rails": 4, "reload": 9.0, "interval": 0.13, "damage": 8.0,
 		},
 		"sounds": {"engine": "turbofan", "turbine": "turbofan_fan", "flyby": "turbofan_flyby"},
 		"smoke_offset": Vector3(1.43, 0.6, 5.2),
@@ -453,6 +457,7 @@ const KNOWN_MODELS := {
 		"tactics": "bomb",
 		"ai_only": true,
 		"health": 18.0,
+		"flare_pairs": 5,
 		"afterburner": false,
 		"sounds": {"engine": "radials", "turbine": "propellers", "flyby": "radials_flyby"},
 		"smoke_offset": Vector3(4.3, 0.9, 1.6),
@@ -497,7 +502,7 @@ const KNOWN_MODELS := {
 		],
 		"special": {
 			"code": "LAAM", "name": "AIM-54 PHOENIX", "text": "Reaches two targets up to 10 km away and destroys a fighter with one hit, but steers wide.",
-			"rounds": 12, "targets": 2, "reload": 11.0, "range": 10000.0, "cone": 22.0, "lock_time": 1.5,
+			"rounds": 30, "targets": 2, "reload": 11.0, "range": 10000.0, "cone": 22.0, "lock_time": 1.5,
 			"turn": 0.62, "top_speed": 1350.0, "accel": 480.0, "life": 15.0, "damage": 6.0,
 		},
 		"cockpit_offset": Vector3(0.0, 1.31, -6.85),
@@ -546,7 +551,7 @@ const KNOWN_MODELS := {
 		],
 		"special": {
 			"code": "SAAM", "name": "AIM-7M SPARROW", "text": "Destroys a fighter with one hit and ignores flares. Keep the target inside the circle until it strikes.",
-			"rounds": 16, "reload": 6.0, "range": 6000.0, "cone": 16.0, "lock_time": 0.7,
+			"rounds": 40, "reload": 6.0, "range": 6000.0, "cone": 16.0, "lock_time": 0.7,
 			"turn": 1.15, "top_speed": 1150.0, "accel": 760.0, "life": 10.0, "flares": 0.0, "damage": 6.0, "guided": true,
 		},
 		"cockpit_offset": Vector3(0.0, 1.21, -6.88),
@@ -593,7 +598,7 @@ const KNOWN_MODELS := {
 		],
 		"special": {
 			"code": "4AAM", "name": "AIM-120 AMRAAM", "text": "Locks up to four targets and sends a missile after each at once.",
-			"rounds": 32, "rails": 4, "targets": 4, "reload": 9.0, "range": 4500.0, "cone": 30.0,
+			"rounds": 80, "rails": 4, "targets": 4, "reload": 9.0, "range": 4500.0, "cone": 30.0,
 		},
 		"cockpit_offset": Vector3(0.0, 1.15, -6.50),
 		"chase_height": 3.8,
@@ -631,7 +636,7 @@ const KNOWN_MODELS := {
 		],
 		"special": {
 			"kind": "rocket", "code": "RKT", "name": "S-5 ROCKETS", "text": "A salvo of 16 unguided rockets that burst beside aircraft and tear up ground targets.",
-			"rounds": 192, "rails": 1, "salvo": 16, "reload": 6.0, "interval": 0.05, "range": 2400.0, "top_speed": 1000.0, "damage": 1.2,
+			"rounds": 480, "rails": 1, "salvo": 16, "reload": 6.0, "interval": 0.05, "range": 2400.0, "top_speed": 1000.0, "damage": 1.2,
 		},
 		"cockpit_offset": Vector3(0.0, 1.12, -4.45),
 		"chase_height": 3.5,
@@ -676,7 +681,7 @@ const KNOWN_MODELS := {
 		],
 		"special": {
 			"code": "QAAM", "name": "R-73 ARCHER", "text": "Aimed with the helmet far off the nose. It turns tighter than any jet and comes back after a miss.",
-			"rounds": 16, "reload": 8.0, "range": 2200.0, "cone": 48.0, "lock_time": 0.5,
+			"rounds": 40, "reload": 8.0, "range": 2200.0, "cone": 48.0, "lock_time": 0.5,
 			"turn": 2.5, "top_speed": 760.0, "life": 8.0, "flares": 0.05, "tenacious": true,
 		},
 		"cockpit_offset": Vector3(0.0, 1.13, -5.62),
@@ -722,7 +727,7 @@ const KNOWN_MODELS := {
 		],
 		"special": {
 			"code": "HVAA", "name": "METEOR", "text": "Twice as fast as a standard missile, which leaves the target little time to dodge.",
-			"rounds": 18, "reload": 6.5, "range": 6000.0, "cone": 20.0, "lock_time": 0.8,
+			"rounds": 45, "reload": 6.5, "range": 6000.0, "cone": 20.0, "lock_time": 0.8,
 			"turn": 0.95, "top_speed": 1900.0, "accel": 1500.0, "life": 7.0, "damage": 4.5,
 		},
 		"cockpit_offset": Vector3(0.0, 1.73, -5.98),

@@ -203,7 +203,7 @@ func surface_unit_destroyed(unit: Node3D) -> void:
 
 func flight_launched(flight: RefCounted, hostile: bool) -> void:
 	if flight.role == "bomber" and not hostile:
-		_say("bombers", flight.title, "Atlas flight inbound with a full load. We could use an escort.", RADIO.Side.ALLY)
+		_say("bombers", flight.title, "Atlas flight inbound with a full load and two fighters beside us. Keep an eye on us.", RADIO.Side.ALLY)
 	elif flight.role == "fighter" and flight.is_heavy():
 		var rank: String = SETUP.PILOT.Skill.find_key(flight.skill).capitalize()
 		if hostile:

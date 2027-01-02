@@ -10,8 +10,9 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Airports in Endless Warfare:** each side has airfields with one to four runways, on land or floating at sea. Call the nearest one on the radio, lower the landing gear at 800 km/h or less, and touch down. At the base you repair and rearm or change aircraft, pick one of three special weapons, and take off again. With several runways one is always free for you, and with a single one you may have to wait. Raising the gear on the way down cancels the landing. After the take-off it comes up by itself.
 - **AI jets use the airports:** they taxi, take off, land and park in hangars. Aces, Devils and bombers can only come from there, and circle until their flight is complete, unless the general is in a hurry.
 - **The generals hire the pilots** in Endless Warfare. Each has an air budget from its sectors and factories, and spends it its own way: on many Novices, a few Aces and Devils, or something in between. Bomb factories to make the enemy fly with worse pilots. This replaces the **Enemy pilots** option, which gave every enemy jet the same skill. A difficulty setting is in the works, and the menu shows it as Elite for now.
+- **Pilot insignia:** the marker of your selected target shows who flies it, from one chevron for a Novice to a horned head for a Devil.
 - **Radio** in Endless Warfare, with **B** or **D-pad down**: request a landing, call fighters to cover you, or send a flight after your target.
-- **Special weapons:** every aircraft you can fly has one of its own. **X**, the middle mouse button or gamepad **X** switches between it and the standard missiles, and the missile button fires whichever is selected. The F-35A sends four missiles at four targets, the F-14A reaches two from 10 km away, the F-15C guides one that ignores flares, the Typhoon's is twice as fast as a standard missile, and the MiG-29A's locks far off the nose and turns back after a miss. The MiG-21bis fires salvos of rockets and the A-10C drops bombs, both with a sight on the HUD. The stock is small. Endless Dogfight fills it up after every round.
+- **Special weapons:** every aircraft you can fly has one of its own. **X**, the middle mouse button or gamepad **X** switches between it and the standard missiles, and the missile button fires whichever is selected. The F-35A sends four missiles at four targets, the F-14A reaches two from 10 km away, the F-15C guides one that ignores flares, the Typhoon's is twice as fast as a standard missile, and the MiG-29A's locks far off the nose and turns back after a miss. The MiG-21bis fires salvos of rockets and the A-10C drops bombs, both with a sight on the HUD. Endless Dogfight fills the stock up after every round.
 - **AoA limiter off:** hold **V**, or throttle and airbrake together, and pull. The nose swings far past the flight path, for cobras, kulbits and shots no normal turn allows. It bleeds speed quickly and ends in a stall if you hold on. Every aircraft does it at its own rate.
 - **Two new AI skills:** Veteran, between Pilot and Ace, and Devil, above Ace. A Devil is only slightly better with its weapons, but flies with the limiter off: Pugachev's cobra, the kulbit, the J-turn and a hook that snaps its nose across a turn.
 - **Enemies overshoot:** fly at 720 km/h or less with an enemy close behind, and it sometimes shoots past right beside you. Then it runs on full afterburner, while a Devil rears up into a cobra to get back behind you. A Devil whose cobra did not shake you off runs as well. AI jets do the same to each other: one that is chased sometimes slows down, lets its chaser fly past and turns the tables.
@@ -48,6 +49,18 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 
 - **The D-pad no longer steers.** Up is now the landing gear and down the radio, both in Endless Warfare. The left stick flies the jet, as before.
 - **Endless Warfare:** flying low over a base no longer repairs the jet, you land instead. With normal air forces your side also has a pair of Typhoons.
+- **Twice as many aircraft in Endless Warfare:** 12, 18 or 24 on each side. On top of that, two fighters escort every flight of bombers, and a Novice guards each group of the army.
+- **Jets come in over their own sectors** instead of from behind the headquarters, but never within 12 km of you.
+- **Bombers that are shot down plummet to the ground** and explode there, which hurts everything nearby. Some crews steer for a target with the last of their strength.
+- **More flares:** every burst has six, two at a time, and a bomber's has ten. The chance to fool a missile is the same.
+- **Towers of smoke** rise from destroyed buildings and ships and from some vehicles, high enough to be seen from far away.
+- **Smaller armies in Endless Warfare:** groups have about half the vehicles, and garrisons fewer bunkers and trenches. Large and Huge armies spread out over more sectors.
+- **Attack runs are survivable:** only one in four land groups has an anti-air gun, where every one had. Guns and launchers aim worse at you, missiles turn less, and only a few go for you at a time, except at a headquarters. The campaign stays as it was.
+- **Missiles ignore foxholes and banks of earth:** two destroy a tank and one any other vehicle, dug in or not.
+- **Bombs drop one at a time** with each press, and four are ready before you have to wait.
+- **Special weapons have 2.5 times the ammunition**, on every aircraft.
+- **Fair numbers in the air:** both sides have the same number of jets in Endless Warfare, and the **Aircraft** setting now changes it.
+- **Armies rest between two pushes.** They used to push almost without a break.
 - **The camera view moved to Select (Back)** on a gamepad, because X now switches weapons. After a crash the same button respawns you, as before.
 - **The ceiling is at 12000 m,** up from 4300 m, in every mode. Jets handle the same all the way up and lose at most 15% of their acceleration, where it used to be 45%.
 - **The view from high up is clear:** haze thins out as you climb, clouds reach farther, and the sea goes on to the horizon.
@@ -86,6 +99,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - A missile fired steeply at the sea from low down exploded far below the surface.
 - An error in large battles when a jet was lost while waiting for its full model.
 - Changing the volume or quality no longer shrinks a maximized window.
+- On a gamepad or the arrow keys, left and right now step along the buttons at the bottom of every menu page. In Endless Warfare there was no way back to **Choose Battleground**.
 - Trees no longer float above or sink into slopes.
 - Clouds no longer smear for a moment after a respawn.
 

@@ -4,6 +4,7 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 #include "res://shaders/clouds.gdshaderinc"
 
 uniform float brightness = 1.0;
+uniform vec2 fade_range = vec2(3000.0, 6200.0); // Metres from the camera.
 
 varying flat float veil;
 
@@ -31,7 +32,7 @@ void fragment() {
 	vec2 uv = UV * 2.0 - 1.0;
 	float noise = billow(uv * 4.0) * 0.7 + billow(uv * 11.0) * 0.3;
 	float edge = length(uv) + (1.0 - noise) * 0.34;
-	float fade = 1.0 - smoothstep(3000.0, 6200.0, length(VERTEX));
+	float fade = 1.0 - smoothstep(fade_range.x, fade_range.y, length(VERTEX));
 	ALBEDO = brightness * COLOR.rgb * (0.55 + noise);
 	// A blast around the camera must not cover the whole screen.
 	fade *= smoothstep(4.0, 26.0, length(VERTEX));

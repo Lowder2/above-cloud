@@ -1,6 +1,6 @@
 extends Node
 ## The A-10C and the B-29. Run with --headless --fixed-fps 60 res://tests/heavies.tscn.
-## Add -- --part=hull, gun, attack, flee, duel, bombs, squadron, boat, turrets, orders, far or rules to run one part.
+## Add -- --part=hull, flares, falling, gun, attack, flee, duel, bombs, squadron, boat, turrets, orders, far or rules to run one part.
 ## --skill=NOVICE, PILOT or ACE limits attack, flee, duel and bombs, so that they can run side by side.
 
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
@@ -10,6 +10,7 @@ const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const SETUP := preload("res://scripts/world/endless_setup.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
+const FLARE := preload("res://scripts/weapons/flare.gd")
 const SECOND := 60
 const FIELD := Vector3(100, 0, 1550) # Flat high ground in the middle of the main island.
 
@@ -42,7 +43,7 @@ func _run() -> void:
 			skills = [PILOT.Skill[argument.trim_prefix("--skill=")]]
 	Settings.battlegrounds.free_flight = {} # The island stage of the campaign.
 	Settings.selected_aircraft = "a10c"
-	for part: Array in [["rules", _rules], ["hull", _hull], ["gun", _gun], ["attack", _attack], ["flee", _flee], ["duel", _duel], ["bombs", _bombs], ["squadron", _squadron], ["boat", _boat], ["turrets", _turrets], ["orders", _orders], ["far", _far]]:
+	for part: Array in [["rules", _rules], ["hull", _hull], ["flares", _flares], ["falling", _falling], ["gun", _gun], ["attack", _attack], ["flee", _flee], ["duel", _duel], ["bombs", _bombs], ["squadron", _squadron], ["boat", _boat], ["turrets", _turrets], ["orders", _orders], ["far", _far]]:
 		if _wants(part[0]):
 			await _load()
 			await part[1].call()
@@ -166,6 +167,86 @@ func _hull() -> void:
 	_check("Full power lights no afterburner", slow.afterburner_level == 0.0 and slow.model._flame_meshes.is_empty())
 	_check("Its turbofans replace every jet sound", slow._engine.stream == AudioBank.stream("turbofan") and slow._turbine.stream == AudioBank.stream("turbofan_fan") and slow._flyby.sound == "turbofan_flyby")
 	await _clear()
+
+
+func _flares() -> void:
+	for row: Array in [["f35a", 6], ["b29", 10]]:
+		var jet := _spawn(row[0], Vector3(0, 3000, 0), Vector3(0, 3000, -100))
+		var before := _count_flares()
+		jet._release_flares()
+		var first := _count_flares() - before
+		await _step(5)
+		var held := _count_flares() - before
+		await _step(SECOND)
+		_check("%s releases %d flares, two at a time" % [jet.short_name, _count_flares() - before], first == 2 and held == 2 and _count_flares() - before == row[1])
+		await _step(SECOND * 4)
+		_check("  and no more after that", _count_flares() == 0)
+		await _clear()
+	var bomber := _spawn("b29", Vector3(0, 3000, 0), Vector3(0, 3000, -100), true, PILOT.Skill.NOVICE)
+	battle.launch(Transform3D(Basis.IDENTITY, Vector3(0, 3000, 2500)), 500.0, bomber)
+	await _step_until(func(): return bomber.flare_cooldown > 0.0, 5.0)
+	_check("Even a Novice in a bomber uses them", bomber.flare_cooldown > 0.0)
+	await _clear()
+
+
+func _count_flares() -> int:
+	return get_tree().root.find_children("*", "MeshInstance3D", true, false).filter(func(node): return node.get_script() == FLARE and not node.is_queued_for_deletion()).size()
+
+
+## Where a bomber that is shot down now would hit the ground.
+func _landfall(jet: CharacterBody3D) -> Vector3:
+	var from := jet.global_position
+	var at := from
+	for i in 4:
+		var time: float = battle.time_to_fall(from.y - maxf(world.terrain.surface_height(at.x, at.z), 0.0), jet.velocity.y)
+		at = from + Vector3(jet.velocity.x, 0.0, jet.velocity.z) * battle.carry(time)
+	return at
+
+
+func _falling() -> void:
+	for distant: bool in [false, true]:
+		var kind := "distant" if distant else "complete"
+		for steers: bool in [false, true]:
+			battle.steer_chance = 1.0 if steers else 0.0
+			var jet := _spawn("b29", FIELD + Vector3(0, 1800, 2000), FIELD + Vector3(0, 1800, 0))
+			var under := _landfall(jet)
+			# Its own side and the other one below, and a depot off to the side.
+			var own := _place("tank", under + Vector3(20, 0, 0), true)
+			var other := _place("tank", under + Vector3(-20, 0, 0), false) if not steers else null
+			var depot := _place("depot", under + Vector3(420, 0, -60), false)
+			if distant: # Only now, since the battle would soon complete it again.
+				battle._swap(jet)
+			jet.take_damage(999.0, true)
+			_check("A %s bomber becomes a %s wreck" % [kind, kind], (jet.wreck == null) == distant)
+			var took := await _step_until(func(): return not own.alive or not depot.alive or depot.health < depot.max_health, 60.0)
+			await _step(2)
+			if steers:
+				_check("The crew of a %s bomber steers it into a depot %d m aside in %.0f s" % [kind, 420, took], depot.health < depot.max_health and own.health == own.max_health and took > 10.0 and took < 25.0)
+			else:
+				_check("A %s bomber falls to the ground for %.0f s and destroys whoever is below, on both sides" % [kind, took], not own.alive and not other.alive and depot.health == depot.max_health and took > 10.0 and took < 25.0)
+			await _clear()
+	battle.steer_chance = battle.STEER_CHANCE
+	var bomber := _spawn("b29", FIELD + Vector3(0, 1800, 2000), FIELD + Vector3(0, 1800, 0))
+	_place("depot", _landfall(bomber) + Vector3(200, 0, 0), false)
+	var tries := 0
+	for i in 2000:
+		tries += 1 if battle.last_target(bomber, bomber.velocity) else 0
+	_check("%.0f %% of the crews steer" % (tries / 20.0), absf(tries / 2000.0 - 0.3) < 0.04)
+	await _clear()
+	# Over the sea, and a fighter for comparison.
+	battle.steer_chance = 0.0
+	var boat := _place("patrol_boat", Vector3(6000, 0, 5200), false)
+	var diver := _spawn("b29", Vector3(6000, 900, 5200), Vector3(6000, 900, 5100))
+	diver.global_position -= _landfall(diver) * Vector3(1, 0, 1) - Vector3(6000, 0, 5200)
+	diver.take_damage(999.0, true)
+	await _step_until(func(): return boat.health < boat.max_health, 30.0)
+	_check("It hurts ships as well", boat.health < boat.max_health)
+	await _clear()
+	var fighter := _spawn("mig29a", FIELD + Vector3(0, 1800, 2000), FIELD + Vector3(0, 1800, 0))
+	fighter.take_damage(999.0, true)
+	var wreck: Node3D = fighter.wreck
+	await _step(SECOND * 4)
+	_check("A fighter still explodes in the air", not is_instance_valid(wreck))
 
 
 func _gun() -> void:

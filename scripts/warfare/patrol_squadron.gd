@@ -7,11 +7,17 @@ const MOVED := 1500.0 # Metres the place has to move before the leader gets a ne
 const ROUTE_TURN := 2600.0 # Half the length of the box that it flies.
 
 var station := Vector3.ZERO
+var strays: Array = [] # Hostile jets that fly without a squadron.
 var _flown := Vector3.INF
 
 
 func _goal(_rivals: Array, _allies: Array, _player: CharacterBody3D) -> CharacterBody3D:
 	return null
+
+
+## Strays only count up close. There are always some over the front.
+func _meets(rivals: Array, player: CharacterBody3D, distance: float) -> bool:
+	return super(rivals, player, distance) or strays.any(func(jet): return is_instance_valid(jet) and not jet.dead and _is_near(jet.current_position(), BREAK_RANGE))
 
 
 func _keep_formation(goal: CharacterBody3D) -> void:

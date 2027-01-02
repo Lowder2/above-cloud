@@ -257,16 +257,21 @@ func _leave_wreck() -> void:
 	burnt.roughness = 0.95
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		part.material_override = burnt
-	var smoke := SMOKE.new()
-	smoke.width = clampf(spec.size.x, 5.0, 14.0)
-	add_child(smoke)
+	var smoke: GPUParticles3D
+	if SMOKE.wants_tower(spec.blast):
+		smoke = SMOKE.raise_tower(get_parent(), position, clampf(spec.size.x, 6.0, 15.0), battle._eye())
+	if smoke == null:
+		smoke = SMOKE.new()
+		smoke.width = clampf(spec.size.x, 5.0, 14.0)
+		add_child(smoke)
 	if spec.naval:
 		var tween := create_tween().set_parallel()
 		tween.tween_property(self, "rotation:z", 0.5, SINK_TIME)
 		tween.tween_property(self, "rotation:x", 0.22, SINK_TIME)
 		tween.tween_property(self, "position:y", -spec.size.z * 0.45, SINK_TIME).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		tween.chain().tween_callback(model.hide)
-		tween.tween_callback(func(): smoke.emitting = false)
+		if not smoke.tower: # The sea burns on.
+			tween.tween_callback(func(): smoke.emitting = false)
 	elif spec.speed == 0.0:
 		create_tween().tween_property(model, "scale:y", 0.45, 1.2).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 

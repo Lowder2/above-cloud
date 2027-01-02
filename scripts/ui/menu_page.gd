@@ -50,7 +50,18 @@ func _button(parent: Control, title: String, callback: Callable, width := 0, kin
 		AudioBank.play_ui("click")
 		callback.call())
 	parent.add_child(button)
+	if parent == back_actions or parent == next_actions:
+		_link_actions()
 	return button
+
+
+## Left and right step along the bottom row. On its own, the focus goes to whatever is nearest,
+## which can be an option far above instead of the button at the other end.
+func _link_actions() -> void:
+	var row := back_actions.get_children() + next_actions.get_children()
+	for i in range(1, row.size()):
+		row[i - 1].focus_neighbor_right = row[i - 1].get_path_to(row[i])
+		row[i].focus_neighbor_left = row[i].get_path_to(row[i - 1])
 
 
 ## A line of a list, such as the main menu. Pointing at it selects it.

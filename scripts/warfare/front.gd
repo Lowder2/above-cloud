@@ -30,6 +30,7 @@ const MAX_SMOKE := 14 # Burning wrecks at a time.
 const SMOKE_RANGE := 7000.0
 const MAX_WORKS := 160 # Abandoned earthworks that stay on the map.
 const MISS := 22.0 # Metres beside the target.
+const ESCORTED := 4 # One in this many land groups of a side has an anti-air gun.
 const CALLSIGNS := {
 	false: ["ANVIL", "HAMMER", "SABRE", "LANCER", "GRANITE", "BADGER", "WARDEN", "BULLDOG"],
 	true: ["KODIAK", "VOLGA", "SICKLE", "TUNDRA", "COBALT", "JACKAL", "ONYX", "VIPERA"],
@@ -263,14 +264,25 @@ func raise_group(kind: String, hostile: bool, at: Vector2, yaw: float) -> GROUP:
 	var group := GROUP.new(self, kind, hostile, "%s %d" % [names[number % names.size()], number / names.size() + 1])
 	var back := Vector2(sin(yaw), cos(yaw))
 	var gap: float = group.rules.get("gap", GROUP.COLUMN_GAP)
-	for i in group.rules.units.size():
+	var kinds: Array = group.rules.units + (["aa"] if _wants_escort(group) else [])
+	for i in kinds.size():
 		var spot: Vector2 = at + back * i * gap
 		if not map.is_open(spot, group.naval):
 			spot = at + back.orthogonal() * (i % 3 - 1) * 14.0
-		group.add(_raise(group.rules.units[i], hostile, spot, yaw))
+		group.add(_raise(kinds[i], hostile, spot, yaw))
 	groups.append(group)
 	group.settle(at, yaw)
 	return group
+
+
+## Whether its side has fewer anti-air guns on the move than it should. Most groups have none, so
+## that an attacker finds some to go for.
+func _wants_escort(group: GROUP) -> bool:
+	if group.naval:
+		return false
+	var others := groups.filter(func(other): return other.is_enemy == group.is_enemy and not other.fixed and not other.naval)
+	var escorted := others.filter(func(other): return other.units.any(func(unit): return unit.kind == "aa")).size()
+	return (escorted + 1) * ESCORTED <= others.size() + 1
 
 
 func _raise(kind: String, hostile: bool, at: Vector2, yaw: float) -> UNIT:

@@ -73,7 +73,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_update_order(jet)
 	if _sample_in <= 0.0:
 		_sample_in = _skill.reaction
-		drop_flares = skill != Skill.NOVICE and jet.missile_inbound()
+		drop_flares = jet.missile_inbound() # Even a Novice has a crew that looks out.
 	if _look_in <= 0.0:
 		_look_in = LOOK_TIME
 		_join_box(jet)

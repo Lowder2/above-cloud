@@ -22,6 +22,7 @@ extends RefCounted
 const DEFAULT := {"naval": false, "speed": 0.0, "turn": 0.5, "defense": "", "muzzles": [],
 	"arms": "", "hardness": "soft", "cover": Vector3.ONE, "worth": 0.0}
 
+## A missile does 3 points. Two destroy a tank, and one is enough for any other vehicle.
 const KINDS := {
 	"depot": {
 		"name": "DEPOT", "health": 12.0, "score": 400, "blast": 3.0,
@@ -62,12 +63,12 @@ const KINDS := {
 		"arms": "deck_gun", "hardness": "ship", "worth": 3.0,
 	},
 	"infantry": {
-		"name": "INFANTRY", "health": 4.0, "score": 100, "blast": 0.5,
+		"name": "INFANTRY", "health": 3.0, "score": 100, "blast": 0.5,
 		"size": Vector3(14.0, 2.0, 14.0), "hit_radius": 9.0, "half_length": 0.0, "speed": 4.0, "turn": 2.0,
 		"arms": "rockets", "worth": 1.5,
 	},
 	"howitzer": {
-		"name": "HOWITZER", "health": 4.0, "score": 250, "blast": 1.5,
+		"name": "HOWITZER", "health": 3.0, "score": 250, "blast": 1.5,
 		"size": Vector3(3.4, 3.2, 8.0), "hit_radius": 7.0, "half_length": 2.5, "speed": 10.0,
 		"arms": "howitzer", "worth": 1.5,
 	},
@@ -80,15 +81,15 @@ const KINDS := {
 	"bunker": {
 		"name": "BUNKER", "health": 16.0, "score": 500, "blast": 2.0,
 		"size": Vector3(15.0, 4.0, 13.0), "hit_radius": 9.0, "half_length": 3.0,
-		"arms": "bunker_gun", "hardness": "armor", "cover": Vector3(0.1, 0.5, 0.5), "worth": 5.0,
+		"arms": "bunker_gun", "hardness": "armor", "cover": Vector3(0.1, 0.5, 0.8), "worth": 5.0,
 	},
 	"trench": {
 		"name": "TRENCH", "health": 9.0, "score": 200, "blast": 0.9,
 		"size": Vector3(44.0, 1.8, 12.0), "hit_radius": 22.0, "half_length": 0.0,
-		"arms": "rockets", "cover": Vector3(0.5, 0.5, 0.5), "worth": 3.0,
+		"arms": "rockets", "cover": Vector3(0.5, 0.5, 0.8), "worth": 3.0,
 	},
 	"gun_pit": {
-		"name": "AA SITE", "health": 5.0, "score": 250, "blast": 1.3,
+		"name": "AA SITE", "health": 3.0, "score": 250, "blast": 1.3,
 		"size": Vector3(11.0, 3.0, 11.0), "hit_radius": 8.0, "half_length": 0.0,
 		"muzzles": [Vector3(-0.5, 4.0, -2.6), Vector3(0.5, 4.0, -2.6)], "defense": "flak", "worth": 1.0,
 	},
@@ -121,6 +122,18 @@ const DEFENSES := {
 	"flak": {"range": 1700.0, "delay": 1.2, "burst": 14, "interval": 0.08, "pause": 2.2, "spread": 0.016},
 	"deck_gun": {"range": 1500.0, "delay": 1.6, "burst": 8, "interval": 0.16, "pause": 2.2, "spread": 0.013},
 	"missiles": {"range": 3200.0, "delay": 2.5, "pause": 9.0},
+}
+
+## What is different in Endless Warfare when the jet is the player's. Many defenses stand close
+## together there, so each of them is a smaller danger: lots of tracers, few hits.
+##
+## turn    Share of its usual turn rate that a missile has.
+## most    How many guns, or launchers, may be after the player at a time. Those at a headquarters
+##         do not count, and have no such limit.
+const AGAINST_PLAYER := {
+	"flak": {"range": 1500.0, "delay": 2.5, "pause": 2.8, "spread": 0.045, "most": 2},
+	"deck_gun": {"range": 1350.0, "delay": 2.8, "pause": 2.8, "spread": 0.04, "most": 2},
+	"missiles": {"delay": 4.0, "pause": 16.0, "turn": 0.55, "most": 1},
 }
 
 ## Guns for surface targets. "versus" scales the damage by the hardness of the target, and
