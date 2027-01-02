@@ -313,6 +313,10 @@ func _units() -> void:
 	armor.state = armor.State.FIGHT
 	armor._line_up()
 	var tanks: Array = armor.units.filter(func(unit): return unit.kind == "tank").map(func(unit): return unit.goal.y)
+	var raised := 0
+	for slot in front.DUST_SLOTS:
+		raised += 1 if front._dust._data[slot * 20 + 17] > 0.0 else 0
+	_check("Vehicles on the march raise dust (%d puffs)" % raised, raised > 10 or world.battle._eye().distance_to(army.center) > front.DUST_RANGE)
 	_check("Armor attacks in a wedge", tanks[1] < tanks[0] - 10.0 and tanks[2] < tanks[3] - 10.0)
 
 
@@ -560,6 +564,11 @@ func _support() -> void:
 
 func _air() -> void:
 	await _load("farmland", {"air": "normal"})
+	_check("Every aircraft to choose at an airport is ready", AIRCRAFT.get_all().all(func(spec): return spec.get("ai_only", false) or world.battle._models.has(spec.id)))
+	var used: Node3D = world.battle.take_model("f14a", true)
+	used.set_team(1.0)
+	world.battle.return_model("f14a", used)
+	_check("The player gets no model in the colors of a team", used != world.battle.take_model("f14a", true))
 	var types: Array = SETUP.aircraft(world.setup)
 	_check("Every aircraft of the war is ready before the first one flies", types.size() > 3 and types.all(func(id): return world.battle._flocks.has(id) and world.battle._models.has(id)))
 	for side: bool in world.wings:
@@ -1272,8 +1281,30 @@ func _service() -> void:
 	screen.type_choice.chosen.emit(screen.type_choice.choices.find("A-10C"))
 	screen.weapon_choice.chosen.emit(1)
 	_check("The weapons are those of the chosen aircraft", screen.weapon_choice.text == "HYDRA 70 ROCKETS")
+	var other := RefCounted.new() # Somebody else on the runway.
+	airport._holders[maxi(airport.reserved(), 0)] = other
+	var fighters := []
+	for side: bool in [false, true]:
+		fighters.append(world._spawn_ai(PILOT.Skill.ACE, "mig29a" if side else "f15c", Transform3D(Basis.IDENTITY, airport.global_position + Vector3(2500.0 if side else 1500.0, 1500.0, 0.0)), side))
 	screen.go_button.pressed.emit()
+	await _step_until(func(): return landing._watching, 8.0)
+	await _step(SECOND)
+	var watch: Camera3D = landing._watch
+	_check("With the runway in use the player watches a fight nearby", landing._watching and watch.current and screen.darkness == 0.0 and screen._wait.visible and fighters.has(watch.subject)
+		and watch.is_position_in_frustum(watch.subject.current_position()))
+	var first: CharacterBody3D = watch.subject
+	watch.next()
+	_check("  can go on to another jet", watch.subject != first and fighters.has(watch.subject))
+	var before := watch.rotation.y
+	watch.look(Vector2(4000.0, 0.0))
+	await _step(2)
+	_check("  and look around", absf(angle_difference(before, watch.rotation.y)) > 0.3)
+	airport.release(other)
 	await _step_until(func(): return landing.state == landing.State.READY, 8.0)
+	_check("  until it is free", not landing._watching and not watch.current and not screen._wait.visible and world.hud.visible)
+	for fighter in fighters:
+		if is_instance_valid(fighter):
+			world.dismiss(fighter)
 	_check("The player goes on in it, with that weapon and full stocks", jet.aircraft_spec.id == "a10c" and jet.special.rules.code == "RKT" and jet.special.ammo == 560 and jet.health == jet.max_health
 		and jet.max_health == 30.0 and Settings.selected_aircraft == "a10c")
 	Input.action_press("throttle_up")

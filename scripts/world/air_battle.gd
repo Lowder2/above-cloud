@@ -224,9 +224,15 @@ func _leave_far(jet: CharacterBody3D) -> void:
 ## screen, since it takes up to half a second for each.
 func prepare(ids: Array) -> void:
 	for id: String in ids:
+		_flock(CATALOG.get_by_id(id))
+	stock(ids)
+
+
+## Keep a complete model of each of these at hand.
+func stock(ids: Array) -> void:
+	for id: String in ids:
 		var spec := CATALOG.get_by_id(id)
 		_kept.append(load(spec.model_path))
-		_flock(spec)
 		if not _models.get(id, []).is_empty():
 			continue
 		var spare := MODEL.new()
@@ -428,8 +434,12 @@ func shows_smoke(jet: CharacterBody3D, smoking: bool) -> bool:
 	return smoking or get_tree().get_node_count_in_group("damage_smoke") < MAX_SMOKE
 
 
-func take_model(id: String) -> Node3D:
+## The player needs a "plain" one, which no AI jet has used. Those carry the colors of a team.
+func take_model(id: String, plain := false) -> Node3D:
 	var spares: Array = _models.get(id, [])
+	if plain:
+		var index := spares.find_custom(func(model): return model._team < 0.0)
+		return spares.pop_at(index) if index >= 0 else null
 	return spares.pop_back() if not spares.is_empty() else null
 
 

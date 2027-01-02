@@ -29,6 +29,8 @@ var _page := PAGE.new()
 var _cover := ColorRect.new()
 var _work := Label.new()
 var _bar := ProgressBar.new()
+var _wait := VBoxContainer.new()
+var _wait_keys := Label.new()
 var _state_label: Label
 var _service := VBoxContainer.new()
 var _change := VBoxContainer.new()
@@ -46,6 +48,20 @@ func _ready() -> void:
 	layer = 24 # Below radio subtitles and the pause menu.
 	_build()
 	_page.hide()
+	_wait.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_wait.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_wait.offset_top = 56.0
+	_wait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var notice := Label.new()
+	notice.text = "RUNWAY IN USE, STAND BY"
+	notice.theme_type_variation = &"Heading"
+	for label: Label in [notice, _wait_keys]:
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_color_override("font_outline_color", STYLE.INK)
+		label.add_theme_constant_override("outline_size", 8)
+		_wait.add_child(label)
+	_wait.hide()
+	add_child(_wait)
 	_cover.color = STYLE.INK
 	_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -131,6 +147,12 @@ func is_open() -> bool:
 
 func take_focus() -> void:
 	(go_button if _change.visible else service_button).grab_focus.call_deferred()
+
+
+## Over the view of the fight, while another jet is on the runway.
+func show_wait(shown: bool) -> void:
+	_wait.visible = shown
+	_wait_keys.text = "Right stick: look around    Y: next jet" if Settings.active_pad >= 0 else "Mouse: look around    Tab: next jet"
 
 
 func show_work(text: String, share: float) -> void:

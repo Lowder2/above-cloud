@@ -4,6 +4,7 @@ extends Node
 ##   godot --path . --fixed-fps 30 res://tests/war_shots.tscn -- --map=farmland --war-seed=7 --after=150 --out=C:/some/folder
 ##
 ## "--airport" shows the airport at the headquarters, and the landing of the player step by step.
+## "--march" stops after a group on the march.
 ## "--menu" takes the two pages of the menu instead, and "--measure" reports how long frames take
 ## over the fighting. Run that alone and without --fixed-fps.
 
@@ -70,6 +71,14 @@ func _run() -> void:
 		var side := toward.cross(Vector3.UP)
 		await _shoot("fight%d_near" % i, group.center - toward * 130.0 + side * 60.0 + Vector3.UP * 55.0, group.center + toward * 120.0, 0.6)
 		await _shoot("fight%d" % i, group.center - toward * 700.0 + side * 250.0 + Vector3.UP * 420.0, group.center + toward * 500.0, 0.6)
+	var columns: Array = world.front.groups.filter(func(group): return group.state == 1 and not group.naval and group.units.size() > 4 and not group.units.any(func(unit): return unit.afloat))
+	if columns:
+		var column = columns[-1]
+		await _shoot("march", column.center + Vector3(-260, 150, 260), column.center, 6.0)
+		await _shoot("march_far", column.center + Vector3(-1500, 900, 1500), column.center, 3.0)
+	if "--march" in OS.get_cmdline_user_args():
+		get_tree().quit()
+		return
 	var ships: Array = world.front.groups.filter(func(group): return group.naval and not group.fixed)
 	if ships:
 		await _shoot("fleet", ships[0].center + Vector3(260, 70, 260), ships[0].center)
@@ -111,6 +120,7 @@ func _measure() -> void:
 		last = now
 	var mean := 20000.0 / times.size()
 	times.sort()
+	print("VIDEO MEMORY %d MB" % (Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0))
 	print("MEASURED %d units, %d fights: %.1f ms a frame (%d FPS), 99%% under %.1f ms, slowest physics step of a second %.1f ms, %.0f of 60 steps a second, %d draw calls" % [world.front.units.size(), fights.size(),
 		mean, 1000.0 / mean, times[int(times.size() * 0.99)], physics / times.size(), (Engine.get_physics_frames() - ticks) / 20.0, calls / times.size()])
 	get_tree().quit()
@@ -180,6 +190,16 @@ func _take_airport() -> void:
 	while landing.state != landing.State.WORKING or landing.time < 2.0:
 		await get_tree().physics_frame
 	await _save("land_work")
+	var holder := RefCounted.new()
+	airport._holders[maxi(airport.reserved(), 0)] = holder
+	while not landing._watching:
+		await get_tree().physics_frame
+	for shot in 3:
+		for i in 150:
+			await get_tree().physics_frame
+		await _save("land_wait%d" % shot)
+		landing._watch.next()
+	airport.release(holder)
 	while landing.state != landing.State.READY or landing.time < 1.5:
 		await get_tree().physics_frame
 	await _save("land_ready")
