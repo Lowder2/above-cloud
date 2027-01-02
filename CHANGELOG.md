@@ -86,6 +86,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - AI jets do half damage to each other, so their fights last longer. Ground and naval units still take full damage.
 - AI jets lock you and launch missiles in 30% less time.
 - AI jets fly straight and do nothing for 1.5 seconds at most between attacks, where it was up to 3.
+- AI jets stay near the ground for 2 seconds at most in a low pass, where it was up to 12.
 - **AI missiles are launched from afar**, never closer than 900 m to any target for jets and 1500 m for ground launchers, which leaves you time to dodge. Only Devils fire from any distance. Your own missiles have no such limit.
 - **Explosions** of aircraft and missiles are more than twice as large.
 - The radar takes far less time to draw, which matters most in large battles.

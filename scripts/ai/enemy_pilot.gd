@@ -24,7 +24,7 @@ enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE, OVERSHOOT, SLOW 
 ## "brake" is the chance to slow almost to a stall instead, rolled when the pilot does not dodge.
 ## "break_off" is how many seconds an enemy turns away after its last attack.
 ## "acts" holds the odds of each preset move and "act_gap" the seconds between them.
-## "rolls" is the most full rolls in a row. "low_height" and "low_time" shape a low pass.
+## "rolls" is the most full rolls in a row. "low_height" is that of a low pass.
 ## "aim" is how far the cannon leads a target that crosses the nose.
 ## "stunts" are the seconds between two maneuvers of stunts.gd, for pilots who know them.
 ## "missile_min" is how close they still fire missiles, AI_MIN_RANGE in missile.gd without it.
@@ -36,7 +36,7 @@ const PROFILES := {
 		"missile_delay": 4.5, "salvo_gap": 12.0,
 		"gun_range": 420.0, "burst": 0.12, "gun_pause": 6.5, "aim": 0.0,
 		"brake": 0.6, "brake_hold": 2.0, "act_gap": Vector2(8.0, 14.0),
-		"rolls": 1, "low_height": 140.0, "low_time": Vector2(4.0, 6.0),
+		"rolls": 1, "low_height": 140.0,
 		"acts": {Act.CRUISE: 4.0, Act.ROLL: 3.0, Act.SPRINT: 2.0, Act.CLIMB: 1.5, Act.DIVE: 1.0, Act.LOW: 1.0},
 	},
 	Skill.PILOT: {
@@ -46,7 +46,7 @@ const PROFILES := {
 		"missile_delay": 1.85, "salvo_gap": 6.5,
 		"gun_range": 790.0, "burst": 0.32, "gun_pause": 1.25, "aim": 0.34,
 		"brake": 0.25, "brake_hold": 1.0, "act_gap": Vector2(14.0, 24.0),
-		"rolls": 2, "low_height": 95.0, "low_time": Vector2(6.0, 9.0),
+		"rolls": 2, "low_height": 95.0,
 		"acts": {Act.CRUISE: 1.5, Act.ROLL: 2.0, Act.SPRINT: 2.0, Act.CLIMB: 2.5, Act.DIVE: 2.0, Act.LOW: 2.0},
 	},
 	# Halfway between a Pilot and an Ace.
@@ -57,7 +57,7 @@ const PROFILES := {
 		"missile_delay": 1.35, "salvo_gap": 5.6,
 		"gun_range": 830.0, "burst": 0.35, "gun_pause": 1.05, "aim": 0.36,
 		"brake": 0.28, "brake_hold": 0.8, "act_gap": Vector2(16.0, 27.0),
-		"rolls": 2, "low_height": 78.0, "low_time": Vector2(7.0, 10.5),
+		"rolls": 2, "low_height": 78.0,
 		"acts": {Act.CRUISE: 1.0, Act.ROLL: 2.0, Act.SPRINT: 1.75, Act.CLIMB: 2.75, Act.DIVE: 2.5, Act.LOW: 2.5},
 	},
 	Skill.ACE: {
@@ -67,7 +67,7 @@ const PROFILES := {
 		"missile_delay": 0.85, "salvo_gap": 4.8,
 		"gun_range": 875.0, "burst": 0.38, "gun_pause": 0.90, "aim": 0.38,
 		"brake": 0.3, "brake_hold": 0.6, "act_gap": Vector2(18.0, 30.0),
-		"rolls": 2, "low_height": 60.0, "low_time": Vector2(8.0, 12.0),
+		"rolls": 2, "low_height": 60.0,
 		"acts": {Act.CRUISE: 0.5, Act.ROLL: 2.0, Act.SPRINT: 1.5, Act.CLIMB: 3.0, Act.DIVE: 3.0, Act.LOW: 3.0},
 	},
 	# An Ace with every number 5% better. What sets a Devil apart are its stunts, and missiles
@@ -79,7 +79,7 @@ const PROFILES := {
 		"missile_delay": 0.81, "salvo_gap": 4.56, "missile_min": 0.0,
 		"gun_range": 919.0, "burst": 0.40, "gun_pause": 0.855, "aim": 0.40,
 		"brake": 0.0, "brake_hold": 0.6, "act_gap": Vector2(18.0, 30.0),
-		"rolls": 3, "low_height": 57.0, "low_time": Vector2(8.0, 12.0),
+		"rolls": 3, "low_height": 57.0,
 		"acts": {Act.ROLL: 2.0, Act.SPRINT: 1.0, Act.CLIMB: 3.0, Act.DIVE: 3.0, Act.LOW: 3.0},
 		"stunts": Vector2(3.5, 7.0),
 	},
@@ -92,6 +92,8 @@ const DIVE_ROOM := 700.0 # Needed above the highest summit around.
 const CLIMB_AHEAD := 3000.0 # Metres ahead that a pilot on the way somewhere looks for high ground.
 const SPRINT_TIME := Vector2(5.0, 8.0)
 const CRUISE_TIME := Vector2(1.0, 1.5)
+const LOW_TIME := Vector2(1.0, 2.0) # Near the ground. The way down comes on top...
+const LOW_REACHED := 1.5 # ...and ends this close to it, in shares of "low_height".
 const BRAKE_LIMIT := 7.0 # Seconds to slow down before giving up.
 const STALL_MARGIN := 17.0 # The nose starts to drop below this.
 const OBSTACLE_WARNING := 5.0 # Seconds. Objects rise more steeply than hills.
@@ -865,7 +867,7 @@ func _performing(jet: CharacterBody3D, delta: float) -> bool:
 		_act_lead -= delta
 	elif act == Act.DIVE and jet.global_basis.z.y < 0.35:
 		pass # Timed from when the nose is down, since the jet rolls onto its back first.
-	elif act != Act.LOW or jet.global_position.y < _floor_below(jet) + _skill.low_height * 2.0:
+	elif act != Act.LOW or jet.global_position.y < _floor_below(jet) + _skill.low_height * LOW_REACHED:
 		# A low pass is timed from the bottom of its descent.
 		_act_left -= delta
 	if act == Act.BRAKE and jet.speed < _slow_speed(jet) + 10.0:
@@ -892,7 +894,7 @@ func _begin_act(jet: CharacterBody3D, choice: Act) -> void:
 			# Allow a moment for the roll to build up.
 			_act_left = randi_range(1, _skill.rolls) * TAU / jet.aircraft_spec.flight_profile.roll_rate + 0.3
 		Act.LOW:
-			_act_left = _between(_skill.low_time)
+			_act_left = _between(LOW_TIME)
 		Act.SPRINT:
 			_act_left = _between(SPRINT_TIME)
 			# Leave the fight behind, or blow straight through it when it lies ahead.
@@ -1149,7 +1151,8 @@ func _engage(jet: CharacterBody3D, delta: float) -> void:
 	if _may_launch(jet) and jet.targeting.has_firing_lock():
 		_lock_time += delta
 		var delay: float = _skill.missile_delay * (STRIKE_AIM if _strikes_surface() else 1.0) * jet.targeting.lock_pace()
-		if _lock_time >= delay and _salvo_left <= 0.0 and jet.launcher.can_fire():
+		# The last burst may still be going on, but nothing new starts.
+		if _attacks_left > 0 and _lock_time >= delay and _salvo_left <= 0.0 and jet.launcher.can_fire():
 			fire_missile = true
 			_salvo_left = _skill.salvo_gap
 			_lock_time = 0.0
@@ -1160,7 +1163,7 @@ func _engage(jet: CharacterBody3D, delta: float) -> void:
 	var forward := -jet.global_basis.z
 	var aligned := forward.dot(offset) > 0.0 and forward.cross(offset).length() < ALIGNED
 	if distance < _skill.gun_range and aligned:
-		if _pause_left <= 0.0:
+		if _attacks_left > 0 and _pause_left <= 0.0:
 			_burst_left = _skill.burst
 			_pause_left = _burst_left + _skill.gun_pause
 			_count_attack(jet)

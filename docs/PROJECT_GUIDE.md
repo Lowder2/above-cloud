@@ -121,7 +121,7 @@ Between attacks, pilots of every rank fly a preset move for spectacle. They hold
 | Climb | Flies straight, then pulls up hard for 3–5 s | 12% | 21% | 22% | 23% | 25% |
 | Dive | Flies straight, then plunges for 3–5 s and levels off | 8% | 17% | 20% | 23% | 25% |
 | Roll | Corkscrews through one full roll. Better ranks may do two, and Devils three | 24% | 17% | 16% | 15% | 17% |
-| Low pass | Drops to follow the terrain | 8%, 140 m up for 4–6 s | 17%, 95 m up for 6–9 s | 20%, 78 m up for 7–10.5 s | 23%, 60 m up for 8–12 s | 25%, 57 m up for 8–12 s |
+| Low pass | Drops to the ground and follows it for 1–2 s | 8%, 140 m up | 17%, 95 m up | 20%, 78 m up | 23%, 60 m up | 25%, 57 m up |
 | Sprint | Leaves the dogfight on full afterburner for 5–8 s | 16% | 17% | 14% | 12% | 8% |
 | Cruise | Flies straight and does nothing for 1–1.5 s | 32% | 12% | 8% | 4% | Never |
 | Time between moves | | 8–14 s | 14–24 s | 16–27 s | 18–30 s | 18–30 s |
