@@ -47,6 +47,7 @@ func _start_mode() -> void:
 	for id: String in BATTLEGROUND.MAPS:
 		if stage.resource_path == BATTLEGROUND.MAPS[id].stage:
 			_map = id
+	battle.prepare(SETUP.aircraft(setup))
 	front = FRONT.new()
 	front.setup(self)
 	add_child(front)

@@ -69,6 +69,7 @@ var _tick := 0
 var _swaps: Array[CharacterBody3D] = []
 var _flocks := {} # Aircraft ID to Batch.
 var _models := {} # Spare full models by aircraft ID.
+var _kept: Array[Resource] = [] # Files of prepared aircraft, which would otherwise be loaded again.
 var _missiles: Array[FarMissile] = []
 var _missile_batch: Batch
 var _blasts: Batch
@@ -217,6 +218,22 @@ func _leave_far(jet: CharacterBody3D) -> void:
 	_flock(jet.aircraft_spec).release(jet.far_slot)
 	jet.far_slot = -1
 	far.erase(jet)
+
+
+## Build what the first jet of each type needs, both near and far. Call this behind the loading
+## screen, since it takes up to half a second for each.
+func prepare(ids: Array) -> void:
+	for id: String in ids:
+		var spec := CATALOG.get_by_id(id)
+		_kept.append(load(spec.model_path))
+		_flock(spec)
+		if not _models.get(id, []).is_empty():
+			continue
+		var spare := MODEL.new()
+		spare.configure(spec)
+		add_child(spare) # It is built when it enters the tree.
+		remove_child(spare)
+		return_model(id, spare)
 
 
 func _flock(spec: Dictionary) -> Batch:

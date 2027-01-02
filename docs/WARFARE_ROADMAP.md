@@ -4,8 +4,8 @@ Small phases, each one playable and testable by itself. The goal: a simulated wa
 
 | Phase | What changes | Main files | Cost per frame |
 | --- | --- | --- | --- |
-| 1. Formations (built, to be played) | Staggered files on the march, a wedge for attacking armor, faster ground units | `war_group.gd` | None |
-| 2. Stutter | Build the distant model of every aircraft while loading. Now it happens when a type first joins the war, and stops the game for 130 to 450 ms | `endless_warfare.gd`, `_flock()` in `air_battle.gd` | Saves the worst spikes |
+| 1. Formations (built) | Staggered files on the march, a wedge for attacking armor, faster ground units | `war_group.gd` | None |
+| 2. Stutter (built) | Every aircraft type is built while loading. Before, the game stopped for 80 to 450 ms when a type first joined the war | `endless_warfare.gd`, `prepare()` in `air_battle.gd` | Removes the worst spikes |
 | 3. Dust | Dust behind moving vehicles, in one batch drawn by the GPU | `front.gd`, a new shader | Small |
 | 4. Artillery | Glowing shells of howitzers and destroyers in a high arc, with bursts of earth | `front.gd`, `war_shell.gdshader` | Small |
 | 5. Flak | Black puffs around AI jets over a fought-for sector. Only for show, no damage | `air_defense.gd`, `front.gd` | Small |
@@ -14,7 +14,7 @@ Small phases, each one playable and testable by itself. The goal: a simulated wa
 | 8. Twist and finale | One big event in the middle of an operation, and both sides going all in at the last headquarters | `commander.gd`, `endless_warfare.gd` | Small, if jets are moved and not added |
 | 9. Debrief | Kills, sectors, calls answered and Aces downed after each operation | `endless_warfare.gd`, a UI page | None |
 
-Moving and fighting of the ground army is cheap: with huge armies (512 units) it took 0.5 ms of a 7.6 ms physics step. The anti-air guns and launchers run apart from that, and may cost 2 ms or more. In one rough comparison the step went from 11.7 to 9.3 ms with them off. Measure that properly in phase 2.
+Moving and fighting of the ground army is cheap: with huge armies (512 units) it took 0.5 ms of a 7.6 ms physics step. The anti-air guns and launchers add 0.4 ms. The jets take most of the rest.
 
 ## Already in the game
 
