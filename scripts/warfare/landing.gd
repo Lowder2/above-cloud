@@ -28,6 +28,11 @@ const TOUCH_HEIGHT := 1.0
 const HARDEST := 30.0 # Metres per second downward.
 const LEVEL := 0.82 # Cosine of the steepest bank.
 const ALONG := 0.86 # And of the angle to the runway. Either direction will do.
+## The cockpit asks for the gear this close to the field and this low over it, and warns of a descent
+## that is nearly too hard, and of one that will miss the runway, this many seconds before the ground.
+const GEAR_CHECK := Vector2(4500.0, 500.0)
+const SINK_WARNING := 22.0
+const LAST_CHANCE := 4.0
 const FADE_WAIT := 0.8 # Seconds on the runway before the view fades.
 const FADE := 0.9
 const WORK_TIME := 2.2
@@ -224,7 +229,7 @@ func toggle_gear() -> String:
 		elif state == State.DEPARTING:
 			_let_go()
 		return ""
-	var refusal := gear_refusal()
+	var refusal := gear_refusal(true)
 	if refusal:
 		AudioBank.play_ui("beep", 0.0, -8.0)
 		world.hud.show_message(refusal, 2.5)
@@ -235,12 +240,18 @@ func toggle_gear() -> String:
 
 
 ## Why the gear has to stay up for now, or nothing.
-func gear_refusal() -> String:
+func gear_refusal(announce := false) -> String:
 	if state != State.CLEARED:
+		if announce:
+			world.hud.cockpit_feedback.post("gear_locked")
 		return "GEAR LOCKED\nREQUEST LANDING FIRST"
 	if jet.global_position.distance_to(airport.global_position) > GEAR_RANGE:
+		if announce:
+			world.hud.cockpit_feedback.post("gear_locked")
 		return "GEAR LOCKED\nTOO FAR FROM THE AIRFIELD"
 	if jet.speed > jet.GEAR_SPEED + 0.5:
+		if announce:
+			world.hud.cockpit_feedback.post("reduce_speed")
 		return "GEAR LOCKED\nSLOW DOWN TO 800 KM/H"
 	return ""
 
@@ -259,6 +270,7 @@ func step(delta: float) -> void:
 	match state:
 		State.WAITING:
 			if _is_closed():
+				world.hud.cockpit_feedback.post("wave_off")
 				cancel("The enemy is at the field. We are closed, land somewhere else.")
 			else:
 				_ask()
@@ -292,7 +304,9 @@ func _come_in() -> void:
 	if absf(here.z) > PLAN.RUNWAY_END * 0.6:
 		side = signf(here.z)
 	var distance: float = here.length()
+	_warn(here)
 	if _is_closed():
+		world.hud.cockpit_feedback.post("wave_off")
 		cancel("The enemy is at the field. Break off and land somewhere else.")
 	elif time > CLEARANCE_TIME and not jet.gear_down:
 		cancel("You did not show up, so we need the runway back. Call again when you are close.")
@@ -302,15 +316,45 @@ func _come_in() -> void:
 		_touch_down()
 
 
+## What the cockpit says on the way down.
+func _warn(here: Vector3) -> void:
+	var voice: Node = world.hud.cockpit_feedback
+	var way: Vector3 = jet.velocity * airport.global_basis
+	if not jet.gear_down:
+		if here.length() < GEAR_CHECK.x and here.y < GEAR_CHECK.y and here.z * way.z < 0.0 and _is_along():
+			voice.post("check_gear")
+		return
+	if way.y > -1.0 or here.y > GEAR_CHECK.y or here.length() > GEAR_CHECK.x:
+		return
+	var left: float = (here.y + jet.model.wheel_height()) / -way.y
+	var spot := here + way * left
+	if left < LAST_CHANCE and not (_is_over_runway(spot.x) and absf(spot.z) < PLAN.TAXIWAY_END and _is_along() and _is_level()):
+		voice.post("wave_off")
+	elif way.y < -SINK_WARNING and left < LAST_CHANCE * 2.0:
+		voice.post("sink_rate")
+
+
+func _is_over_runway(x: float) -> bool:
+	for i: int in airport.runways:
+		if absf(x - PLAN.runway_x(airport.runways, i)) < PLAN.RUNWAY_HALF + RUNWAY_MARGIN:
+			return true
+	return false
+
+
+func _is_along() -> bool:
+	var heading: Vector3 = (-jet.global_basis.z * Vector3(1.0, 0.0, 1.0)).normalized()
+	return absf(heading.dot(airport.global_basis.z)) > ALONG
+
+
+func _is_level() -> bool:
+	return jet.global_basis.y.y > LEVEL
+
+
 ## Whether the wheels meet a runway in a way they can take.
 func _touches(here: Vector3) -> bool:
 	if here.y + jet.model.wheel_height() > TOUCH_HEIGHT or here.y < 0.0 or absf(here.z) > PLAN.TAXIWAY_END:
 		return false
-	var on_runway := false
-	for i: int in airport.runways:
-		on_runway = on_runway or absf(here.x - PLAN.runway_x(airport.runways, i)) < PLAN.RUNWAY_HALF + RUNWAY_MARGIN
-	var heading: Vector3 = (-jet.global_basis.z * Vector3(1.0, 0.0, 1.0)).normalized()
-	return on_runway and -jet.velocity.y < HARDEST and jet.global_basis.y.y > LEVEL and absf(heading.dot(airport.global_basis.z)) > ALONG
+	return _is_over_runway(here.x) and -jet.velocity.y < HARDEST and _is_level() and _is_along()
 
 
 func _touch_down() -> void:

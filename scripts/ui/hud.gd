@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Heading-up flight instruments, targeting, stores and airframe status.
 
 const AIRFRAME_ICON := preload("res://scripts/ui/airframe_icon.gd")
+const COCKPIT_FEEDBACK := preload("res://scripts/ui/cockpit_feedback.gd")
 const AREA_MAP := preload("res://scripts/ui/area_map.gd")
 const MISSILE := preload("res://scripts/weapons/missile.gd")
 const OBJECTIVE := preload("res://scripts/missions/objective.gd")
@@ -51,9 +52,13 @@ const SPECIAL_DIAMOND := 23.0 # Around a target of the special weapon.
 const GUARD_BAR := Vector2(220.0, 9.0)
 const GUARD_FLASH := 0.7 # Seconds after a hit.
 
+const MISSILE_ALARM_DB := 8.0 # The recording is quiet.
+const MISSILE_ALARM_DUCK := -7.0 # While the cockpit voice speaks.
+
 @export var jet: Node3D
 
 var canvas: Control
+var cockpit_feedback := COCKPIT_FEEDBACK.new()
 var _glass := Control.new() # Holds the whole display so a fault affects it as one picture.
 var _fault := ShaderMaterial.new()
 var _glitch := 0.0
@@ -134,12 +139,14 @@ func _ready() -> void:
 	camera = jet.get_node("CameraRig")
 	_missile_alarm = AudioStreamPlayer.new()
 	_missile_alarm.bus = &"SFX"
-	_missile_alarm.stream = AudioBank.stream("missile_warning")
+	_missile_alarm.stream = AudioBank.looped("cockpit/tones/inbound_pips")
 	add_child(_missile_alarm)
 	jet.launcher.missile_result.connect(_show_missile_result)
 	jet.gun.ammo_changed.connect(_kick_gun_sight)
 	jet.weapon_switched.connect(func(): _switch_time = SWITCH_TIME)
 	_last_health = jet.health
+	cockpit_feedback.name = "CockpitFeedback"
+	add_child(cockpit_feedback)
 
 
 func _show_missile_result(hit: bool) -> void:
@@ -164,6 +171,7 @@ func _physics_process(_delta: float) -> void:
 			_missile_alarm.play()
 		else:
 			_missile_alarm.stop()
+	_missile_alarm.volume_db = MISSILE_ALARM_DB + (MISSILE_ALARM_DUCK if cockpit_feedback.is_speaking() else 0.0)
 	if jet.health < _last_health:
 		_damage_flash = 0.45
 		_upset_display(_last_health - jet.health >= MISSILE.DAMAGE)
@@ -992,10 +1000,14 @@ func _draw_warnings(view: Vector2) -> void:
 		warnings.append("OUT OF BOUNDS - TURN BACK")
 	if jet.too_high:
 		warnings.append("CEILING")
-	if (jet.stalling or jet.speed < (70.0 if jet.gear_down else 100.0)) and not jet.dead and not jet.run:
+	if jet.stalling:
 		warnings.append("STALL")
-	if jet.get_altitude_m() < 170.0 and not jet.dead and not jet.gear_down:
+	elif cockpit_feedback.low_speed:
+		warnings.append("LOW SPEED")
+	if cockpit_feedback.pull_up:
 		warnings.append("PULL UP")
+	elif cockpit_feedback.terrain:
+		warnings.append("TERRAIN")
 	var y := c.y
 	for warning in warnings:
 		_text(Vector2(c.x - 250.0, y), warning, 17, Color(RED, flashing), HORIZONTAL_ALIGNMENT_CENTER, 500.0)

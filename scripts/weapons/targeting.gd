@@ -28,7 +28,9 @@ var lock_strength := 0.0
 var _scan_timer := 0.0
 var _beep_timer := 0.0
 var _locked := false
+var _ready_heard := false # The player has been told of this lock.
 var _tone: AudioStreamPlayer
+var _ready_tone: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -39,9 +41,15 @@ func _ready() -> void:
 		return
 	_tone = AudioStreamPlayer.new()
 	_tone.bus = &"SFX"
-	_tone.stream = AudioBank.stream("beep")
-	_tone.volume_db = -18.0
+	_tone.stream = AudioBank.stream("cockpit/tones/seeker_tick")
+	_tone.volume_db = -5.0
+	_tone.max_polyphony = 2 # A tick lasts longer than the gap between two.
 	add_child(_tone)
+	_ready_tone = AudioStreamPlayer.new()
+	_ready_tone.bus = &"SFX"
+	_ready_tone.stream = AudioBank.stream("cockpit/tones/seeker_ready")
+	_ready_tone.volume_db = -2.0
+	add_child(_ready_tone)
 
 
 func _physics_process(delta: float) -> void:
@@ -93,9 +101,16 @@ func _physics_process(delta: float) -> void:
 			_locked = false
 
 
-## The tone of a lock that builds up from 0 to 1. Also used by the special weapon.
+## The ticks of a lock that builds up from 0 to 1, and the tone that confirms it. Also used by the
+## special weapon.
 func beep(level: float, delta: float) -> void:
 	_beep_timer -= delta
+	if level < 1.0:
+		_ready_heard = false
+	elif not _ready_heard:
+		_ready_heard = true
+		_beep_timer = 0.6
+		_ready_tone.play()
 	if _beep_timer <= 0.0:
 		_beep_timer = 0.1 if level < 1.0 else 0.34
 		_tone.pitch_scale = 0.8 + level * 0.9
