@@ -339,7 +339,7 @@ func _mount_model(spec: Dictionary) -> void:
 		if old_model != null:
 			remove_child(old_model)
 			old_model.queue_free()
-		var glb_wrapper: Node3D = battle.take_model(spec.id) if battle else null
+		var glb_wrapper: Node3D = battle.take_model(spec.id, pilot == null) if battle else null
 		if glb_wrapper == null:
 			glb_wrapper = GLB_JET_MODEL.new()
 			glb_wrapper.configure(spec)

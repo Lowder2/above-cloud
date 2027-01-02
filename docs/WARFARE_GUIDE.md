@@ -51,7 +51,7 @@ This guide holds the rules, how the code is put together, and [what comes next](
 
 One in four land groups of each side also has an anti-air gun (`ESCORTED` in [front.gd](../scripts/warfare/front.gd)). When it is lost, the next new group gets one.
 
-Groups march in two staggered files. In a fight they spread out in a line, and armor that attacks forms a wedge.
+Groups march in two staggered files. In a fight they spread out in a line, and armor that attacks forms a wedge. Vehicles raise dust on the move, or powder on snow, which shows from up to 7 km away.
 
 ### Air defenses
 
@@ -143,7 +143,7 @@ The radio tells you when Aces or Devils take off on either side.
 Each headquarters has an airport, and each side has a second one as far from all the others as the land allows, at a base, factory or strongpoint (`_place_airfields()` in [war_map.gd](../scripts/warfare/war_map.gd)). On a map without land, only the harbors have one. An airport has **one to four runways**, a row of hangars, an apron and a tower. On land the ground is leveled for it, with fewer runways where the land is too steep. At sea it floats. It belongs to whoever holds its sector, and is closed while the enemy is there.
 
 - **AI jets** roll out of a hangar, taxi, wait for a free runway and take off. Others land, roll out and taxi into a hangar. While you are near, visitors keep the place busy. Jets on the ground can be shot, by either side.
-- **Your runway:** with two or more runways, the last one is kept free for you. A single one is shared, so you may have to wait for the jet on it. You are next after that.
+- **Your runway:** with two or more runways, the last one is kept free for you. A single one is shared, so you may have to wait for the jet on it. You are next after that. While you wait on the ground, a camera over the airport follows the nearest dogfight. Look around with the mouse or the right stick, and tap **Tab** or **Y** for another jet.
 
 ### Landing
 

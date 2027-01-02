@@ -19,6 +19,7 @@ const PLAN := preload("res://scripts/warfare/airfield_plan.gd")
 const SCREEN := preload("res://scripts/ui/service_screen.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const RADIO := preload("res://scripts/missions/radio.gd")
+const FIGHT_CAMERA := preload("res://scripts/warfare/fight_camera.gd")
 
 const GEAR_RANGE := 8000.0 # Of the airport, to lower the gear.
 const LOST_RANGE := 13000.0 # Whoever flies this far away with the gear down has changed their mind.
@@ -36,6 +37,7 @@ const LAST_CHANCE := 4.0
 const FADE_WAIT := 0.8 # Seconds on the runway before the view fades.
 const FADE := 0.9
 const WORK_TIME := 2.2
+const CUT := 0.35 # Seconds to fade to the fight that the player watches during a wait, and back.
 ## The gear comes up by itself this many seconds after the take-off, once the jet is this much faster
 ## than it has to be without its flaps, and at the latest after the second time.
 const GEAR_UP := Vector2(1.8, 7.0)
@@ -117,6 +119,8 @@ var hint := ""
 var screen := SCREEN.new()
 
 var _camera := Camera3D.new()
+var _watch := FIGHT_CAMERA.new()
+var _watching := false
 var _hint_left := 0.0
 var _hint_in := FIRST_HINT
 var _introduced := false
@@ -140,10 +144,23 @@ func _ready() -> void:
 	_camera.near = 0.2
 	_camera.fov = 48.0
 	add_child(_camera)
+	_watch.far = _camera.far
+	_watch.near = _camera.near
+	_watch.battle = world.battle
+	add_child(_watch)
 	world.pause_menu.resumed.connect(func():
 		if state == State.PARKED:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			screen.take_focus())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not _watching:
+		return
+	if event is InputEventMouseMotion:
+		_watch.look(event.relative)
+	elif event.is_action_pressed("target_cam"):
+		_watch.next()
 
 
 ## Whether the jet is on the ground or about to leave it, where the player cannot do anything else.
@@ -442,7 +459,10 @@ func _on_chosen(aircraft_id: String, special: int) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-func _work(_delta: float) -> void:
+func _work(delta: float) -> void:
+	if _watching:
+		_wait_for_runway(delta)
+		return
 	screen.darkness = clampf(time / FADE, 0.0, 1.0)
 	var done := (time - FADE) / WORK_TIME
 	if done < 0.0:
@@ -465,9 +485,30 @@ func _work(_delta: float) -> void:
 		return
 	runway = airport.claim_for_player()
 	if runway < 0:
-		screen.show_work("RUNWAY IN USE, STAND BY", 1.0)
+		_watching = true
+		screen.show_work("", 0.0)
+		screen.show_wait(true)
+		_watch.start(airport.to_global(PLAN.STAND + Vector3(PLAN.first_runway(airport.runways), 0.0, 0.0)))
+		_settle_view()
 		return
 	_line_up()
+
+
+## Another jet is on the runway. The player watches the fight nearby until it is free.
+func _wait_for_runway(delta: float) -> void:
+	_watch.step(delta)
+	if runway < 0:
+		runway = airport.claim_for_player()
+	screen.darkness = move_toward(screen.darkness, 0.0 if runway < 0 else 1.0, delta / CUT)
+	if runway >= 0 and screen.darkness == 1.0:
+		_stop_watching()
+		_line_up()
+
+
+func _stop_watching() -> void:
+	_watching = false
+	_watch.stop()
+	screen.show_wait(false)
 
 
 func _line_up() -> void:
@@ -505,6 +546,7 @@ func reset() -> void:
 	if is_busy():
 		jet.run = null
 		jet.invulnerable = 0.0
+		_stop_watching()
 		screen.close()
 		screen.show_work("", 0.0)
 		screen.darkness = 0.0

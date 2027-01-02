@@ -28,6 +28,14 @@ const SHOWN_RANGE := 11000.0 # From the view. Shots farther away are only worked
 const HEARD_RANGE := 2600.0
 const MAX_SMOKE := 14 # Burning wrecks at a time.
 const SMOKE_RANGE := 7000.0
+const DUST_SLOTS := 1024
+const DUST_LIFE := 10.0 # Matches war_dust.gdshader.
+const DUST_RANGE := 7000.0 # From the view.
+const DUST_NEAR := 3000.0 # Vehicles farther away raise half as many puffs, but larger ones.
+const DUST_TIME := 0.5 # Seconds between two puffs of a vehicle.
+const DUST_SIZE := 18.0
+const DIRT := Color(0.80, 0.71, 0.56)
+const POWDER := Color(0.93, 0.96, 1.0)
 const MAX_WORKS := 160 # Abandoned earthworks that stay on the map.
 const MISS := 22.0 # Metres beside the target.
 const ESCORTED := 4 # One in this many land groups of a side has an anti-air gun.
@@ -52,6 +60,8 @@ var losses := {false: 0, true: 0}
 var _batches := {} # Look to AIR_BATTLE.Batch.
 var _shells: AIR_BATTLE.Batch
 var _blasts: AIR_BATTLE.Batch
+var _dust: AIR_BATTLE.Batch
+var _next_dust := 0
 var _next_shell := 0
 var _next_blast := 0
 var _flying: Array[Dictionary] = [] # Shells on their way, with what they will do.
@@ -77,6 +87,8 @@ func _ready() -> void:
 	add_child(_shells.node)
 	_blasts = AIR_BATTLE.Batch.new(battle._blast_mesh(), BLAST_SLOTS)
 	add_child(_blasts.node)
+	_dust = AIR_BATTLE.Batch.new(_dust_mesh(), DUST_SLOTS)
+	add_child(_dust.node)
 	for kind: String in CATALOG.KINDS:
 		_batch(kind)
 
@@ -349,6 +361,7 @@ func _physics_process(_delta: float) -> void:
 		batch.upload(battle.now)
 	_shells.upload(battle.now)
 	_blasts.upload(battle.now)
+	_dust.upload(battle.now)
 
 
 # --- Shooting ---
@@ -438,6 +451,27 @@ func abandon_works(look: String, slot: int) -> void:
 	if _works.size() > MAX_WORKS:
 		var oldest: Array = _works.pop_front()
 		release_slot(oldest[0], oldest[1])
+
+
+## One puff behind a vehicle on the move. The oldest makes room for it. Returns the seconds until the
+## vehicle should raise the next one.
+func raise_dust(at: Vector3) -> float:
+	var gap: float = battle._eye().distance_to(at)
+	if gap > DUST_RANGE:
+		return DUST_TIME * 2.0
+	var far := gap > DUST_NEAR
+	var tint := POWDER if at.y > terrain.stage.snow_line + terrain.stage.snow_blend * 0.5 else DIRT
+	_next_dust = (_next_dust + 1) % DUST_SLOTS
+	_dust.write(_next_dust, Transform3D(Basis.IDENTITY, at), tint.srgb_to_linear(),
+		Color(battle.now, DUST_SIZE * (1.5 if far else 1.0) * _rng.randf_range(0.8, 1.2), _rng.randf(), 0.0))
+	return DUST_TIME * (2.0 if far else 1.0)
+
+
+func _dust_mesh() -> Mesh:
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * 2.0
+	quad.material = battle._material(preload("res://shaders/war_dust.gdshader"), 99)
+	return quad
 
 
 func _shell_mesh() -> Mesh:

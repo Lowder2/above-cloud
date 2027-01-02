@@ -5,6 +5,7 @@ extends "res://scripts/world/flight_world.gd"
 ## To try one: godot --path . res://scenes/flight/endless_warfare.tscn -- --map=farmland --war-seed=7
 
 const SETUP := preload("res://scripts/world/warfare_setup.gd")
+const AIRCRAFT := preload("res://scripts/player/aircraft_catalog.gd")
 const FRONT := preload("res://scripts/warfare/front.gd")
 const AIR_WING := preload("res://scripts/warfare/air_wing.gd")
 const SUPPORT := preload("res://scripts/warfare/support.gd")
@@ -48,6 +49,8 @@ func _start_mode() -> void:
 		if stage.resource_path == BATTLEGROUND.MAPS[id].stage:
 			_map = id
 	battle.prepare(SETUP.aircraft(setup))
+	# The player can change to any of these at an airport.
+	battle.stock(AIRCRAFT.get_all().map(func(spec): return spec.id).filter(AIRCRAFT.is_playable))
 	front = FRONT.new()
 	front.setup(self)
 	add_child(front)

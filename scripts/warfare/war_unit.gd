@@ -8,6 +8,7 @@ extends "res://scripts/surface/surface_unit.gd"
 ## - It fights other surface units, digs in, and crosses water in a landing craft.
 
 const ARRIVED := 5.0
+const DUSTY := 6.0 # Metres per second from which a vehicle raises dust.
 const HURRY := 7.0 # Metres per second squared.
 const MARCH_TURN := 1.5 # Radians per second. Groups turn faster than single units on a route.
 const AFLOAT := -0.4 # Ground lower than this is crossed in a landing craft.
@@ -42,6 +43,7 @@ var stepped := 0.0 # When it was last stepped.
 var struck_from_air := false
 var prey: Node3D # May be gone.
 var _reload := 0.0
+var _dust_in := 0.0
 var _works := -1 # Its slot among the earthworks.
 var _works_look := ""
 var _raised := 0.0
@@ -179,6 +181,9 @@ func _drive(delta: float) -> bool:
 	if not spec.naval and not afloat and _speed > 0.0:
 		climb = terrain.surface_height(here.x + course.x, here.y + course.y) - terrain.surface_height(here.x, here.y)
 	velocity = Vector3(course.x, climb, course.y)
+	_dust_in -= delta
+	if _dust_in <= 0.0 and _speed > DUSTY and not spec.naval and not afloat and look != "infantry":
+		_dust_in = front.raise_dust(global_position - Vector3.UP * spec.size.y * 0.5)
 	return true
 
 
