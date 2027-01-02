@@ -181,6 +181,8 @@ Each map is a square of 90 by 90 km. Land or sea goes on past that limit without
 
 A preset fills in the date, the time and the clouds together, and every value can still be changed. The sky behind the menu shows the result. Low decks start you above the clouds.
 
+**Time passes in the endless modes:** a whole day takes 30 minutes of play, starting at the chosen hour. `DAY_MINUTES` in the battleground script sets this. **Cycle** on the page turns it off for that mode, and the chosen hour stays. It is on by default. Free Flight and missions stay at their hour.
+
 [battleground.gd](../scripts/world/battleground.gd) lists the maps, clouds and presets, and the [page](../scripts/ui/battleground_menu.gd) builds itself from those lists:
 
 - **A new map** needs a [stage](#stages) with `latitude` and `longitude`, an entry in `MAPS`, and a picture at `assets/ui/maps/<ID>.webp`.
@@ -442,7 +444,7 @@ The height of the sun decides the colors. From 24 degrees up they are the stage'
 | Give a mission its own hour on a shared stage | `hour` on the root of its scene |
 | Change the hour while flying | `world.set_time(18.5)` |
 | Change the date as well | `world.daylight.set_date(2026, 12, 24, 22.0)` |
-| Let time pass | `world.daylight.clock_speed = 60.0` for an hour each minute |
+| Let time pass | `day_minutes` before the world is built, as the endless modes do, or `world.daylight.clock_speed = 60.0` for an hour each minute |
 | Ask whether it is dark | `world.daylight.is_night()` or `sun_height()` |
 
 Hours are solar time at the stage's longitude, without time zones. To try one:

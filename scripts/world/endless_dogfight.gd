@@ -37,6 +37,7 @@ var _tick := 0
 
 func _ready() -> void:
 	_use_battleground(Settings.battlegrounds.endless)
+	day_minutes = BATTLEGROUND.day_minutes(Settings.battlegrounds.endless)
 	super()
 
 

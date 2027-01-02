@@ -3,6 +3,7 @@ extends RefCounted
 ## choices use IDs, so the order of these lists can change freely.
 
 const YEAR := 2026 # Sets the phase of the moon.
+const DAY_MINUTES := 30.0 # Of play in which a whole day passes in the endless modes.
 ## "text" describes the map in the menu, which shows assets/ui/maps/<ID>.webp above it. "war" is who
 ## fights there in Endless Warfare, next to the aircraft: an army, a fleet or both.
 const MAPS := {
@@ -40,7 +41,8 @@ const PRESETS := [
 	{"name": "Full Moon", "month": 9, "day": 26, "hour": 22.5, "clouds": "few"},
 	{"name": "Starlight", "month": 9, "day": 11, "hour": 23.0, "clouds": "clear"},
 ]
-const DEFAULTS := {"map": "archipelago", "month": 6, "day": 21, "hour": 15.0, "clouds": "scattered"}
+## "cycle" lets day and night pass in the endless modes. The others ignore it.
+const DEFAULTS := {"map": "archipelago", "month": 6, "day": 21, "hour": 15.0, "clouds": "scattered", "cycle": true}
 const MONTHS := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 
@@ -52,6 +54,8 @@ static func normalize(saved: Variant) -> Dictionary:
 		choice.map = saved.map
 	if CLOUDS.has(saved.get("clouds")):
 		choice.clouds = saved.clouds
+	if saved.get("cycle") is bool:
+		choice.cycle = saved.cycle
 	for key: String in ["month", "day", "hour"]:
 		if saved.get(key) is int or saved.get(key) is float:
 			choice[key] = saved[key]
@@ -63,6 +67,11 @@ static func normalize(saved: Variant) -> Dictionary:
 
 static func days_in(month: int) -> int:
 	return 28 if month == 2 else 30 if month in [4, 6, 9, 11] else 31
+
+
+## Minutes of play for a whole day in the endless modes, or 0 if the clock stands still.
+static func day_minutes(choice: Dictionary) -> float:
+	return DAY_MINUTES if normalize(choice).cycle else 0.0
 
 
 ## The position of the preset that a choice matches, whatever its map, or -1.
