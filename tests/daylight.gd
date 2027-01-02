@@ -3,6 +3,7 @@ extends Node
 ## Covers where the sun, moon and stars stand, against known events, and how the world follows them.
 
 const EPHEMERIS := preload("res://scripts/world/ephemeris.gd")
+const GROUND := preload("res://scripts/world/battleground.gd")
 const FLIGHT := preload("res://scenes/flight/free_flight.tscn")
 
 var world: Node3D
@@ -107,6 +108,10 @@ func _hours() -> void:
 
 
 func _running_clock() -> void:
+	await get_tree().physics_frame
+	_check("The clock of Free Flight stands still", daylight.clock_speed == 0.0)
+	daylight.set_date(2026, 6, 21, 12.0)
+	await _dusk()
 	daylight.set_date(2026, 6, 21, 23.5)
 	daylight.clock_speed = 3600.0
 	for i in 60:
@@ -115,3 +120,20 @@ func _running_clock() -> void:
 	_check("The clock runs past midnight: %.2f" % daylight.hour(), absf(daylight.hour() - 0.5) < 0.1)
 	world.set_time(8.0)
 	_check("Setting the hour stays on the new day", absf(daylight.moment - (EPHEMERIS.day_number(2026, 6, 22, 8.0) - world.stage.longitude / 360.0)) < 0.0001)
+
+
+## The pace of the endless modes, through the evening.
+func _dusk() -> void:
+	daylight.set_time(18.0)
+	daylight.clock_speed = 1440.0 / GROUND.DAY_MINUTES
+	world.clouds._settled = 100
+	var redrawn := 0
+	var place: Vector3 = world.probe.position
+	for i in 60 * 60:
+		await get_tree().physics_frame
+		if world.probe.position != place:
+			redrawn += 1
+			place = world.probe.position
+	_check("A minute of play takes the clock 48 minutes on: %.3f" % daylight.hour(), absf(daylight.hour() - 18.8) < 0.01)
+	_check("Reflections follow the hour, %d times a minute" % redrawn, redrawn >= 4 and redrawn <= 8)
+	_check("Clouds keep their history meanwhile", world.clouds._settled >= 100)

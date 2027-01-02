@@ -13,7 +13,7 @@ It is a playable prototype. There is no download yet, but it [runs from the Godo
 - **Endless Warfare:** two armies fight for the map, on land, at sea and in the air. They take bases, factories and bunkers from each other, dig in, and call for your help. Land at an airfield to repair, rearm or change your jet. Ground units are still simple shapes. The [warfare guide](docs/WARFARE_GUIDE.md) has the rules.
 - **Free Flight:** a relaxed course of nine gates and twelve practice balloons.
 
-In the last three you also pick the battleground: islands, open ocean, farmland or snowy mountains, at any date and hour, from a clear sky to a storm. Nine presets, such as Golden Hour, Sea of Clouds and Full Moon, set the scene in one click.
+In the last three you also pick the battleground: islands, open ocean, farmland or snowy mountains, at any date and hour, from a clear sky to a storm. Nine presets, such as Golden Hour, Sea of Clouds and Full Moon, set the scene in one click. In the two endless modes the day then goes on, from dawn to night and back in 30 minutes, unless you turn that off.
 
 ![An F-15C locked onto a MiG-21 during a dogfight](docs/images/dogfight.jpg)
 

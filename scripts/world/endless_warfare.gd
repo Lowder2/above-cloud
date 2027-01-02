@@ -38,6 +38,7 @@ var _won := false
 
 func _ready() -> void:
 	_use_battleground(Settings.battlegrounds.warfare)
+	day_minutes = BATTLEGROUND.day_minutes(Settings.battlegrounds.warfare)
 	super()
 
 

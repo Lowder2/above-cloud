@@ -57,6 +57,8 @@ var terrain: Node3D
 var ocean: Node3D
 var clouds: MeshInstance3D
 var probe: ReflectionProbe
+## Minutes of play in which a whole day passes. 0 stops the clock at the hour of the start.
+var day_minutes := 0.0
 var _date := Vector3i.ZERO # Overrides the date of the stage together with the hour.
 var _ambience: AudioStreamPlayer
 
@@ -229,6 +231,7 @@ func _start_clock() -> void:
 		daylight.set_time(start)
 	else:
 		daylight.refresh()
+	daylight.clock_speed = 1440.0 / day_minutes if day_minutes > 0.0 else 0.0
 
 
 ## Move the clock to an hour of the day. The sun, moon, stars and all light follow.

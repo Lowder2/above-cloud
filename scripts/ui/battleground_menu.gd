@@ -23,6 +23,7 @@ var month := OptionButton.new()
 var day := OptionButton.new()
 var hour := HSlider.new()
 var clouds := OptionButton.new()
+var cycle: CheckBox # Only the endless modes have it.
 var next_button: Button
 var draft := {}
 var _time: Label
@@ -131,6 +132,12 @@ func _build_details(parent: Control) -> void:
 	clouds.size_flags_horizontal = SIZE_EXPAND_FILL
 	clouds.item_selected.connect(func(index: int): _change({"clouds": clouds.get_item_metadata(index)}))
 	grid.add_child(clouds)
+	if mode != "free_flight":
+		_label(grid, "Cycle", &"Caption")
+		cycle = CheckBox.new()
+		cycle.text = "Day and night pass, 24 hours in %d minutes" % roundi(GROUND.DAY_MINUTES)
+		cycle.toggled.connect(func(enabled: bool): _change({"cycle": enabled}))
+		grid.add_child(cycle)
 	column.add_child(HSeparator.new())
 	_light = _paragraph(column, "")
 
@@ -178,6 +185,8 @@ func _refresh() -> void:
 	for i in clouds.item_count:
 		if clouds.get_item_metadata(i) == draft.clouds:
 			clouds.select(i)
+	if cycle:
+		cycle.set_pressed_no_signal(draft.cycle)
 	var stage: Resource = load(GROUND.MAPS[draft.map].stage)
 	_light.text = _describe_light(stage)
 	previewed.emit(draft, stage)

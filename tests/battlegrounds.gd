@@ -70,9 +70,9 @@ func _open(scene: String) -> void:
 
 func _choices() -> void:
 	_check("Nothing saved gives the defaults", GROUND.normalize(null) == GROUND.DEFAULTS and GROUND.normalize({}) == GROUND.DEFAULTS)
-	var odd := GROUND.normalize({"map": "moon", "month": 2, "day": 31, "hour": 99, "clouds": 4, "extra": true})
-	_check("Broken choices are repaired", odd == {"map": "archipelago", "month": 2, "day": 28, "hour": 23.99, "clouds": "scattered"})
-	var mine := {"map": "highlands", "month": 12, "day": 24, "hour": 7.5, "clouds": "deck"}
+	var odd := GROUND.normalize({"map": "moon", "month": 2, "day": 31, "hour": 99, "clouds": 4, "cycle": "no", "extra": true})
+	_check("Broken choices are repaired", odd == {"map": "archipelago", "month": 2, "day": 28, "hour": 23.99, "clouds": "scattered", "cycle": true})
+	var mine := {"map": "highlands", "month": 12, "day": 24, "hour": 7.5, "clouds": "deck", "cycle": false}
 	_check("Good ones stay as they are", GROUND.normalize(mine) == mine)
 	_check("Every preset is a valid choice and recognizes itself", range(GROUND.PRESETS.size()).all(func(i):
 		var choice := GROUND.normalize(GROUND.PRESETS[i])
@@ -109,7 +109,7 @@ func _presets() -> void:
 # --- Menu ---
 
 func _menu() -> void:
-	Settings.battlegrounds = {"endless": GROUND.normalize({}), "free_flight": GROUND.normalize({})}
+	Settings.battlegrounds = {"endless": GROUND.normalize({}), "free_flight": GROUND.normalize({}), "warfare": GROUND.normalize({})}
 	await _open(MENU)
 	var menu := get_tree().current_scene
 	menu.entries.free_flight.pressed.emit()
@@ -164,11 +164,43 @@ func _menu() -> void:
 	world = get_tree().current_scene
 	await _step(2)
 	_check("The dogfight takes place there and then", world.mode_name == "Endless Dogfight" and world.stage.title == "Farmland"
-		and is_equal_approx(world.daylight.hour(), 6.6) and world.cloud_cover == "deck" and world.jet.position.y > 2600.0)
+		and absf(world.daylight.hour() - 6.6) < 0.1 and world.cloud_cover == "deck" and world.jet.position.y > 2600.0)
+	var since: float = world.daylight.moment
+	await _step(300)
+	var day_length: float = 5.0 / (world.daylight.moment - since) / 60.0
+	_check("A whole day passes in 30 minutes: %.2f" % day_length, absf(day_length - 30.0) < 0.2)
 	world.get_node("PauseMenu")._restart()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	_check("A restart keeps the place", world.stage.title == "Farmland" and world.cloud_cover == "deck")
+	await _cycle()
+
+
+## The player can stop the clock of each endless mode.
+func _cycle() -> void:
+	await _open(MENU)
+	var menu := get_tree().current_scene
+	_check("Free Flight has no day and night cycle to choose", menu.pages.free_flight.cycle == null)
+	for mode: String in ["endless", "warfare"]:
+		var page = menu.pages[mode + "_ground"]
+		page.sortie = {"title": "", "detail": ""}
+		page.open()
+		_check("The cycle of %s is on at first" % mode, page.cycle.button_pressed)
+		page.cycle.button_pressed = false
+		page.presets[3].pressed.emit()
+		_check("  and a preset leaves it off", not page.draft.cycle and page.presets[3].button_pressed)
+		Settings.battlegrounds[mode] = page.draft.duplicate()
+		await _step(2)
+		page.hide()
+	Settings._save_settings()
+	Settings.battlegrounds = {"endless": {}, "free_flight": {}, "warfare": {}}
+	Settings._load_settings()
+	_check("The choice is saved", not Settings.battlegrounds.endless.cycle and not Settings.battlegrounds.warfare.cycle)
+	for path: String in [ENDLESS, "res://scenes/flight/endless_warfare.tscn"]:
+		await _open(path)
+		world = get_tree().current_scene
+		await _step(60)
+		_check("Without it the clock of %s stands still" % world.mode_name, is_equal_approx(world.daylight.hour(), 6.6))
 
 
 # --- Maps ---

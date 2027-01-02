@@ -17,6 +17,7 @@ const HAZE_FADE := 3000.0 # Metres in which it falls to about a third.
 const FULL_DAY := 24.0 # Degrees above the horizon from which the stage's own colors apply.
 const LOWEST := 0.045 # The light never comes in flatter than this, or shadows would run forever.
 const STEP := 0.0009 # Radians the sun or moon may move before the sky is drawn again.
+const PROBE_STEP := 0.035 # The same for the reflection probes, which take longer to draw.
 ## Colors below FULL_DAY, by the height of the sun in degrees. "glow" is the light around the
 ## place where it rises or sets, "sky" how much light the sky gives compared to day.
 const HOURS := [
@@ -76,6 +77,7 @@ var haze := 0.0:
 var _stage: STAGE
 var _shown_sun := Vector3.ZERO
 var _shown_moon := Vector3.ZERO
+var _probed_sun := Vector3.ZERO
 var _palette := {}
 var _exposure := 1.0 # By day.
 var _contrast := 1.0
@@ -173,6 +175,8 @@ func _physics_process(delta: float) -> void:
 	# Every change redraws the sky's reflection map, so wait until it would show.
 	if _shown_sun.angle_to(sun_direction) > STEP or _shown_moon.angle_to(moon_direction) > STEP:
 		_light()
+	if _probed_sun.angle_to(sun_direction) > PROBE_STEP:
+		_redraw_probes()
 
 
 # --- Light ---
@@ -180,7 +184,12 @@ func _physics_process(delta: float) -> void:
 func refresh() -> void:
 	_find_bodies()
 	_light()
-	# A probe draws its surroundings again when it is moved.
+	_redraw_probes()
+
+
+## A probe draws its surroundings again when it is moved.
+func _redraw_probes() -> void:
+	_probed_sun = sun_direction
 	for probe in probes:
 		if is_instance_valid(probe):
 			probe.position.y += 0.01 if fposmod(probe.position.y, 0.02) < 0.01 else -0.01

@@ -34,6 +34,7 @@ func _ready() -> void:
 	world = WORLD.instantiate()
 	add_child(world)
 	get_tree().current_scene = self
+	world.daylight.clock_speed = 0.0 # Pictures show the hour that was asked for.
 	_camera.far = 60000.0
 	_camera.fov = 50.0
 	world.add_child(_camera)

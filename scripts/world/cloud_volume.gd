@@ -272,9 +272,9 @@ func set_lighting(sun_direction: Vector3, sun_color: Color, direct := Color.WHIT
 	_material.set_shader_parameter("sun_color", sun_color)
 	_material.set_shader_parameter("sun_light", Vector3(direct.r, direct.g, direct.b))
 	_material.set_shader_parameter("sky_light", Vector3(ambient.r, ambient.g, ambient.b))
-	if _lit_from.angle_to(toward) > 0.05:
+	if _lit_from.angle_to(toward) > 0.05: # A jump. A running clock only takes small steps.
 		forget_history() # Old frames show the light from the other side.
-		_lit_from = toward
+	_lit_from = toward
 
 
 func set_quality(level: int, with_rays := true) -> void:
