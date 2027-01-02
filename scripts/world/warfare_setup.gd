@@ -86,6 +86,8 @@ static func aircraft(setup: Dictionary) -> Array:
 		for flight: Array in FLIGHTS[setup.air][side]:
 			if not ids.has(flight[1]):
 				ids.append(flight[1])
+		if not ids.has(GUARDS[side]):
+			ids.append(GUARDS[side])
 	return ids
 
 

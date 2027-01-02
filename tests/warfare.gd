@@ -560,6 +560,8 @@ func _support() -> void:
 
 func _air() -> void:
 	await _load("farmland", {"air": "normal"})
+	var types: Array = SETUP.aircraft(world.setup)
+	_check("Every aircraft of the war is ready before the first one flies", types.size() > 3 and types.all(func(id): return world.battle._flocks.has(id) and world.battle._models.has(id)))
 	for side: bool in world.wings:
 		world.wings[side].disband()
 		for flight in world.wings[side].flights:
