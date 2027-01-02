@@ -11,6 +11,10 @@ const SETTINGS_MENU := preload("res://scripts/ui/settings_menu.gd")
 const FREE_FLIGHT := {"scene": "res://scenes/flight/free_flight.tscn", "title": "FREE FLIGHT", "aircraft": [],
 	"detail": "Nine gates and twelve practice balloons. No enemies."}
 const FRONT_OFFSET := 0.3 # Keeps the fight clear of the list on the left.
+const IDLE_TIME := 6.0 # Seconds without any input until the list makes way for the battle.
+const FADE_OUT := 1.2
+const FADE_IN := 0.25
+const STICK_DRIFT := 0.3 # Less than this is nobody's thumb.
 const BACKDROP_VOLUME := -11.0 # The fight stays in the background.
 
 var sky: MENU_SKY
@@ -20,6 +24,9 @@ var battle: Node3D:
 var entries := {} # Page name to its button.
 var pages := {} # Page name to the page.
 var _front := Control.new()
+var _idle := 0.0
+var _away := false # The list is hidden until somebody touches the controls.
+var _fade: Tween
 var _list: VBoxContainer
 var _hint: Label
 var _music := AudioStreamPlayer.new()
@@ -159,8 +166,54 @@ func _show_front(focused: String) -> void:
 		page.hide()
 	_front.show()
 	sky.end_preview()
-	sky.offset = FRONT_OFFSET
+	_come_back()
 	entries[focused].grab_focus.call_deferred()
+
+
+# --- Left alone ---
+
+func _process(delta: float) -> void:
+	if _away or not _front.visible:
+		return
+	_idle += delta
+	if _idle > IDLE_TIME:
+		_away = true
+		sky.offset = 0.0
+		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+		_fade_front(0.0, FADE_OUT)
+
+
+func _input(event: InputEvent) -> void:
+	if not _front.visible or not _is_deliberate(event):
+		return
+	# Whatever brings the list back does not press anything on it yet.
+	if (_away or _front.modulate.a < 1.0) and not event is InputEventMouseMotion:
+		get_viewport().set_input_as_handled()
+	_come_back()
+
+
+func _is_deliberate(event: InputEvent) -> bool:
+	if event is InputEventJoypadMotion:
+		return absf(event.axis_value) > STICK_DRIFT
+	if event is InputEventMouseMotion:
+		return not event.relative.is_zero_approx()
+	return event.is_pressed()
+
+
+func _come_back() -> void:
+	_idle = 0.0
+	sky.offset = FRONT_OFFSET
+	if _away:
+		_away = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_fade_front(1.0, FADE_IN)
+
+
+func _fade_front(to: float, seconds: float) -> void:
+	if _fade:
+		_fade.kill()
+	_fade = create_tween()
+	_fade.tween_property(_front, "modulate:a", to, seconds)
 
 
 func _prepare(sortie: Dictionary) -> void:

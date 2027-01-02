@@ -1833,7 +1833,9 @@ func _deployment() -> void:
 	await _step(2)
 	var menu := get_tree().current_scene
 	_check("The menu lists every way to fly and starts on the campaign", menu.entries.keys() == ["campaign", "endless", "warfare", "free_flight", "hangar", "settings", "quit"] and menu.entries.campaign.has_focus())
-	_check("Four different aces dogfight behind it", menu.sky.aces().size() == 4 and Global.menu_aces.map(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir()).all(func(folder): return Global.menu_aces.filter(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir() == folder).size() == 1))
+	var cast: Dictionary = Global.menu_cast
+	_check("Four different aces dogfight behind it, and two attackers", menu.sky.aces().size() == 6
+		and cast.aces.map(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir()).all(func(folder): return cast.aces.filter(func(id): return CATALOG.get_by_id(id).model_path.get_base_dir() == folder).size() == 1))
 	menu.entries.endless.pressed.emit()
 	await _step(2)
 	var editor = menu.pages.endless
@@ -1908,22 +1910,52 @@ func _backdrop() -> void:
 	await get_tree().scene_changed
 	var sky: Node3D = get_tree().current_scene.sky
 	_check("The followed jet has a target from the start", sky.prey_of(sky.focus) != null)
-	var rates: Array = sky.aces().map(func(ace): return ace.aircraft_spec.flight_profile.post_stall)
-	var benched := CATALOG.get_all().filter(func(spec): return CATALOG.tactics(spec.id) == "fight" and not rates.has(spec.flight_profile.post_stall))
-	_check("They fly the types that are best with the limiter off: %s" % [rates], benched.all(func(spec): return spec.flight_profile.post_stall < rates.min()))
-	_check("All four are Devils, two on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.skill == PILOT.Skill.DEVIL and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
-		and sky.aces().filter(func(ace): return ace.is_enemy).size() == 2 and not sky.battle.cease_fire)
+	_check("Every type they fly can do a Wingbreak", sky.aces().all(func(ace): return ace.aircraft_spec.flight_profile.post_stall > 0.0))
+	_check("Six Devils, two fighters and an attacker on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.skill == PILOT.Skill.DEVIL and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
+		and [true, false].all(func(side): return _flying(sky, side, PILOT.Skill.DEVIL, "fight") == 2 and _flying(sky, side, PILOT.Skill.DEVIL, "attack") == 1) and not sky.battle.cease_fire)
+	var menu := get_tree().current_scene
+	_check("The list is there at first", menu._front.modulate.a == 1.0 and not menu._away)
+	_check("No marker of the HUD shows on distant jets", not sky.battle.far.is_empty() and sky.battle._flocks.values().all(func(batch): return batch.materials.all(func(material): return material.get_shader_parameter("shown") == false)))
+	_check("Ten Pilots and a bomber on each side", sky.battle.jets.size() == 28
+		and [true, false].all(func(side): return _flying(sky, side, PILOT.Skill.PILOT, "fight") == 10 and _flying(sky, side, PILOT.Skill.PILOT, "bomb") == 1))
+	_check("Two groups on each side fight below", sky.armies.front.groups.size() == 4 and sky.armies.front.groups.filter(func(group): return group.is_enemy).size() == 2)
 	var seen := await _film(sky, 30.0)
+	_check("Left alone, it makes way for the battle", menu._away and menu._front.modulate.a == 0.0)
+	var drift := InputEventJoypadMotion.new()
+	drift.axis_value = 0.1
+	get_viewport().push_input(drift)
+	_check("  and a drifting stick does not bring it back", menu._away)
+	var press := InputEventKey.new()
+	press.keycode = KEY_ENTER
+	press.pressed = true
+	get_viewport().push_input(press)
+	await _step(30)
+	_check("  but any key does, without pressing an entry", not menu._away and menu._front.visible and menu._front.modulate.a == 1.0
+		and menu.pages.values().all(func(page): return not page.visible) and menu.entries.campaign.has_focus())
+	# Buttons react when the key is let go.
+	for pressed: bool in [false, true, false]:
+		press = press.duplicate()
+		press.pressed = pressed
+		get_viewport().push_input(press)
+	_check("  which the next press does", menu.pages.campaign.visible)
+	menu.pages.campaign.closed.emit()
 	_check("It keeps a target %d%% of the time, and the four shoot for %d frames" % [seen.engaged * 100.0, seen.shots], seen.engaged > 0.8 and seen.shots > 0)
-	_check("The camera stays below it with the jet in the picture", seen.framed > 0.99)
-	_check("No cloud covers it", seen.clouded < 0.02)
+	_check("The camera only follows Devils, with the jet in the picture, and stays below those that fight jets", seen.devils and seen.framed > 0.97)
+	# A steep climb may still carry it into the lowest one for a second.
+	_check("No cloud covers it: %.1f%% of the time" % (seen.clouded * 100.0), seen.clouded < 0.05)
 	_check("The camera never cuts", seen.turn < 3.0 and seen.step < 60.0)
 	while sky._is_lost() or sky._glide < 1.0:
 		await _step(1)
 	var lost: CharacterBody3D = sky.focus
 	lost.take_damage(lost.max_health)
 	seen = await _film(sky, 14.0)
+	# In such a battle the next one may just have been lost as well.
+	for i in 600:
+		if sky._is_lost():
+			await _step(1)
 	_check("After the followed jet is shot down the camera glides to another", is_instance_valid(sky.focus) and not sky.focus.dead and seen.turn < 3.0 and seen.step < 60.0)
+	_check("The armies shoot at each other", seen.armies.size() == 2)
+	_check("Everybody stays together", sky.battle.jets.all(func(jet): return Vector2(jet.position.x - sky.place.x, jet.position.z - sky.place.z).length() < 9500.0))
 	_check("Replacements arrive out of sight", seen.entered > 0 and seen.entered_in_view == 0)
 	# Leaving while a replacement is due must not cause an error.
 	while sky._is_lost():
@@ -1936,11 +1968,15 @@ func _backdrop() -> void:
 	await _step(4)
 
 
+func _flying(sky: Node3D, hostile: bool, skill: int, tactics: String) -> int:
+	return sky.battle.jets.filter(func(jet): return jet.is_enemy == hostile and jet.pilot.skill == skill and CATALOG.tactics(jet.aircraft_spec.id) == tactics).size()
+
+
 func _film(sky: Node3D, seconds: float) -> Dictionary:
 	var known: Array = sky.aces().map(func(ace): return ace.get_instance_id())
 	var camera: Camera3D = sky.camera
 	var pose := camera.global_transform
-	var seen := {"shots": 0, "turn": 0.0, "step": 0.0, "entered": 0, "entered_in_view": 0}
+	var seen := {"shots": 0, "turn": 0.0, "step": 0.0, "entered": 0, "entered_in_view": 0, "devils": true, "armies": {}}
 	var engaged := 0
 	var framed := 0
 	var clouded := 0
@@ -1950,6 +1986,9 @@ func _film(sky: Node3D, seconds: float) -> Dictionary:
 		seen.turn = maxf(seen.turn, pose.basis.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) * 60.0)
 		seen.step = maxf(seen.step, pose.origin.distance_to(camera.global_position))
 		pose = camera.global_transform
+		for unit in sky.armies.front.units:
+			if is_instance_valid(unit.prey):
+				seen.armies[unit.is_enemy] = true
 		for ace in sky.aces():
 			if not known.has(ace.get_instance_id()):
 				known.append(ace.get_instance_id())
@@ -1960,7 +1999,10 @@ func _film(sky: Node3D, seconds: float) -> Dictionary:
 		var at: Vector3 = sky.focus.global_position
 		settled += 1
 		engaged += 1 if sky.prey_of(sky.focus) else 0
-		framed += 1 if camera.is_position_in_frustum(at) and camera.global_position.y < at.y else 0
+		seen.devils = seen.devils and sky.focus.pilot.skill == PILOT.Skill.DEVIL
+		# Over a target on the ground the camera looks down.
+		var strikes: bool = CATALOG.tactics(sky.focus.aircraft_spec.id) == "attack"
+		framed += 1 if camera.is_position_in_frustum(at) and (strikes or camera.global_position.y < at.y) else 0
 		clouded += 1 if sky.clouds.density_at(at) > 0.05 else 0
 		# One jet may find no shot for a while, but somebody always does.
 		seen.shots += 1 if sky.aces().any(func(ace): return ace.fire_gun or ace.fire_missile) else 0

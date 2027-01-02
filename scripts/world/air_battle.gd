@@ -47,6 +47,10 @@ var player: CharacterBody3D
 var viewer: Node3D
 ## Nobody fires during a cutscene.
 var cease_fire := false
+## How many of the jets nearest the view are complete.
+var most_detailed := DETAILED
+## Whether distant jets carry the marker of their team, as on the HUD.
+var shows_markers := true
 var terrain: Node3D
 var summit: float
 var now := 0.0
@@ -181,7 +185,7 @@ func is_large() -> bool:
 ## Call before the jet enters the tree, so a distant jet never builds its model.
 func enlist(jet: CharacterBody3D) -> void:
 	jet.battle = self
-	jet.detailed = jets.size() < DETAILED or jet.keep_detailed
+	jet.detailed = jets.size() < most_detailed or jet.keep_detailed
 	jets.append(jet)
 	jet.tree_exiting.connect(retire.bind(jet))
 	if jet.detailed:
@@ -220,7 +224,8 @@ func _flock(spec: Dictionary) -> Batch:
 		var batch := Batch.new(FAR_MESH.build(spec), 128)
 		_flocks[spec.id] = batch
 		for material in batch.materials:
-			material.set_shader_parameter("marker_range", terrain.stage.marker_range) # Only the marker has it.
+			material.set_shader_parameter("marker_range", terrain.stage.marker_range) # Only the marker has these.
+			material.set_shader_parameter("shown", shows_markers)
 		add_child(batch.node)
 	return _flocks[spec.id]
 
@@ -321,9 +326,9 @@ func _sort_by_distance() -> void:
 	var demotions: Array[CharacterBody3D] = []
 	for rank in ranks.size():
 		var jet := jets[ranks[rank] & 0xffff]
-		if (rank < DETAILED or jet.keep_detailed) and not jet.detailed:
+		if (rank < most_detailed or jet.keep_detailed) and not jet.detailed:
 			promotions.append(jet)
-		elif rank >= DETAILED + DETAIL_SLACK and jet.detailed and not jet.keep_detailed:
+		elif rank >= most_detailed + DETAIL_SLACK and jet.detailed and not jet.keep_detailed:
 			demotions.append(jet)
 	# Nearest first. _swaps is consumed from the back.
 	promotions.reverse()

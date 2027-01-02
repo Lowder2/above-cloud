@@ -121,9 +121,11 @@ func _rules() -> void:
 	Settings.selected_aircraft = "a10c"
 	var fine := true
 	for i in 30:
-		Global.pick_aces()
-		fine = fine and Global.menu_aces.size() == 4 and Global.menu_aces.all(func(id): return CATALOG.tactics(id) == "fight")
-	_check("Only fighters fly behind the main menu", fine)
+		Global.pick_menu_battle()
+		var cast: Dictionary = Global.menu_cast
+		fine = fine and cast.aces.size() == 4 and (cast.aces + cast.pilots[0] + cast.pilots[1]).all(func(id): return CATALOG.tactics(id) == "fight")
+		fine = fine and cast.attackers.all(func(id): return CATALOG.tactics(id) == "attack") and cast.bombers.all(func(id): return CATALOG.tactics(id) == "bomb")
+	_check("Fighters, attackers and bombers keep to their places behind the main menu", fine)
 
 
 func _hull() -> void:

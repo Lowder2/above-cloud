@@ -25,7 +25,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Landing gear** on every aircraft. They stand on their own wheels in the hangar and fly with the gear closed away.
 - **High clouds:** thin streaks of ice cloud between 8600 m and 9800 m, to fly under, through and over. Only a clear sky has none.
 - **Loading screen** before every flight. It loads in the background and draws each effect once, so the first seconds no longer stutter.
-- **Main menu dogfight:** four Devils fight over a random part of the islands, and the camera follows one of them from below.
+- **Main menu battle:** every visit to the menu shows another of the four maps, at another date and time and in other weather. Six Devils fight over it, two of them in A-10Cs, among twenty Pilots and two B-29s, while armies or fleets clash below. The camera follows the Devils, one after another. Leave the controls alone for a few seconds and the menu fades out. Any input brings it back.
 - **Four maps, each 90 km across,** for Endless Dogfight and Free Flight: an archipelago of about a hundred islands, open ocean, a farmland plain with villages and rivers, and snowy highlands around a long lake. Past the limit the land goes on without an edge in sight.
 - **Long approaches:** in Endless Dogfight enemy squads start 10 to 50 km away and arrive one after another.
 - **Area map:** click the right stick or press **N** for a large map of the whole flight area, with every jet and unit on it. The game goes on meanwhile. Squares from A1 to I9 name every part of the area, and the HUD shows which one you are in.

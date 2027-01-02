@@ -113,6 +113,9 @@ const SECTORS := 9
 @export var probe_size := Vector3(3400.0, 2800.0, 3400.0)
 
 
+## The middle of the flight area. Only the battle behind the main menu moves it, to fight over a
+## small part of a wide map. The sectors stay where they are.
+var center := Vector2.ZERO
 ## So large that fights start from afar, with radar and pilots to match.
 var wide: bool:
 	get: return half_width > 15000.0
@@ -123,13 +126,13 @@ var marker_range: float:
 
 ## Metres to the nearest edge of the flight area, seen from above. Negative outside.
 func edge_distance(at: Vector2) -> float:
-	return half_width - maxf(absf(at.x), absf(at.y))
+	return half_width - maxf(absf(at.x - center.x), absf(at.y - center.y))
 
 
 ## The nearest point that keeps a distance from the edges.
 func within(at: Vector2, margin: float) -> Vector2:
 	var limit := Vector2.ONE * (half_width - margin)
-	return at.clamp(-limit, limit)
+	return at.clamp(center - limit, center + limit)
 
 
 func sector_size() -> float:
