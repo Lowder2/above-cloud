@@ -20,6 +20,7 @@ const LAMP_RANGE := 7000.0
 ## Visitors, which only land or take off to keep the place busy while the player is near.
 const GUEST_RANGE := 11000.0
 const GUEST_GAP := Vector2(9.0, 22.0) # Seconds.
+const GUEST_SKILL := 2 # An ordinary Pilot, see enemy_pilot.gd.
 const GUEST_MOVERS := 3 # No visitors while this many jets move here.
 const GUEST_SPARE := 2 # Jets short of the limit of a detailed battle.
 const GUEST_FAR := 9000.0 # Visitors that are this far from the player disappear.
@@ -226,14 +227,14 @@ func _welcome(delta: float) -> void:
 		return
 	var id: String = world.visitor(is_enemy)
 	if randf() < 0.5:
-		var guest := launch(world.front_level(is_enemy), id)
+		var guest := launch(GUEST_SKILL, id)
 		if guest:
 			movers[-1].finished.connect(func(_run): _send_off(guest))
 		return
 	var start := to_global(Vector3(PLAN.runway_x(runways, 0), PLAN.FIX_HEIGHT, PLAN.FIX + 1200.0))
 	if start.distance_to(world.jet.global_position) < 3500.0:
 		return
-	var guest: CharacterBody3D = world._spawn_ai(world.front_level(is_enemy), id, Transform3D(global_basis, start), is_enemy)
+	var guest: CharacterBody3D = world._spawn_ai(GUEST_SKILL, id, Transform3D(global_basis, start), is_enemy)
 	guest.speed = minf(200.0, guest._speed_max)
 	if not _let_in(guest):
 		world.dismiss(guest)

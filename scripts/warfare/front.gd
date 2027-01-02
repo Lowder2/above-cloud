@@ -120,7 +120,7 @@ func begin(rules: Dictionary, new_seed: int) -> void:
 		for i in sector.buildings.size():
 			build(sector, i)
 	for side: bool in [false, true]:
-		commanders[side] = COMMANDER.new(self, side, rules.army[side], rules.income[side])
+		commanders[side] = COMMANDER.new(self, side, rules.army[side], rules.income[side], rules.air[side])
 		commanders[side].muster()
 	running = true
 

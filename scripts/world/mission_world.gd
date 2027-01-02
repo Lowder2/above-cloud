@@ -18,7 +18,7 @@ const RADIO := preload("res://scripts/missions/radio.gd")
 const SUBTITLES := preload("res://scripts/ui/subtitles.gd")
 const CUTSCENE := preload("res://scripts/missions/cutscene.gd")
 const REPORT := preload("res://scripts/ui/mission_report.gd")
-const Skill := preload("res://scripts/ai/enemy_pilot.gd").Difficulty
+const Skill := preload("res://scripts/ai/enemy_pilot.gd").Skill
 const FAILURES := {
 	Failure.PLAYER_LOST: "YOUR AIRCRAFT WAS LOST",
 	Failure.UNIT_LOST: "A PROTECTED UNIT WAS LOST",

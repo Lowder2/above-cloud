@@ -105,7 +105,7 @@ func _watch(seat: Seat) -> void:
 		seat.fought[String(jet.targeting.tracked.name)] = true
 
 
-func _spawn(aircraft: String, pose: Transform3D, distant := false, hostile := false, level := PILOT.Difficulty.PILOT) -> CharacterBody3D:
+func _spawn(aircraft: String, pose: Transform3D, distant := false, hostile := false, level := PILOT.Skill.PILOT) -> CharacterBody3D:
 	var jet: CharacterBody3D = world._spawn_ai(level, aircraft, pose, hostile)
 	jet._update_velocity()
 	if distant:
@@ -114,7 +114,7 @@ func _spawn(aircraft: String, pose: Transform3D, distant := false, hostile := fa
 
 
 ## All airframes, complete and distant, in the same place. Jets do not collide.
-func _muster(pose: Transform3D, hostile := false, level := PILOT.Difficulty.PILOT) -> void:
+func _muster(pose: Transform3D, hostile := false, level := PILOT.Skill.PILOT) -> void:
 	for aircraft: String in AIRFRAMES:
 		for distant in [false, true]:
 			var seat := Seat.new()
@@ -164,14 +164,14 @@ func _summit() -> Vector3:
 func _route() -> void:
 	var peak := _summit()
 	print("INFO highest ground %d m at %s" % [peak.y, peak])
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+	for level in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]:
 		# The points are low on both sides of the highest hill, with a sharp turn after it.
 		var south := peak + Vector3(0, 60 - peak.y, 1700)
 		var points: Array[Vector3] = [peak + Vector3(0, 60 - peak.y, -1500), peak + Vector3(1500, 60 - peak.y, -600), south]
 		_muster(_facing(south + Vector3(0, 300, 900), peak + Vector3(0, 360 - peak.y, 0)), false, level)
 		for seat in crew:
 			seat.jet.pilot.follow_route(points)
-		var tier: String = PILOT.Difficulty.keys()[level]
+		var tier: String = PILOT.Skill.keys()[level]
 		var time := await _step_until(_all_ended, 90)
 		print("INFO %s route took %.0f s, lowest pass %d m" % [tier, time, crew.map(func(seat): return seat.lowest).min()])
 		_check_all("%s flies the whole route and signals once" % tier, func(seat): return seat.ended == [PILOT.Order.FOLLOW_ROUTE])
@@ -217,12 +217,12 @@ func _route() -> void:
 
 ## A solid tower 310 m high stands on the course.
 func _tower() -> void:
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT]:
+	for level in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT]:
 		_muster(Transform3D(Basis.IDENTITY, Vector3(0, 280, 2600)), false, level)
 		for seat in crew:
 			seat.jet.pilot.follow_route([Vector3(0, 60, -1800)])
 		await _step_until(_all_ended, 40)
-		_check_all("%s clears a tower on the route" % PILOT.Difficulty.keys()[level], func(seat): return seat.ended.size() == 1 and seat.lowest > 20.0)
+		_check_all("%s clears a tower on the route" % PILOT.Skill.keys()[level], func(seat): return seat.ended.size() == 1 and seat.lowest > 20.0)
 		await _dismiss()
 
 
@@ -377,13 +377,13 @@ func _hunters() -> void:
 	var pose := _facing(Vector3(0, 2500, -2500), Vector3(0, 2500, 0))
 	var aces: Array[CharacterBody3D] = []
 	for i in 2:
-		aces.append(_spawn("mig21bis", pose, false, true, PILOT.Difficulty.ACE))
+		aces.append(_spawn("mig21bis", pose, false, true, PILOT.Skill.ACE))
 	await _step(30)
 	_check("Two aces choose the player by themselves", battle.hunters.size() == 2 and aces.all(func(jet): return battle.hunters.has(jet)))
 	var sent: Array[CharacterBody3D] = []
 	var most := 0
 	for i in 8:
-		var jet := _spawn("mig21bis", pose, i % 2 == 1, true, PILOT.Difficulty.NOVICE)
+		var jet := _spawn("mig21bis", pose, i % 2 == 1, true, PILOT.Skill.NOVICE)
 		jet.pilot.attack(player)
 		sent.append(jet)
 	for i in 100:
@@ -408,8 +408,8 @@ func _story_aircraft() -> void:
 	battle.set_physics_process(true)
 	for i in 40:
 		_spawn("mig21bis", Transform3D(Basis.IDENTITY, Vector3(i * 40 - 800, 3000, 0)), false, true).pilot.hold_fire = true
-	var story: CharacterBody3D = world._spawn_ai(PILOT.Difficulty.PILOT, "f35a", Transform3D(Basis.IDENTITY, Vector3(0, 1500, 5500)), false, true)
-	var extra: CharacterBody3D = world._spawn_ai(PILOT.Difficulty.PILOT, "f35a", Transform3D(Basis.IDENTITY, Vector3(300, 1500, 5500)), false)
+	var story: CharacterBody3D = world._spawn_ai(PILOT.Skill.PILOT, "f35a", Transform3D(Basis.IDENTITY, Vector3(0, 1500, 5500)), false, true)
+	var extra: CharacterBody3D = world._spawn_ai(PILOT.Skill.PILOT, "f35a", Transform3D(Basis.IDENTITY, Vector3(300, 1500, 5500)), false)
 	_check("Story aircraft start complete in a large battle", story.detailed and not extra.detailed)
 	player.position = Vector3(0, 3000, -5000)
 	story.invulnerable = INF

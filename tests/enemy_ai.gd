@@ -249,9 +249,9 @@ func _combat() -> void:
 		await _opening_pass(level)
 		await _gun_pass(level)
 	for id in ["mig21bis", "f35a"]:
-		await _dive(id, PILOT.Difficulty.PILOT)
-		await _dive(id, PILOT.Difficulty.ACE)
-	await _dive("mig21bis", PILOT.Difficulty.NOVICE)
+		await _dive(id, PILOT.Skill.PILOT)
+		await _dive(id, PILOT.Skill.ACE)
+	await _dive("mig21bis", PILOT.Skill.NOVICE)
 	await _lost_lock()
 	await _defensive_break()
 	await _idle_novices()
@@ -426,7 +426,7 @@ func _rounds_in_flight() -> Array:
 
 
 func _countermeasures() -> void:
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	var enemy := _spawn(PILOT.Skill.PILOT, "mig21bis")
 	player.set_physics_process(false)
 	enemy.set_physics_process(false)
 	player.position = Vector3(0, 3000, 1800)
@@ -485,8 +485,8 @@ func _countermeasures() -> void:
 
 func _opening_pass(level: int) -> void:
 	var enemy := _spawn(level, "mig21bis")
-	var name_of_level: String = PILOT.Difficulty.keys()[level]
-	if level == PILOT.Difficulty.NOVICE:
+	var name_of_level: String = PILOT.Skill.keys()[level]
+	if level == PILOT.Skill.NOVICE:
 		# Too slow to launch before it is too close, unless it follows.
 		player.position = Vector3(0, 1800, 1800)
 		player.basis = Basis.IDENTITY
@@ -514,7 +514,7 @@ func _opening_pass(level: int) -> void:
 	var health: float = player.health
 	await _step(155)
 	# These cross more than ten meters from the exhaust, too wide for the fuse.
-	if level != PILOT.Difficulty.NOVICE:
+	if level != PILOT.Skill.NOVICE:
 		_check("Front-quarter crossing shot misses", not player.missile_inbound() and player.health == health)
 	await _clear_fight()
 
@@ -528,7 +528,7 @@ func _gun_pass(level: int) -> void:
 	enemy.pilot._attacks_left = 3
 	await _step(100)
 	var rounds: int = enemy.gun.max_ammo - enemy.gun.ammo
-	var tier: String = PILOT.Difficulty.keys()[level]
+	var tier: String = PILOT.Skill.keys()[level]
 	var limits: Vector2i = {"NOVICE": Vector2i(1, 2), "PILOT": Vector2i(5, 7), "VETERAN": Vector2i(6, 10), "ACE": Vector2i(8, 12), "DEVIL": Vector2i(8, 14)}[tier]
 	_check("%s fired %d rounds" % [tier, rounds], rounds >= limits.x and rounds <= limits.y)
 	_check("Nose-aligned hits damage only the other jet", player.health < player.max_health and enemy.health == enemy.max_health)
@@ -550,10 +550,10 @@ func _dive(id: String, level: int) -> void:
 			break
 		if enemy.velocity.y > 50.0:
 			climbed = true
-	if level == PILOT.Difficulty.NOVICE:
+	if level == PILOT.Skill.NOVICE:
 		_check("Late novice pullout crashes without awarding a kill", not is_instance_valid(enemy) and Global.score == before)
 	else:
-		_check("%s %s recovers by steering" % [id, PILOT.Difficulty.keys()[level]], is_instance_valid(enemy) and climbed and enemy.invulnerable == 0)
+		_check("%s %s recovers by steering" % [id, PILOT.Skill.keys()[level]], is_instance_valid(enemy) and climbed and enemy.invulnerable == 0)
 	await _clear_fight()
 
 
@@ -562,7 +562,7 @@ func _idle_novices() -> void:
 	var jets := []
 	for id in ["f14a", "f15c", "f35a", "mig21bis", "mig29a", "typhoon"]:
 		var pose := Transform3D(Basis(Vector3.RIGHT, -0.9), Vector3(jets.size() * 80.0 - 200.0, 560, 2800))
-		var jet: CharacterBody3D = world._spawn_ally(PILOT.Difficulty.NOVICE, id, pose)
+		var jet: CharacterBody3D = world._spawn_ally(PILOT.Skill.NOVICE, id, pose)
 		jet.pilot._act_in = INF
 		jet.speed = 320.0
 		jet.throttle = 0.95
@@ -577,7 +577,7 @@ func _idle_novices() -> void:
 
 ## A Novice in a fight dives for show, crosses the edge of the map and has to turn back.
 func _edge_dive() -> void:
-	var enemy := _spawn(PILOT.Difficulty.NOVICE, "mig21bis")
+	var enemy := _spawn(PILOT.Skill.NOVICE, "mig21bis")
 	player.invulnerable = 0.0
 	player.position = Vector3(1500, 1400, -4600)
 	enemy.position = Vector3(0, 1400, -6100)
@@ -600,7 +600,7 @@ func _edge_dive() -> void:
 
 
 func _lost_lock() -> void:
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	var enemy := _spawn(PILOT.Skill.PILOT, "mig21bis")
 	player.position = Vector3(0, 1800, 1800)
 	enemy.position = player.position + Vector3.BACK * 1600.0
 	enemy.basis = Basis.IDENTITY
@@ -624,11 +624,11 @@ func _lost_lock() -> void:
 
 
 func _defensive_break() -> void:
-	var enemy := _spawn(PILOT.Difficulty.ACE, "f35a")
+	var enemy := _spawn(PILOT.Skill.ACE, "f35a")
 	player.position = Vector3(0, 1800, 1800)
 	enemy.position = player.position + Vector3.FORWARD * 1500.0
 	enemy.basis = Basis(Vector3.UP, PI)
-	enemy.pilot._skill = _evasion(PILOT.Difficulty.ACE, 1.0)
+	enemy.pilot._skill = _evasion(PILOT.Skill.ACE, 1.0)
 	await _step(45)
 	Input.action_press("fire_missile")
 	await _step(2)
@@ -650,7 +650,7 @@ func _wreck_blasts() -> Array:
 
 
 func _wrecks() -> void:
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	var enemy := _spawn(PILOT.Skill.PILOT, "mig21bis")
 	var start := Vector3(300, 2800, 1600)
 	enemy.position = start
 	enemy.velocity = Vector3(185, 0, -75)
@@ -682,7 +682,7 @@ func _wrecks() -> void:
 	for land in [true, false]:
 		var site := Vector3(0, 0, 1500) if land else Vector3(6000, 0, 5200)
 		var floor_y: float = maxf(world.terrain.sample_height(site.x, site.z), 0.0)
-		var ally: CharacterBody3D = world._spawn_ally(PILOT.Difficulty.NOVICE, "f35a", Transform3D(Basis.IDENTITY, site + Vector3.UP * (floor_y + 40.0)))
+		var ally: CharacterBody3D = world._spawn_ally(PILOT.Skill.NOVICE, "f35a", Transform3D(Basis.IDENTITY, site + Vector3.UP * (floor_y + 40.0)))
 		ally.velocity = Vector3.DOWN * 340.0
 		ally.take_damage(ally.health, true)
 		var falling: Node3D = ally.wreck
@@ -713,7 +713,7 @@ func _combat_sounds() -> void:
 		_check("%s loops over its whole length" % loop, stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.loop_begin == 0 and absf(stream.loop_end - stream.get_length() * stream.mix_rate) < 3.0)
 
 	_hush()
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	var enemy := _spawn(PILOT.Skill.PILOT, "mig21bis")
 	enemy.set_physics_process(false)
 	enemy.position = player.position + Vector3.FORWARD * 350.0
 	await _step(2)
@@ -743,7 +743,7 @@ func _combat_sounds() -> void:
 
 	for close in [true, false]:
 		_hush()
-		var passing := _spawn(PILOT.Difficulty.PILOT, "f35a")
+		var passing := _spawn(PILOT.Skill.PILOT, "f35a")
 		passing.set_physics_process(false)
 		await _step(40) # Let the camera settle after the respawn.
 		var camera := get_viewport().get_camera_3d()
@@ -766,7 +766,7 @@ func _combat_sounds() -> void:
 
 
 func _player_attack() -> void:
-	var enemy := _spawn(PILOT.Difficulty.ACE, "mig21bis_field")
+	var enemy := _spawn(PILOT.Skill.ACE, "mig21bis_field")
 	player.position = Vector3(0, 1800, 1800)
 	enemy.position = player.position + Vector3.FORWARD * 1000.0
 	enemy.basis = Basis.IDENTITY
@@ -797,7 +797,7 @@ func _player_attack() -> void:
 
 
 func _player_damage() -> void:
-	var enemy := _spawn(PILOT.Difficulty.ACE, "f35a")
+	var enemy := _spawn(PILOT.Skill.ACE, "f35a")
 	player.set_physics_process(false)
 	enemy.set_physics_process(false)
 	player.position = Vector3(0, 1800, 1800)
@@ -823,7 +823,7 @@ func _player_damage() -> void:
 
 ## Smoke tells the player that a jet has lost half its hull, since the HUD no longer does.
 func _damage_smoke() -> void:
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "f15c")
+	var enemy := _spawn(PILOT.Skill.PILOT, "f15c")
 	for jet: CharacterBody3D in [player, enemy]:
 		jet.set_physics_process(false)
 	var burning := func() -> int:
@@ -900,7 +900,7 @@ func _sights() -> void:
 
 ## The arrow to a target out of view, and every missile on the radar.
 func _finding() -> void:
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "f15c")
+	var enemy := _spawn(PILOT.Skill.PILOT, "f15c")
 	for jet: CharacterBody3D in [player, enemy]:
 		jet.set_physics_process(false)
 	player.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 2000, 1800))
@@ -942,7 +942,7 @@ func _finding() -> void:
 
 
 func _hit_feedback() -> void:
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	var enemy := _spawn(PILOT.Skill.PILOT, "mig21bis")
 	enemy.set_physics_process(false)
 	enemy.position = player.position + Vector3.UP * 2000.0
 	player.position = Vector3(0, 3000, 1800)
@@ -983,7 +983,7 @@ func _hit_feedback() -> void:
 
 
 func _salvo_warning() -> void:
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	var enemy := _spawn(PILOT.Skill.PILOT, "mig21bis")
 	player.position = Vector3(0, 1800, 1800)
 	enemy.position = player.position + Vector3.BACK * 1300.0
 	enemy.basis = Basis.IDENTITY
@@ -1026,8 +1026,8 @@ func _team_targeting() -> void:
 		var ally := world._spawn_ally(level, "f35a", Transform3D(Basis.IDENTITY, start)) as CharacterBody3D
 		var near_jet := world._spawn_enemy(level, "mig21bis", Transform3D(Basis.IDENTITY, start + Vector3.BACK * 500)) as CharacterBody3D
 		var far_jet := world._spawn_enemy(level, "mig21bis", Transform3D(Basis.IDENTITY, start + Vector3.FORWARD * 2000)) as CharacterBody3D
-		var tier: String = PILOT.Difficulty.keys()[level]
-		_check("%s ally uses the shared pilot and airframe" % tier, ally.pilot.difficulty == level and ally._pitch_rate == player._pitch_rate and ally.max_health == near_jet.max_health)
+		var tier: String = PILOT.Skill.keys()[level]
+		_check("%s ally uses the shared pilot and airframe" % tier, ally.pilot.skill == level and ally._pitch_rate == player._pitch_rate and ally.max_health == near_jet.max_health)
 		var ally_picks := 0
 		var near_picks := 0
 		for i in 1000:
@@ -1053,8 +1053,8 @@ func _team_combat() -> void:
 	player.set_physics_process(false)
 	player.position = Vector3(0, 3000, 450)
 	var start := Vector3(0, 3000, 0)
-	var ally := world._spawn_ally(PILOT.Difficulty.PILOT, "f35a", Transform3D(Basis.IDENTITY, start)) as CharacterBody3D
-	var enemy := world._spawn_enemy(PILOT.Difficulty.PILOT, "mig21bis", Transform3D(Basis(Vector3.UP, PI), start + Vector3.FORWARD * 600)) as CharacterBody3D
+	var ally := world._spawn_ally(PILOT.Skill.PILOT, "f35a", Transform3D(Basis.IDENTITY, start)) as CharacterBody3D
+	var enemy := world._spawn_enemy(PILOT.Skill.PILOT, "mig21bis", Transform3D(Basis(Vector3.UP, PI), start + Vector3.FORWARD * 600)) as CharacterBody3D
 	# The ally is directly between the player and the enemy.
 	player.targeting.track(enemy)
 	player.targeting.track(ally)
@@ -1105,7 +1105,7 @@ func _gun_sight() -> void:
 	for turn_rate in [0.0, 0.6]:
 		var label := "turning" if turn_rate > 0.0 else "straight"
 		for lead in [true, false]:
-			var enemy := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+			var enemy := _spawn(PILOT.Skill.PILOT, "mig21bis")
 			enemy.set_physics_process(false)
 			player.position = Vector3(0, 3000, 1800)
 			enemy.position = player.position + Vector3(-60, 40, -900)
@@ -1132,7 +1132,7 @@ func _gun_sight() -> void:
 
 
 func _player_advantage() -> void:
-	var enemy := _spawn(PILOT.Difficulty.ACE, "f35a")
+	var enemy := _spawn(PILOT.Skill.ACE, "f35a")
 	player.set_physics_process(false)
 	enemy.set_physics_process(false)
 	player.position = Vector3(0, 3000, 1800)
@@ -1158,7 +1158,7 @@ func _player_advantage() -> void:
 	for flare in world.get_children().filter(func(node): return node is FLARE):
 		flare.queue_free()
 
-	var shooter := _spawn(PILOT.Difficulty.PILOT, "mig21bis")
+	var shooter := _spawn(PILOT.Skill.PILOT, "mig21bis")
 	shooter.set_physics_process(false)
 	player.position = Vector3(0, 3000, 1800)
 	shooter.position = player.position + Vector3.BACK * 300.0
@@ -1247,7 +1247,7 @@ func _missile_evasion() -> void:
 	for level in PILOT.PROFILES:
 		var enemy := _spawn(level, "mig21bis")
 		enemy.set_physics_process(false)
-		var tier: String = PILOT.Difficulty.keys()[level]
+		var tier: String = PILOT.Skill.keys()[level]
 		var evaded := 0
 		for i in 400:
 			var missile := battle_missile(enemy)
@@ -1259,7 +1259,7 @@ func _missile_evasion() -> void:
 			enemy.pilot._notice_missiles(enemy)
 		var expected: int = {"NOVICE": 0, "PILOT": 200, "VETERAN": 260, "ACE": 320, "DEVIL": 336}[tier]
 		_check("%s dodged %d of 400 missiles" % [tier, evaded], absi(evaded - expected) <= (0 if expected == 0 else 40))
-		if level == PILOT.Difficulty.NOVICE:
+		if level == PILOT.Skill.NOVICE:
 			enemy.set_physics_process(true)
 			var missile := battle_missile(enemy)
 			await _step(60)
@@ -1322,7 +1322,7 @@ func _hunter_limit() -> void:
 	player.position = Vector3(0, 3000, 1800)
 	player.invulnerable = 0.0
 	var squad: Array[CharacterBody3D] = []
-	var levels := [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]
+	var levels := [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]
 	for level in levels:
 		for i in 4:
 			var spot := player.position + Vector3(squad.size() * 150.0 - 900.0, 0.0, -2600.0)
@@ -1332,8 +1332,8 @@ func _hunter_limit() -> void:
 			squad.append(bandit)
 		await _step(30)
 	var hunters := squad.filter(func(jet): return jet.targeting.tracked == player)
-	var skills := hunters.map(func(jet): return jet.pilot.difficulty)
-	_check("Two of twelve enemies chase the player, best pilots first", hunters.size() == 2 and skills.count(PILOT.Difficulty.ACE) == 2)
+	var skills := hunters.map(func(jet): return jet.pilot.skill)
+	_check("Two of twelve enemies chase the player, best pilots first", hunters.size() == 2 and skills.count(PILOT.Skill.ACE) == 2)
 	_check("Hunter list matches the actual pursuers", world.battle.hunters.size() == 2 and hunters.all(func(jet): return world.battle.hunters.has(jet)))
 	var most := 0
 	for frame in 1200:
@@ -1343,12 +1343,12 @@ func _hunter_limit() -> void:
 	var ranges := waiting.map(func(jet): return roundi(jet.position.distance_to(player.position)))
 	_check("Never more than two hunters in 20 seconds", most == 2)
 	_check("The others circle nearby at %s m" % str(ranges), waiting.size() >= 4 and ranges.all(func(distance): return distance > 700 and distance < 4500))
-	var ally: CharacterBody3D = world._spawn_ally(PILOT.Difficulty.PILOT, "f35a", Transform3D(Basis.IDENTITY, player.position + Vector3.UP * 300.0))
+	var ally: CharacterBody3D = world._spawn_ally(PILOT.Skill.PILOT, "f35a", Transform3D(Basis.IDENTITY, player.position + Vector3.UP * 300.0))
 	ally.set_physics_process(false)
 	await _step(20)
 	_check("Waiting enemies turn on an available ally", waiting.all(func(jet): return jet.targeting.tracked == ally))
 	ally.queue_free()
-	var ace: CharacterBody3D = world.battle.hunters.filter(func(jet): return jet.pilot.difficulty == PILOT.Difficulty.ACE)[0]
+	var ace: CharacterBody3D = world.battle.hunters.filter(func(jet): return jet.pilot.skill == PILOT.Skill.ACE)[0]
 	ace.take_damage(ace.health)
 	await _step(20)
 	_check("A waiting enemy takes the place of a lost hunter", world.battle.hunters.size() == 2)
@@ -1361,7 +1361,7 @@ func _hunter_limit() -> void:
 
 func _chases() -> void:
 	seed(4242)
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+	for level in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]:
 		await _chase(level)
 
 
@@ -1377,7 +1377,7 @@ func _pull_to_turn() -> void:
 	for i in 8:
 		var at := Vector3((i - 4) * 120.0, 1700.0 + i * 60.0, 900.0 if i % 2 else -900.0)
 		var pose := Transform3D(Basis(Vector3.UP, 0.0 if i % 2 else PI), at)
-		jets.append(world._spawn_ai([PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE][i / 4], ["f35a", "mig21bis", "f15c", "typhoon"][i / 2], pose, i % 2 == 0))
+		jets.append(world._spawn_ai([PILOT.Skill.PILOT, PILOT.Skill.ACE][i / 4], ["f35a", "mig21bis", "f15c", "typhoon"][i / 2], pose, i % 2 == 0))
 		jets[i].health = 100000.0
 		var jet := jets[i]
 		jet.launcher.fired.connect(func(_left): launches.append(roundi(jet.position.distance_to(jet.targeting.tracked.position))))
@@ -1467,9 +1467,9 @@ func _chase(level: int) -> void:
 		quiet = quiet + 1 if jets.all(func(jet): return is_instance_valid(jet) and not jet.fire_gun) else 0
 		if player.health < before and quiet > 40 and calm:
 			unsafe += 1
-	var tier: String = PILOT.Difficulty.keys()[level]
+	var tier: String = PILOT.Skill.keys()[level]
 	print("INFO %s pair did %.1f damage in a minute, attacks before each break: %s, %d frames of near misses" % [tier, 100000.0 - player.health, breaks, past])
-	_check("%s enemies break off after one to three attacks" % tier, (level == PILOT.Difficulty.NOVICE or not breaks.is_empty()) and breaks.all(func(count): return count >= 1 and count <= 3))
+	_check("%s enemies break off after one to three attacks" % tier, (level == PILOT.Skill.NOVICE or not breaks.is_empty()) and breaks.all(func(count): return count >= 1 and count <= 3))
 	_check("%s missiles leave time to dodge, fired from %s m" % [tier, shots], shots.all(func(distance): return distance >= 1500))
 	_check("%s enemies send harmless bursts past the player" % tier, past > 20 and unsafe == 0)
 	for jet in jets:
@@ -1489,11 +1489,11 @@ func _overshoots() -> void:
 	for level in PILOT.PROFILES:
 		await _overshoot(level, "f35a", 0.0)
 		await _overshoot(level, "f35a", 0.12)
-	await _overshoot(PILOT.Difficulty.PILOT, "a10c", 0.0)
+	await _overshoot(PILOT.Skill.PILOT, "a10c", 0.0)
 	for id: String in ["f14a", "f15c", "mig21bis", "mig29a", "typhoon"]:
-		await _overshoot(PILOT.Difficulty.ACE, id, -0.12)
-		await _overshoot(PILOT.Difficulty.DEVIL, id, 0.0)
-		await _overshoot(PILOT.Difficulty.DEVIL, id, 0.12)
+		await _overshoot(PILOT.Skill.ACE, id, -0.12)
+		await _overshoot(PILOT.Skill.DEVIL, id, 0.0)
+		await _overshoot(PILOT.Skill.DEVIL, id, 0.12)
 	await _failed_cobra()
 	await _slow_chase()
 	player.set_physics_process(true)
@@ -1522,7 +1522,7 @@ func _spawn_behind(level: int, id: String, gap: float, speed: float) -> Characte
 
 
 func _overshoot_odds() -> void:
-	var enemy := _spawn_behind(PILOT.Difficulty.ACE, "f35a", 450.0, 200.0)
+	var enemy := _spawn_behind(PILOT.Skill.ACE, "f35a", 450.0, 200.0)
 	enemy.pilot._overshoot_in = INF
 	await _cruise(190.0, 0.0)
 	await _cruise(190.0, 0.0)
@@ -1568,9 +1568,9 @@ func _overshoot(level: int, id: String, turn: float) -> void:
 			behind = time - passed
 		if time > passed + 5.0:
 			break
-	var title := "%s %s %s" % [PILOT.Difficulty.keys()[level], id, "past a turning player" if turn else "past a player"]
+	var title := "%s %s %s" % [PILOT.Skill.keys()[level], id, "past a turning player" if turn else "past a player"]
 	var close := nearest > 18.0 and nearest < (70.0 if turn else 40.0)
-	if level == PILOT.Difficulty.DEVIL:
+	if level == PILOT.Skill.DEVIL:
 		_check("%s: %d m away after %.1f s, then a cobra and back behind in %.1f s" % [title, nearest, passed, behind], close and passed > 0.0 and reared and behind > 0.0 and not fired)
 	else:
 		_check("%s: %d m away after %.1f s, then off at full throttle" % [title, nearest, passed], close and passed > 0.0 and not reared and behind < 0.0 and not fired and (burner > 0.9 or id == "a10c"))
@@ -1580,7 +1580,7 @@ func _overshoot(level: int, id: String, turn: float) -> void:
 ## A cobra only works on a chaser who cannot slow down.
 func _failed_cobra() -> void:
 	for speed: float in [95.0, 210.0]:
-		var enemy := _spawn_behind(PILOT.Difficulty.DEVIL, "f35a", -100.0, 230.0)
+		var enemy := _spawn_behind(PILOT.Skill.DEVIL, "f35a", -100.0, 230.0)
 		enemy.pilot._overshoot_in = INF
 		await _cruise(speed, 0.0)
 		enemy.pilot.stunts.begin(STUNTS.Move.COBRA)
@@ -1600,7 +1600,7 @@ func _failed_cobra() -> void:
 
 func _melees() -> void:
 	player.set_physics_process(false)
-	for level in [PILOT.Difficulty.PILOT, PILOT.Difficulty.VETERAN, PILOT.Difficulty.ACE]:
+	for level in [PILOT.Skill.PILOT, PILOT.Skill.VETERAN, PILOT.Skill.ACE]:
 		seed(level)
 		await _melee(level)
 
@@ -1638,7 +1638,7 @@ func _melee(level: int) -> void:
 					passed += 1
 					turned += int(other.targeting.tracked == jet)
 			was[jet] = [pilot.act, pilot._passing]
-	_check("%s: in a minute of 8 against 8, %d slowed down, %d of %d overshot, %d of those became the target, %d m at the closest" % [PILOT.Difficulty.keys()[level], slowed, passed, begun, turned, nearest],
+	_check("%s: in a minute of 8 against 8, %d slowed down, %d of %d overshot, %d of those became the target, %d m at the closest" % [PILOT.Skill.keys()[level], slowed, passed, begun, turned, nearest],
 		passed >= 1 and turned >= 1 and nearest > 8.0 and jets.all(func(jet): return not jet.dead))
 	for jet in jets:
 		jet.queue_free()
@@ -1648,7 +1648,7 @@ func _melee(level: int) -> void:
 ## Left to themselves for a minute and a half.
 func _slow_chase() -> void:
 	var total := 0
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.ACE, PILOT.Difficulty.DEVIL]:
+	for level in [PILOT.Skill.NOVICE, PILOT.Skill.ACE, PILOT.Skill.DEVIL]:
 		var enemy := _spawn_behind(level, "f35a", 700.0, 200.0)
 		var passes := 0
 		var before := PILOT.Act.NONE
@@ -1659,7 +1659,7 @@ func _slow_chase() -> void:
 				nearest = minf(nearest, enemy.global_position.distance_to(player.global_position))
 				passes += int(before != PILOT.Act.OVERSHOOT)
 			before = enemy.pilot.act
-		_check("%s behind a slow player overshot %d times in 90 s, %d m away at the closest" % [PILOT.Difficulty.keys()[level], passes, nearest if passes else 0], passes < 8 and nearest > 15.0 and not enemy.dead)
+		_check("%s behind a slow player overshot %d times in 90 s, %d m away at the closest" % [PILOT.Skill.keys()[level], passes, nearest if passes else 0], passes < 8 and nearest > 15.0 and not enemy.dead)
 		total += passes
 		await _clear_fight()
 	_check("They do it now and then", total >= 2)
@@ -1672,7 +1672,7 @@ func _acts() -> void:
 	await _act_timing()
 	await _braking()
 	_hull_fit()
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+	for level in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]:
 		for id: String in ["f35a", "mig21bis"]:
 			for mode: int in [PILOT.Mode.PURSUE, PILOT.Mode.EXTEND, PILOT.Mode.SHOW]:
 				await _roll_upright(id, level, mode)
@@ -1704,15 +1704,15 @@ func _roll_upright(id: String, level: int, mode: int) -> void:
 		steady = steady and pilot.mode == mode
 		if enemy.basis.y.y < 0.95:
 			upright_after = (frame + 1) / 60.0
-	_check("%s %s flying straight in %s is upright after %.1f s and stays so" % [id, PILOT.Difficulty.keys()[level], PILOT.Mode.keys()[mode], upright_after], steady and upright_after < 3.0)
+	_check("%s %s flying straight in %s is upright after %.1f s and stays so" % [id, PILOT.Skill.keys()[level], PILOT.Mode.keys()[mode], upright_after], steady and upright_after < 3.0)
 	await _clear_fight()
 
 
 ## Faster jets need more room to pull out of a dive.
 func _twin_acts(id: String) -> void:
 	seed(1717)
-	await _dive(id, PILOT.Difficulty.PILOT)
-	await _dive(id, PILOT.Difficulty.ACE)
+	await _dive(id, PILOT.Skill.PILOT)
+	await _dive(id, PILOT.Skill.ACE)
 	player.set_physics_process(false)
 	await _fly_acts([id])
 	player.set_physics_process(true)
@@ -1721,7 +1721,7 @@ func _twin_acts(id: String) -> void:
 ## Every rank flies every preset move in each of these aircraft.
 func _fly_acts(ids: Array) -> void:
 	for id: String in ids:
-		for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+		for level in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]:
 			for act: int in PILOT.Act.values():
 				if act not in [PILOT.Act.NONE, PILOT.Act.OVERSHOOT, PILOT.Act.SLOW]:
 					await _fly_act(id, level, act)
@@ -1776,12 +1776,12 @@ func _fly_act(id: String, level: int, act: int) -> void:
 			PILOT.Act.CRUISE:
 				good = seconds > 1.9 and seconds < 3.2 and steepest.x > -8.0 and steepest.y < 8.0
 	_check("%s %s flies %s: %.1f s, nose %d to %d deg, %d to %d m/s, %d m above ground, rolled %d deg" % [id,
-		PILOT.Difficulty.keys()[level], PILOT.Act.keys()[act], seconds, steepest.x, steepest.y, slowest, fastest, lowest, rolled], good)
+		PILOT.Skill.keys()[level], PILOT.Act.keys()[act], seconds, steepest.x, steepest.y, slowest, fastest, lowest, rolled], good)
 	await _clear_fight()
 
 
 func _act_timing() -> void:
-	var enemy := _spawn(PILOT.Difficulty.PILOT, "f35a")
+	var enemy := _spawn(PILOT.Skill.PILOT, "f35a")
 	player.position = Vector3(0, 1800, 1800)
 	enemy.position = player.position + Vector3.BACK * 2200.0
 	enemy.basis = Basis.IDENTITY
@@ -1794,7 +1794,7 @@ func _act_timing() -> void:
 	enemy.pilot._salvo_left = 10.0
 	await _step(2)
 	_check("The move starts once the shot is gone", enemy.pilot.act != PILOT.Act.NONE and enemy.pilot.mode == PILOT.Mode.SHOW)
-	enemy.pilot._skill = _evasion(PILOT.Difficulty.PILOT, 1.0)
+	enemy.pilot._skill = _evasion(PILOT.Skill.PILOT, 1.0)
 	enemy.flare_cooldown = 10.0 # A flare would divert the missile first.
 	var missile := battle_missile(enemy)
 	await _step(25)
@@ -1804,7 +1804,7 @@ func _act_timing() -> void:
 
 
 func _braking() -> void:
-	for level in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+	for level in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]:
 		var enemy := _spawn(level, "mig21bis")
 		enemy.set_physics_process(false)
 		var braked := 0
@@ -1819,7 +1819,7 @@ func _braking() -> void:
 			enemy.pilot._notice_missiles(enemy)
 		var skill: Dictionary = PILOT.PROFILES[level]
 		var expected: float = 400.0 * (1.0 - skill.evade) * skill.brake
-		_check("%s braked for %d of 400 missiles" % [PILOT.Difficulty.keys()[level], braked], braked > 0 and absf(braked - expected) <= 35.0)
+		_check("%s braked for %d of 400 missiles" % [PILOT.Skill.keys()[level], braked], braked > 0 and absf(braked - expected) <= 35.0)
 		await _clear_fight()
 
 
@@ -1904,7 +1904,7 @@ func _backdrop() -> void:
 	await get_tree().scene_changed
 	var sky: Node3D = get_tree().current_scene.sky
 	_check("The followed jet has a target from the start", sky.prey_of(sky.focus) != null)
-	_check("All four are ordinary Aces, two on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.difficulty == PILOT.Difficulty.ACE and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
+	_check("All four are ordinary Aces, two on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.skill == PILOT.Skill.ACE and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
 		and sky.aces().filter(func(ace): return ace.is_enemy).size() == 2 and not sky.battle.cease_fire)
 	var seen := await _film(sky, 30.0)
 	_check("It keeps a target %d%% of the time, and the four shoot for %d frames" % [seen.engaged * 100.0, seen.shots], seen.engaged > 0.8 and seen.shots > 0)
@@ -1998,9 +1998,9 @@ func _levels(wave: int) -> Array:
 func _wave_progression() -> void:
 	player.set_physics_process(false)
 	var ally: CharacterBody3D = world.allies[0]
-	_check("One Pilot wingman joins the player", get_tree().get_nodes_in_group("allies") == [ally] and ally.pilot.difficulty == PILOT.Difficulty.PILOT and Global.jet == player and ally.camera_rig == null)
+	_check("One Pilot wingman joins the player", get_tree().get_nodes_in_group("allies") == [ally] and ally.pilot.skill == PILOT.Skill.PILOT and Global.jet == player and ally.camera_rig == null)
 	var bandits := get_tree().get_nodes_in_group("targets")
-	_check("Round one fields only four Novice MiGs", world.round_number == 1 and bandits.size() == 4 and Global.rings_total == 0 and bandits.all(func(bandit): return bandit.aircraft_spec.id == "mig21bis" and bandit.pilot.difficulty == PILOT.Difficulty.NOVICE))
+	_check("Round one fields only four Novice MiGs", world.round_number == 1 and bandits.size() == 4 and Global.rings_total == 0 and bandits.all(func(bandit): return bandit.aircraft_spec.id == "mig21bis" and bandit.pilot.skill == PILOT.Skill.NOVICE))
 	_check("Dogfight HUD tracks round and remaining aircraft", world.hud.objective_status == "ROUND 1   HOSTILES 4" and player.targeting.tracked == bandits[0])
 	var starting_ranges: Array[float] = []
 	for bandit in bandits:
@@ -2066,9 +2066,9 @@ func _wave_progression() -> void:
 	_check("Edge-of-map waves arrive in bounds and face the player", safe_ingress)
 
 	_check("Wave size increases by one after each five completions", world._wave_roster(5).size() == 4 and world._wave_roster(6).size() == 5 and _levels(11).size() == 6)
-	_check("Pilot enters in round 11 and Ace enters in round 31", _levels(10).count(PILOT.Difficulty.NOVICE) == 5 and _levels(11).count(PILOT.Difficulty.PILOT) == 1 and not _levels(30).has(PILOT.Difficulty.ACE) and _levels(31).count(PILOT.Difficulty.ACE) == 1)
+	_check("Pilot enters in round 11 and Ace enters in round 31", _levels(10).count(PILOT.Skill.NOVICE) == 5 and _levels(11).count(PILOT.Skill.PILOT) == 1 and not _levels(30).has(PILOT.Skill.ACE) and _levels(31).count(PILOT.Skill.ACE) == 1)
 	var late_roster: Array = _levels(100)
-	_check("Later rounds keep a mix of all three difficulties", late_roster.size() == 23 and late_roster.has(PILOT.Difficulty.NOVICE) and late_roster.has(PILOT.Difficulty.PILOT) and late_roster.has(PILOT.Difficulty.ACE))
+	_check("Later rounds keep a mix of all three difficulties", late_roster.size() == 23 and late_roster.has(PILOT.Skill.NOVICE) and late_roster.has(PILOT.Skill.PILOT) and late_roster.has(PILOT.Skill.ACE))
 
 	world.round_number = 19
 	for bandit in get_tree().get_nodes_in_group("targets"):
@@ -2076,7 +2076,7 @@ func _wave_progression() -> void:
 	await _step(220)
 	var milestone_bandits := get_tree().get_nodes_in_group("targets")
 	_check("Round 20 deploys a seven-ship squadron", world.round_number == 20 and milestone_bandits.size() == 7)
-	_check("Next wave replaces the lost wingman once", get_tree().get_nodes_in_group("allies") == [world.allies[0]] and world.allies[0].pilot.difficulty == PILOT.Difficulty.PILOT)
+	_check("Next wave replaces the lost wingman once", get_tree().get_nodes_in_group("allies") == [world.allies[0]] and world.allies[0].pilot.skill == PILOT.Skill.PILOT)
 	world.allies[0].health = 1
 	_check("Resupply waits until round 20 is cleared", player.health == 7 and player.gun.ammo == 12 and player.launcher.ammo == 9)
 	player.launcher._reloads.fill(2.0)
@@ -2208,13 +2208,13 @@ func _custom_deployment() -> void:
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	var bandits := get_tree().get_nodes_in_group("targets")
-	var novices := bandits.filter(func(b): return b.aircraft_spec.id == "mig21bis" and b.pilot.difficulty == PILOT.Difficulty.NOVICE)
-	var pilots := bandits.filter(func(b): return b.aircraft_spec.id == "f35a" and b.pilot.difficulty == PILOT.Difficulty.PILOT)
+	var novices := bandits.filter(func(b): return b.aircraft_spec.id == "mig21bis" and b.pilot.skill == PILOT.Skill.NOVICE)
+	var pilots := bandits.filter(func(b): return b.aircraft_spec.id == "f35a" and b.pilot.skill == PILOT.Skill.PILOT)
 	_check("Mixed enemy models and skill levels deploy together", bandits.size() == 4 and novices.size() == 3 and pilots.size() == 1)
 	var survivor: CharacterBody3D = world.allies[0]
 	var lost: CharacterBody3D = world.allies[2]
-	_check("Three allies occupy distinct slots with the requested pilots", world.allies.size() == 3 and survivor.position != world.allies[1].position and lost.aircraft_spec.id == "mig21bis_field" and lost.pilot.difficulty == PILOT.Difficulty.ACE)
-	_check("Fixed flights keep size and skill in later rounds", _levels(100).size() == 4 and _levels(100).count(PILOT.Difficulty.NOVICE) == 3)
+	_check("Three allies occupy distinct slots with the requested pilots", world.allies.size() == 3 and survivor.position != world.allies[1].position and lost.aircraft_spec.id == "mig21bis_field" and lost.pilot.skill == PILOT.Skill.ACE)
+	_check("Fixed flights keep size and skill in later rounds", _levels(100).size() == 4 and _levels(100).count(PILOT.Skill.NOVICE) == 3)
 	lost._crash()
 	await _step(2)
 	_check("Losing one ally leaves the enemy count unchanged", world.enemies_remaining == 4 and get_tree().get_nodes_in_group("allies").size() == 2)
@@ -2228,18 +2228,18 @@ func _custom_deployment() -> void:
 	var replacement: CharacterBody3D = world.allies[2]
 	_check("Next wave replaces only missing allied slots with matching aircraft and pilots",
 		world.allies[0] == survivor and get_tree().get_nodes_in_group("allies").size() == 3
-		and replacement.aircraft_spec.id == "mig21bis_field" and replacement.pilot.difficulty == PILOT.Difficulty.ACE
+		and replacement.aircraft_spec.id == "mig21bis_field" and replacement.pilot.skill == PILOT.Skill.ACE
 		and world.enemies_remaining == 4)
 	Settings.endless_setup = {}
 	Settings._load_settings()
 	world.get_node("PauseMenu")._restart()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
-	_check("Saved custom setup survives reload and restart", world.round_number == 1 and world.allies.size() == 3 and world.allies[2].pilot.difficulty == PILOT.Difficulty.ACE and world._wave_roster(6).size() == 4)
+	_check("Saved custom setup survives reload and restart", world.round_number == 1 and world.allies.size() == 3 and world.allies[2].pilot.skill == PILOT.Skill.ACE and world._wave_roster(6).size() == 4)
 	Settings.endless_setup = SETUP.normalize({"allies": [], "enemies": [{"count": 1, "aircraft": "f35a", "skill": "ACE"}]})
 	world.get_node("PauseMenu")._restart()
 	await get_tree().scene_changed
 	world = get_tree().current_scene
 	_check("Solo dogfight spawns one hostile and no allies", world.enemies_remaining == 1 and get_tree().get_nodes_in_group("allies").is_empty() and world.jet.targeting.tracked.aircraft_spec.id == "f35a")
-	_check("Growth reinforces the selected flight", _levels(6) == [PILOT.Difficulty.ACE, PILOT.Difficulty.ACE])
+	_check("Growth reinforces the selected flight", _levels(6) == [PILOT.Skill.ACE, PILOT.Skill.ACE])
 	_squad_spawns()

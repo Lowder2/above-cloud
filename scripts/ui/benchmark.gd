@@ -7,7 +7,7 @@ extends "res://scripts/world/flight_world.gd"
 
 const PAGE := preload("res://scripts/ui/menu_page.gd")
 const GRAPHICS := preload("res://scripts/world/graphics.gd")
-const ACE := preload("res://scripts/ai/enemy_pilot.gd").Difficulty.ACE
+const ACE := preload("res://scripts/ai/enemy_pilot.gd").Skill.ACE
 const HIGHLANDS := "res://stages/highlands.tres"
 const JETS: Array[String] = ["f15c", "mig29a"]
 

@@ -80,7 +80,7 @@ func _place(kind: String, at: Vector3, hostile := true, compass := 0.0) -> Node3
 	return world._spawn_surface(kind, at, compass, hostile)
 
 
-func _spawn(aircraft: String, from: Vector3, to: Vector3, hostile := true, level := PILOT.Difficulty.PILOT) -> CharacterBody3D:
+func _spawn(aircraft: String, from: Vector3, to: Vector3, hostile := true, level := PILOT.Skill.PILOT) -> CharacterBody3D:
 	var jet: CharacterBody3D = world._spawn_ai(level, aircraft, Transform3D(Basis.looking_at(to - from), from), hostile)
 	jet._update_velocity()
 	return jet
@@ -285,7 +285,7 @@ func _strike() -> void:
 	await _clear_away(idle + [idle_target])
 
 	var launches := []
-	for level: PILOT.Difficulty in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+	for level: PILOT.Skill in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]:
 		# Every airframe, complete and distant, has a target of its own.
 		var jets: Array[CharacterBody3D] = []
 		var targets := []
@@ -317,7 +317,7 @@ func _strike() -> void:
 					var spot: Vector3 = jets[i].current_position()
 					lowest = minf(lowest, spot.y - maxf(world.terrain.clearance_height(spot.x, spot.z), 0.0))
 		await _far_steps(12)
-		var name: String = PILOT.Difficulty.find_key(level).to_lower()
+		var name: String = PILOT.Skill.find_key(level).to_lower()
 		_check("Every %s destroys a tank, complete or distant: %s s" % [name, took.values()], took.size() == 12)
 		_check("None of them comes close to the ground: %.0f m" % lowest, lost == 0 and lowest > 100.0)
 		_check("Their orders end", ended.size() == 12 and ended.count(PILOT.Order.ATTACK) == 12)
@@ -366,7 +366,7 @@ func _defense() -> void:
 			for i in 4:
 				var from := spot + Vector3(200 - i * 100, 0, 4000 if kind == "sam" else 2600)
 				from.y = unit.position.y + (900.0 if kind == "sam" else 450.0)
-				var jet := _spawn("f35a", from, from + Vector3(0, 0, -100), not hostile, PILOT.Difficulty.NOVICE)
+				var jet := _spawn("f35a", from, from + Vector3(0, 0, -100), not hostile, PILOT.Skill.NOVICE)
 				jet.pilot.follow_route([from + Vector3(0, 0, -8000 if kind == "sam" else -6000)])
 				jet.pilot._skill = jet.pilot._skill.duplicate()
 				jet.pilot._skill.brake = 0.0

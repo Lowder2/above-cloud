@@ -259,20 +259,20 @@ func _build_jet() -> void:
 		ocean.set("jet", jet)
 
 
-func _spawn_enemy(difficulty: int, aircraft_id: String, pose: Transform3D) -> CharacterBody3D:
-	return _spawn_ai(difficulty, aircraft_id, pose, true)
+func _spawn_enemy(skill: int, aircraft_id: String, pose: Transform3D) -> CharacterBody3D:
+	return _spawn_ai(skill, aircraft_id, pose, true)
 
 
-func _spawn_ally(difficulty: int, aircraft_id: String, pose: Transform3D) -> CharacterBody3D:
-	return _spawn_ai(difficulty, aircraft_id, pose, false)
+func _spawn_ally(skill: int, aircraft_id: String, pose: Transform3D) -> CharacterBody3D:
+	return _spawn_ai(skill, aircraft_id, pose, false)
 
 
-func _spawn_ai(difficulty: int, aircraft_id: String, pose: Transform3D, hostile: bool, keep_detailed := false) -> CharacterBody3D:
+func _spawn_ai(skill: int, aircraft_id: String, pose: Transform3D, hostile: bool, keep_detailed := false) -> CharacterBody3D:
 	var aircraft: CharacterBody3D = JET.instantiate()
 	aircraft.stage = stage
 	aircraft.keep_detailed = keep_detailed
 	aircraft.name = "Bandit" if hostile else "Wingman"
-	aircraft.configure_ai(difficulty, aircraft_id, terrain, hostile)
+	aircraft.configure_ai(skill, aircraft_id, terrain, hostile)
 	aircraft.cloud_volume = clouds
 	aircraft.transform = pose
 	battle.enlist(aircraft)

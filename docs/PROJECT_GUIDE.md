@@ -160,7 +160,7 @@ Measured on an RTX 4060 laptop with an i7-13620H at 1440p Ultra, 300 v 300 ran a
 
 ### Extending the setup menu
 
-The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../scripts/player/aircraft_catalog.gd) and [pilot profiles](../scripts/ai/enemy_pilot.gd). Add aircraft under `assets/models/aircraft/` with unique IDs. Register a new difficulty in `Difficulty` and `PROFILES` to offer it on both sides. Its `threat` value sets its weight in the balance estimate, where Novice is 1. The optional profile field `name` overrides the title derived from the enum key. Keep IDs and enum keys stable across releases. Saved flights use those identifiers so list ordering can change safely.
+The [setup menu](../scripts/ui/endless_menu.gd) reads the [aircraft catalog](../scripts/player/aircraft_catalog.gd) and [pilot profiles](../scripts/ai/enemy_pilot.gd). Add aircraft under `assets/models/aircraft/` with unique IDs. Register a new skill in `Skill` and `PROFILES` to offer it on both sides. Its `threat` value sets its weight in the balance estimate, where Novice is 1. The optional profile field `name` overrides the title derived from the enum key. Keep IDs and enum keys stable across releases. Saved flights use those identifiers so list ordering can change safely.
 
 [Endless setup](../scripts/world/endless_setup.gd) validates settings, expands flights into spawn slots and defines the classic Progressive mix separately. Adding a new selectable tier leaves the mix unchanged until you explicitly tune `_progression()`.
 

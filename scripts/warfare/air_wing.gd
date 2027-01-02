@@ -5,6 +5,9 @@ extends RefCounted
 ## Fighters patrol over the sector that is being fought for, attackers go for ground units there,
 ## and bombers for bunkers, factories and bases.
 ##
+## The general hires the pilots for each flight, see commander.gd. Who lands gets the price back,
+## since the pilot can fly again.
+##
 ## The general can bring in most flights from beyond the map at once. Bombers, Aces and Devils have
 ## to take off from an airport, one by one, and circle over it until all of them are up. In an
 ## emergency the general sends them off as they are. Any other flight may start there as well, and
@@ -38,6 +41,8 @@ const HOLDING_RADIUS := 800.0
 const LANDING_LIMIT := 300.0 # Seconds. Whoever has not landed by then goes back to the front.
 
 const MAKE_UP := Vector2(35.0, 60.0) # Seconds until a flight gets new jets for those it has lost.
+const SAVING := 40.0 # Seconds that the general leaves a flight out to save up for the pilots it wants.
+const NOVICE_WAIT := 0.4 # Share of the usual wait, since Novices are never hard to find.
 const COVER_TIME := 100.0 # Seconds that a flight stays with the player.
 const ATTACK_TIME := 90.0
 const CALLSIGNS := {"fighter": "RAVEN", "attacker": "MALLET", "bomber": "ATLAS"}
@@ -51,8 +56,10 @@ enum State { WAITING, GATHERING, FLYING, RETURNING }
 
 class Flight:
 	var role: String
-	var aircraft: Array # IDs, one for each jet.
-	var level: int
+	var aircraft: Array # IDs, one for each jet that it can have.
+	var crew: Array = [] # The ones it has this time.
+	var skill := PILOT.Skill.OFF # Of its pilots. OFF until the general has decided.
+	var hired := true # Or its pilots are given, and cost nothing.
 	var title: String
 	var state := State.WAITING
 	var jets: Array[CharacterBody3D] = []
@@ -66,14 +73,14 @@ class Flight:
 	var hangar: Array = [] # IDs that have not left theirs yet.
 	var clock := 0.0 # Seconds in this state.
 	var sortie := 0.0 # Seconds left until it goes home.
-	var landed := 0
+	var landed := 0 # Jets that are back in a hangar.
 	var cover := 0.0 # Seconds left at the side of the player.
 	var mark: Node3D # What the player wants gone. May be.
 	var mark_time := 0.0
 
 	## Whether only an airport can send it.
 	func is_heavy() -> bool:
-		return role == "bomber" or level >= PILOT.Difficulty.ACE
+		return role == "bomber" or skill >= PILOT.Skill.ACE
 
 
 var front: Node3D
@@ -90,11 +97,14 @@ func _init(owner: Node3D, hostile: bool) -> void:
 	is_enemy = hostile
 
 
-func add_flight(role: String, aircraft: Array, level: int, wait := 0.0) -> void:
+## The general chooses the pilots, unless "skill" is given.
+func add_flight(role: String, aircraft: Array, wait := 0.0, skill := PILOT.Skill.OFF) -> void:
 	var flight := Flight.new()
 	flight.role = role
 	flight.aircraft = aircraft
-	flight.level = level
+	flight.crew = aircraft
+	flight.skill = skill
+	flight.hired = skill == PILOT.Skill.OFF
 	flight.wait = wait
 	flight.title = "%s %d" % [CALLSIGNS[role], flights.filter(func(other): return other.role == role).size() + 1]
 	flights.append(flight)
@@ -169,18 +179,50 @@ func _stand_down(flight: Flight, wait: Vector2) -> void:
 	flight.cover = 0.0
 	flight.airport = null
 	flight.hangar.clear()
+	flight.landed = 0
+	if flight.hired:
+		flight.skill = front.commanders[is_enemy].choose_skill(flight.role, _is_pressed())
 	flight.from_home = flight.is_heavy() or randf() < HOME_START
-	flight.wait = randf_range(wait.x, wait.y) * (HOME_WAIT if flight.from_home and wait != TURNAROUND else 1.0)
+	flight.wait = randf_range(wait.x, wait.y) * (HOME_WAIT if flight.from_home and wait != TURNAROUND else _pace(flight))
+
+
+func _pace(flight: Flight) -> float:
+	return NOVICE_WAIT if flight.hired and flight.skill == PILOT.Skill.NOVICE else 1.0
 
 
 func _launch(flight: Flight) -> void:
 	var haste: bool = front.commanders[is_enemy].needs_haste()
 	var airport: Node3D = _start_airport()
+	if flight.hired and not _hire(flight, airport != null):
+		return
 	if airport and (flight.is_heavy() or (not haste and flight.from_home)):
 		_start_from(flight, airport)
 	elif not flight.is_heavy():
 		_call_in(flight)
 	# Otherwise it stays in its hangars until an airport is open.
+
+
+## Whether the general needs jets now rather than good ones.
+func _is_pressed() -> bool:
+	if front.commanders[is_enemy].needs_haste():
+		return true
+	return flying("fighter").size() * 2 < world.wings[not is_enemy].flying("fighter").size()
+
+
+## Returns whether the general has found pilots for a flight and paid for them.
+func _hire(flight: Flight, has_airport: bool) -> bool:
+	if flight.role == "bomber" and not has_airport:
+		return false
+	var general: RefCounted = front.commanders[is_enemy]
+	var pressed := _is_pressed()
+	if flight.skill == PILOT.Skill.OFF or (flight.role != "bomber" and flight.is_heavy() and (pressed or not has_airport)):
+		flight.skill = general.choose_skill(flight.role, pressed or not has_airport)
+	var deal: Dictionary = general.hire(flight.role, flight.skill, flight.aircraft.size(), pressed or -flight.wait > SAVING)
+	if deal.is_empty():
+		return false
+	flight.skill = deal.skill
+	flight.crew = flight.aircraft.slice(0, deal.jets)
+	return true
 
 
 ## The open airport with the most runways for jets, and of those the one nearest to the front.
@@ -193,7 +235,7 @@ func _start_airport() -> Node3D:
 
 ## Out of nowhere, in formation and already in the air.
 func _call_in(flight: Flight) -> void:
-	_bring_in(flight, flight.aircraft)
+	_bring_in(flight, flight.crew)
 	_set_out(flight)
 
 
@@ -204,7 +246,7 @@ func _bring_in(flight: Flight, aircraft: Array) -> void:
 	var start: Vector2 = world.stage.within(home + away.rotated(randf_range(-0.5, 0.5)) * START_BEHIND, EDGE)
 	var poses: Array[Transform3D] = world._wing_poses(start, aircraft.size(), aim, HEIGHTS[flight.role])
 	for i in poses.size():
-		_join(flight, world._spawn_ai(flight.level, aircraft[i], poses[i], is_enemy), aim)
+		_join(flight, world._spawn_ai(flight.skill, aircraft[i], poses[i], is_enemy), aim)
 		_rise(flight, flight.jets[-1])
 
 
@@ -225,7 +267,7 @@ func _set_out(flight: Flight) -> void:
 	_enter(flight, State.FLYING)
 	flight.goal = null
 	flight.prey = null
-	flight.wait = randf_range(MAKE_UP.x, MAKE_UP.y)
+	flight.wait = randf_range(MAKE_UP.x, MAKE_UP.y) * _pace(flight)
 	flight.sortie = randf_range(SORTIES[flight.role].x, SORTIES[flight.role].y)
 	if flight.squad:
 		flight.squad.station = _station()
@@ -242,7 +284,7 @@ func _may_use(airport: Node3D) -> bool:
 func _start_from(flight: Flight, airport: Node3D) -> void:
 	_enter(flight, State.GATHERING)
 	flight.airport = airport
-	flight.hangar = flight.aircraft.duplicate()
+	flight.hangar = flight.crew.duplicate()
 	_gather(flight)
 
 
@@ -255,7 +297,7 @@ func _gather_point(flight: Flight) -> Vector3:
 func _gather(flight: Flight) -> void:
 	var airport := flight.airport
 	while not flight.hangar.is_empty() and _may_use(airport) and airport.has_room() and world.battle.jets.size() < world.battle.DETAILED:
-		_join(flight, airport.launch(flight.level, flight.hangar.pop_front()), _gather_point(flight))
+		_join(flight, airport.launch(flight.skill, flight.hangar.pop_front()), _gather_point(flight))
 	if flight.jets.is_empty() and (flight.hangar.is_empty() or not _may_use(airport)):
 		_stand_down(flight, WAITS[flight.role])
 		return
@@ -332,12 +374,12 @@ func _lead(flight: Flight) -> void:
 
 ## The general makes up for losses out of nowhere as well, except among Aces, Devils and bombers.
 func _reinforce(flight: Flight) -> void:
-	if flight.is_heavy() or flight.jets.size() >= flight.aircraft.size():
-		flight.wait = randf_range(MAKE_UP.x, MAKE_UP.y)
+	if flight.is_heavy() or flight.jets.size() >= flight.crew.size():
+		flight.wait = randf_range(MAKE_UP.x, MAKE_UP.y) * _pace(flight)
 		return
 	flight.wait -= 1.0
-	if flight.wait <= 0.0:
-		_bring_in(flight, flight.aircraft.slice(flight.jets.size()))
+	if flight.wait <= 0.0 and (not flight.hired or front.commanders[is_enemy].pay(flight.role, flight.skill, flight.crew.size() - flight.jets.size())):
+		_bring_in(flight, flight.crew.slice(flight.jets.size()))
 		flight.sortie = maxf(flight.sortie, SORTIES[flight.role].x * 0.5)
 
 
@@ -358,7 +400,7 @@ func _send_home(flight: Flight, airport: Node3D) -> void:
 	flight.squad = null # From now on, each flies alone.
 	flight.goal = null
 	flight.prey = null
-	flight.landed = airport.housed
+	flight.landed = 0
 	for jet in flight.jets:
 		_approach(jet, airport)
 
@@ -370,7 +412,7 @@ func _approach(jet: CharacterBody3D, airport: Node3D) -> void:
 func _bring_home(flight: Flight) -> void:
 	var airport := flight.airport
 	if flight.jets.is_empty(): # Landed or lost.
-		_stand_down(flight, TURNAROUND if airport.housed > flight.landed else WAITS[flight.role])
+		_stand_down(flight, TURNAROUND if flight.landed > 0 else WAITS[flight.role])
 		return
 	var up := flight.jets.filter(_is_up)
 	if up.is_empty():
@@ -398,7 +440,14 @@ func land_jets() -> void:
 			continue
 		for jet in flight.jets:
 			if _flies(jet) and _is_up(jet) and flight.airport.accept(jet):
+				flight.airport.movers[-1].finished.connect(func(_run): _on_parked(flight))
 				break
+
+
+func _on_parked(flight: Flight) -> void:
+	flight.landed += 1
+	if flight.hired:
+		front.commanders[is_enemy].refund(front.COMMANDER.price(flight.role, flight.skill))
 
 
 # --- Wishes of the player ---

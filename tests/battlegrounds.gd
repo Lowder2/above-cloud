@@ -319,7 +319,7 @@ func _battle(map: String) -> void:
 	world.aircraft_lost.connect(func(aircraft: CharacterBody3D, shot_down: bool) -> void:
 		if shot_down:
 			lost.shot += 1
-		elif aircraft.pilot.difficulty == PILOT.Difficulty.NOVICE:
+		elif aircraft.pilot.skill == PILOT.Skill.NOVICE:
 			lost.novice += 1
 		else:
 			lost.skilled += 1

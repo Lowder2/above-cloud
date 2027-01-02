@@ -5,7 +5,7 @@ extends Node
 ##
 ## "--size", "--enemy" and "--air" take the choices of warfare_setup.gd. "--no-air" leaves the jets
 ## out, and "--follow=3" writes down what the third group does.
-## "--flights" writes down what every flight of jets does.
+## "--flights" writes down what every flight of jets does, who flies it, and the air budgets.
 
 const WORLD := preload("res://scenes/flight/endless_warfare.tscn")
 
@@ -80,8 +80,8 @@ func _physics_process(delta: float) -> void:
 		print(line)
 		if "--flights" in OS.get_cmdline_user_args(): # What every flight is doing, with its jets in the air and on the ground.
 			for side: bool in [false, true]:
-				print("          ", "ENEMY " if side else "ALLIED", " ", "  ".join(world.wings[side].flights.map(func(flight): return "%s %s %.0f s, %d up %d down" % [flight.title,
-					world.wings[side].State.find_key(flight.state), flight.clock, flight.jets.filter(world.wings[side]._is_up).size(), flight.jets.filter(func(jet): return jet.run != null).size()])))
+				print("          ", "ENEMY " if side else "ALLIED", " budget %.0f taste %.2f " % [world.front.commanders[side].air_supply, world.front.commanders[side].taste], "  ".join(world.wings[side].flights.map(func(flight): return "%s %s %s %.0f s, %d up %d down" % [flight.title, world.SETUP.PILOT.Skill.find_key(flight.skill),
+					world.wings[side].State.find_key(flight.state), flight.clock, flight.jets.filter(func(jet): return is_instance_valid(jet) and jet.run == null).size(), flight.jets.filter(func(jet): return is_instance_valid(jet) and jet.run != null).size()])))
 	if _time > _minutes * 60.0:
 		_finish()
 

@@ -345,9 +345,9 @@ func _trouble() -> void:
 ## In a large battle, jets near the camera must be complete as soon as the shot starts.
 func _crowd() -> void:
 	await _play("fight")
-	var pack: Array = world.add_squadron(24, PILOT.Difficulty.PILOT, "mig21bis", Vector3(-4900, 1500, -2500), Vector3(-4900, 1500, 3000))
+	var pack: Array = world.add_squadron(24, PILOT.Skill.PILOT, "mig21bis", Vector3(-4900, 1500, -2500), Vector3(-4900, 1500, 3000))
 	for i in 2:
-		world.add_squadron(24, PILOT.Difficulty.PILOT, "mig21bis", Vector3(3000 + i * 900, 1500, 3000), Vector3(3000, 1500, 0))
+		world.add_squadron(24, PILOT.Skill.PILOT, "mig21bis", Vector3(3000 + i * 900, 1500, 3000), Vector3(3000, 1500, 0))
 	await _step(90)
 	_check("Jets far from the player are distant", world.battle.is_large() and pack.filter(func(jet): return is_instance_valid(jet) and jet.detailed).size() < 5)
 	var scene: Node = world.film()

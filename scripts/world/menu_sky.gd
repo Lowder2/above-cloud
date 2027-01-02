@@ -6,7 +6,7 @@ extends "res://scripts/world/flight_world.gd"
 ## cuts. When that jet is lost or has nobody to fight, the camera glides over to another one.
 ## The fight stays under the lowest cloud, so clouds frame it but do not hide it.
 
-const ACE := preload("res://scripts/ai/enemy_pilot.gd").Difficulty.ACE
+const ACE := preload("res://scripts/ai/enemy_pilot.gd").Skill.ACE
 const PLACE_RADIUS := 3600.0
 const CEILING := 1250.0 # Pilots turn back 300 m below it, but may overshoot. The lowest cloud starts at 1350 m.
 const FIGHT_HEIGHT := 700.0

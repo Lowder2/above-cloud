@@ -1,5 +1,5 @@
 extends RefCounted
-## Saved flights use aircraft IDs and difficulty names, independent of menu order.
+## Saved flights use aircraft IDs and the names of skills, independent of menu order.
 
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
@@ -17,7 +17,7 @@ static func skills(hostile: bool) -> Dictionary:
 	if hostile:
 		choices[PROGRESSIVE] = "Progressive"
 	for level in PILOT.PROFILES:
-		var key: String = PILOT.Difficulty.find_key(level)
+		var key: String = PILOT.Skill.find_key(level)
 		choices[key] = PILOT.PROFILES[level].get("name", key.capitalize())
 	return choices
 
@@ -80,7 +80,7 @@ static func balance(setup: Dictionary, player_aircraft: String) -> float:
 		var sum := 0.0
 		for flight in flights:
 			# Progressive flights open with Novices.
-			var level: int = PILOT.Difficulty.NOVICE if flight.skill == PROGRESSIVE else PILOT.Difficulty[flight.skill]
+			var level: int = PILOT.Skill.NOVICE if flight.skill == PROGRESSIVE else PILOT.Skill[flight.skill]
 			sum += flight.count * PILOT.PROFILES[level].threat * airframes[flight.aircraft]
 		return sum
 	# Rate the human as a Pilot in the selected aircraft.
@@ -104,21 +104,21 @@ static func roster(flights: Array, reinforcements := 0, wave := 1) -> Array[Dict
 	levels.shuffle()
 	var result: Array[Dictionary] = []
 	for slot in slots:
-		var level: int = levels.pop_back() if slot.skill == PROGRESSIVE else PILOT.Difficulty[slot.skill]
+		var level: int = levels.pop_back() if slot.skill == PROGRESSIVE else PILOT.Skill[slot.skill]
 		result.append({"aircraft": slot.aircraft, "level": level})
 	return result
 
 
 static func _progression(wave: int, count: int) -> Array[int]:
-	# Classic difficulty curve applies only to flights set to Progressive.
+	# The classic curve of skills applies only to flights set to Progressive.
 	var experienced := ceili(count * clampf((wave - 10) * 0.01, 0.0, 0.90))
 	var aces := ceili(count * clampf((wave - 30) * 0.006, 0.0, 0.70))
 	var levels: Array[int] = []
 	for i in count:
 		if i < aces:
-			levels.append(PILOT.Difficulty.ACE)
+			levels.append(PILOT.Skill.ACE)
 		elif i < experienced:
-			levels.append(PILOT.Difficulty.PILOT)
+			levels.append(PILOT.Skill.PILOT)
 		else:
-			levels.append(PILOT.Difficulty.NOVICE)
+			levels.append(PILOT.Skill.NOVICE)
 	return levels

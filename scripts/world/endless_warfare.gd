@@ -51,13 +51,12 @@ func _start_mode() -> void:
 	add_child(front)
 	for side: bool in [false, true]:
 		wings[side] = AIR_WING.new(front, side)
-		var level: int = front_level(side)
 		var delay := 0.0
 		for flight: Array in SETUP.FLIGHTS[setup.air][side]:
 			var ids := []
 			for i: int in flight[2]:
 				ids.append(flight[1])
-			wings[side].add_flight(flight[0], ids, level, delay + (35.0 if flight[0] == "bomber" else 0.0))
+			wings[side].add_flight(flight[0], ids, delay + (35.0 if flight[0] == "bomber" else 0.0))
 			delay += 6.0
 	support = SUPPORT.new(front)
 	support.called.connect(_on_call)
@@ -80,10 +79,6 @@ func _start_mode() -> void:
 	radio_menu.hud = hud
 	hud.canvas.add_child(radio_menu)
 	_begin_operation()
-
-
-func front_level(hostile: bool) -> int:
-	return SETUP.PILOT.Difficulty[setup.skill] if hostile else SETUP.PILOT.Difficulty.PILOT
 
 
 func _begin_operation() -> void:
@@ -209,6 +204,12 @@ func surface_unit_destroyed(unit: Node3D) -> void:
 func flight_launched(flight: RefCounted, hostile: bool) -> void:
 	if flight.role == "bomber" and not hostile:
 		_say("bombers", flight.title, "Atlas flight inbound with a full load. We could use an escort.", RADIO.Side.ALLY)
+	elif flight.role == "fighter" and flight.is_heavy():
+		var rank: String = SETUP.PILOT.Skill.find_key(flight.skill).capitalize()
+		if hostile:
+			_say("enemy_aces", "OVERWATCH", "Enemy %ss are in the air. Stay sharp, they are the best their general can pay for." % rank, RADIO.Side.COMMAND)
+		else:
+			_say("own_aces", "OVERWATCH", "%s is in the air, flown by %ss. Good to have them with us." % [flight.title.capitalize(), rank], RADIO.Side.COMMAND)
 
 
 ## The general does not wait until a squadron is complete.

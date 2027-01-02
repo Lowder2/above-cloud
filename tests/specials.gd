@@ -43,7 +43,7 @@ func _run() -> void:
 		if argument.begins_with("--seed="):
 			start = argument.trim_prefix("--seed=").to_int()
 		elif argument.begins_with("--level="):
-			levels = [PILOT.Difficulty[argument.trim_prefix("--level=")]]
+			levels = [PILOT.Skill[argument.trim_prefix("--level=")]]
 	seed(start)
 	Settings.battlegrounds.free_flight = {} # The island stage of the campaign.
 	Settings.selected_aircraft = "f35a"
@@ -105,7 +105,7 @@ func _place_player(at: Vector3, speed := 230.0, to := Vector3.FORWARD) -> void:
 	player._update_velocity()
 
 
-func _spawn(aircraft: String, from: Vector3, to: Vector3, hostile := true, level := PILOT.Difficulty.PILOT) -> CharacterBody3D:
+func _spawn(aircraft: String, from: Vector3, to: Vector3, hostile := true, level := PILOT.Skill.PILOT) -> CharacterBody3D:
 	var jet: CharacterBody3D = world._spawn_ai(level, aircraft, Transform3D(Basis.looking_at(to - from), from), hostile)
 	jet._update_velocity()
 	return jet
@@ -113,7 +113,7 @@ func _spawn(aircraft: String, from: Vector3, to: Vector3, hostile := true, level
 
 ## Something to shoot at that flies straight and never dies.
 func _dummy(at: Vector3, heading := Vector3.FORWARD, speed := 200.0, hostile := true) -> CharacterBody3D:
-	var jet := _spawn("f35a", at, at + heading, hostile, PILOT.Difficulty.NOVICE)
+	var jet := _spawn("f35a", at, at + heading, hostile, PILOT.Skill.NOVICE)
 	jet.pilot.hold_fire = true
 	jet.pilot.follow_route([at + heading * 60000.0 * 0.05], 200.0, speed)
 	jet.max_health = 1000.0
@@ -425,7 +425,7 @@ func _ai() -> void:
 	_check("A B-29 keeps its own bomb bay, and its limiter", bomber.special == null and bomber._post_stall == 0.0)
 	await _clear()
 	# In a fight against other jets an A-10 keeps its bombs.
-	var attacker := _spawn("a10c", Vector3(0, 3000, 2000), Vector3(0, 3000, 0), true, PILOT.Difficulty.ACE)
+	var attacker := _spawn("a10c", Vector3(0, 3000, 2000), Vector3(0, 3000, 0), true, PILOT.Skill.ACE)
 	_dummy(Vector3(0, 3000, 0), Vector3.FORWARD, 150.0, false)
 	var rounds := [0]
 	attacker.special.fired.connect(func(_left): rounds[0] += 1)
@@ -438,17 +438,17 @@ func _attackers() -> void:
 	player.global_position = Vector3(0, 6000, 6500)
 	for level: int in levels:
 		await _bomb_runs(level, false)
-	if levels.has(PILOT.Difficulty.ACE):
+	if levels.has(PILOT.Skill.ACE):
 		player.global_position = Vector3(0, 6000, 30000)
 		await _fill_sky()
-		await _bomb_runs(PILOT.Difficulty.ACE, true)
+		await _bomb_runs(PILOT.Skill.ACE, true)
 
 
 ## Enough jets around the player that any other one is only simulated.
 func _fill_sky() -> void:
 	for i in 40:
 		var at := player.global_position + Vector3(i * 30.0 - 600, 300, -400)
-		var jet := _spawn("f35a", at, at + Vector3.FORWARD, false, PILOT.Difficulty.NOVICE)
+		var jet := _spawn("f35a", at, at + Vector3.FORWARD, false, PILOT.Skill.NOVICE)
 		jet.pilot.hold_fire = true
 		jet.pilot.follow_route([player.global_position, player.global_position + Vector3(1000, 0, 1000)], 300.0, 0.0, true)
 
@@ -470,7 +470,7 @@ func _bomb_runs(level: int, distant: bool) -> void:
 			if bomb.global_position.y < ground + 25.0 and not seen.has(bomb.get_instance_id()):
 				seen[bomb.get_instance_id()] = true
 				near += int(Vector2(bomb.global_position.x - FIELD.x, bomb.global_position.z - FIELD.z).length() < 90.0)
-	_check("%s %s dropped %d bombs in a minute, %d of %d close to the target" % ["Distant" if distant else "Complete", PILOT.Difficulty.find_key(level), drops[0], near, seen.size()],
+	_check("%s %s dropped %d bombs in a minute, %d of %d close to the target" % ["Distant" if distant else "Complete", PILOT.Skill.find_key(level), drops[0], near, seen.size()],
 		drops[0] >= 4 and near >= seen.size() * 0.7 and not jet.dead and (far_ticks > SECOND * 50) == distant)
 	await _clear()
 
@@ -480,7 +480,7 @@ func _stunts() -> void:
 	player.global_position = Vector3(0, 6000, 6500)
 	for id: String in ["f35a", "mig29a", "f15c", "mig21bis", "typhoon", "f14a"]:
 		for move: int in [STUNTS.Move.COBRA, STUNTS.Move.KULBIT, STUNTS.Move.J_TURN, STUNTS.Move.HOOK]:
-			var jet := _spawn(id, Vector3(0, 3500, 0), Vector3(0, 3500, -100), true, PILOT.Difficulty.DEVIL)
+			var jet := _spawn(id, Vector3(0, 3500, 0), Vector3(0, 3500, -100), true, PILOT.Skill.DEVIL)
 			jet.speed = 220.0
 			jet._update_velocity()
 			var at := {STUNTS.Move.COBRA: Vector3(20, 0, 400), STUNTS.Move.KULBIT: Vector3(0, 0, 400), STUNTS.Move.J_TURN: Vector3(100, 0, 1200), STUNTS.Move.HOOK: Vector3(600, 0, -150)}
@@ -531,7 +531,7 @@ func _chase() -> void:
 		for side in 6:
 			var spot := Vector3(-2600 + (side % 3) * 2600, 3500, -2600 + (side / 3) * 4200)
 			var jet := _spawn(["f35a", "mig29a", "typhoon", "f15c", "f14a", "mig21bis"][side], spot, spot + Vector3.FORWARD, true, level)
-			var rival := _spawn("f35a", spot + Vector3(0, 0, 700), spot, false, PILOT.Difficulty.ACE)
+			var rival := _spawn("f35a", spot + Vector3(0, 0, 700), spot, false, PILOT.Skill.ACE)
 			for one in [jet, rival]:
 				one.max_health = 2000.0
 			jet.pilot.attack(rival)
@@ -548,11 +548,11 @@ func _chase() -> void:
 				for move: int in pair[0].pilot.stunts.flown:
 					var title: String = STUNTS.Move.find_key(move)
 					flown[title] = flown.get(title, 0) + pair[0].pilot.stunts.flown[move]
-		_check("All six jets of a %s stay in the air" % PILOT.Difficulty.find_key(level), pairs.all(func(pair): return is_instance_valid(pair[0]) and not pair[0].dead))
-		if level == PILOT.Difficulty.DEVIL:
+		_check("All six jets of a %s stay in the air" % PILOT.Skill.find_key(level), pairs.all(func(pair): return is_instance_valid(pair[0]) and not pair[0].dead))
+		if level == PILOT.Skill.DEVIL:
 			_check("Six Devils flew all four maneuvers in 45 s: %s" % flown, flown.size() == 4)
 		else:
-			_check("%s never turns the limiter off" % PILOT.Difficulty.find_key(level), broken == 0)
+			_check("%s never turns the limiter off" % PILOT.Skill.find_key(level), broken == 0)
 		await _clear()
 
 
@@ -560,7 +560,7 @@ func _chase() -> void:
 func _far() -> void:
 	player.global_position = Vector3(0, 6000, 6500)
 	await _fill_sky()
-	var jet := _spawn("mig29a", Vector3(0, 3500, 0), Vector3(0, 3500, -100), true, PILOT.Difficulty.DEVIL)
+	var jet := _spawn("mig29a", Vector3(0, 3500, 0), Vector3(0, 3500, -100), true, PILOT.Skill.DEVIL)
 	var prey := _dummy(Vector3(0, 3500, 400), Vector3.FORWARD, 190.0, false)
 	jet.speed = 220.0
 	await _step(10)
@@ -586,7 +586,7 @@ func _far() -> void:
 func _ranks() -> void:
 	player.global_position = Vector3(0, 9000, 6500)
 	var ranks: Array = PILOT.PROFILES.keys()
-	_check("Veteran stands between Pilot and Ace, and Devil above them", ranks == [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.VETERAN, PILOT.Difficulty.ACE, PILOT.Difficulty.DEVIL] and PILOT.Difficulty.VETERAN > PILOT.Difficulty.PILOT and PILOT.Difficulty.DEVIL > PILOT.Difficulty.ACE)
+	_check("Veteran stands between Pilot and Ace, and Devil above them", ranks == [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.VETERAN, PILOT.Skill.ACE, PILOT.Skill.DEVIL] and PILOT.Skill.VETERAN > PILOT.Skill.PILOT and PILOT.Skill.DEVIL > PILOT.Skill.ACE)
 	_check("Endless Dogfight offers both by name", SETUP.skills(true).get("VETERAN") == "Veteran" and SETUP.skills(false).get("DEVIL") == "Devil")
 	var rising := true
 	for key in ["threat", "evade", "lead", "gun_range", "burst"]:
@@ -596,7 +596,7 @@ func _ranks() -> void:
 		for i in range(1, ranks.size()):
 			rising = rising and PILOT.PROFILES[ranks[i]][key] < PILOT.PROFILES[ranks[i - 1]][key]
 	_check("Every rank is better than the last in all that matters", rising)
-	for pair: Array in [[PILOT.Difficulty.VETERAN, PILOT.Difficulty.PILOT], [PILOT.Difficulty.ACE, PILOT.Difficulty.VETERAN], [PILOT.Difficulty.DEVIL, PILOT.Difficulty.ACE]]:
+	for pair: Array in [[PILOT.Skill.VETERAN, PILOT.Skill.PILOT], [PILOT.Skill.ACE, PILOT.Skill.VETERAN], [PILOT.Skill.DEVIL, PILOT.Skill.ACE]]:
 		if levels.has(pair[0]):
 			await _duels(pair[0], pair[1])
 
@@ -628,5 +628,5 @@ func _duels(better: int, worse: int) -> void:
 						dealt += 5000.0 - pair[side].health
 		await _clear()
 	# A Devil is only about a tenth better than an Ace, which takes a dozen seeds to show.
-	var least := 0.5 if better == PILOT.Difficulty.DEVIL else 1.0
-	_check("%s against %s: %.0f damage dealt and %.0f taken, %.0f%%" % [PILOT.Difficulty.find_key(better), PILOT.Difficulty.find_key(worse), dealt, taken, 100.0 * dealt / maxf(taken, 1.0)], dealt > taken * least)
+	var least := 0.5 if better == PILOT.Skill.DEVIL else 1.0
+	_check("%s against %s: %.0f damage dealt and %.0f taken, %.0f%%" % [PILOT.Skill.find_key(better), PILOT.Skill.find_key(worse), dealt, taken, 100.0 * dealt / maxf(taken, 1.0)], dealt > taken * least)

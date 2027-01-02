@@ -206,7 +206,7 @@ func _throttle() -> void:
 		target.max_health = 100000
 		target.velocity = Vector3.ZERO
 		target.global_position = Vector3(20000, 3000, 20000)
-		for level: int in [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]:
+		for level: int in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]:
 			chaser.pilot = PILOT.new(level, "f35a", world.terrain)
 			chaser.targeting.target_changed.connect(chaser.pilot.on_target_changed)
 			chaser.pilot._act_in = INF
@@ -220,7 +220,7 @@ func _throttle() -> void:
 				burning = burning and chaser.throttle > 0.98 and chaser.afterburner_level > 0.95
 				steps += 1
 				await _step(1)
-			_check("%s %s is flat out from 9 to 2.5 km, at %d of 505 m/s" % [side, PILOT.Difficulty.find_key(level), chaser.speed], burning and steps > 60 and chaser.speed > 480.0 and chaser.targeting.tracked == target)
+			_check("%s %s is flat out from 9 to 2.5 km, at %d of 505 m/s" % [side, PILOT.Skill.find_key(level), chaser.speed], burning and steps > 60 and chaser.speed > 480.0 and chaser.targeting.tracked == target)
 
 
 # --- Map ---

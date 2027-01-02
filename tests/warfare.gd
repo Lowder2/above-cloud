@@ -1,6 +1,6 @@
 extends Node
 ## Run with --headless --fixed-fps 60 res://tests/warfare.tscn.
-## Add -- --part=maps, units, digging, capture, operation, support, air, losses, airports, traffic,
+## Add -- --part=maps, units, digging, capture, operation, support, air, losses, hiring, airports, traffic,
 ## traffic_bomber, traffic_attacker, crowd, gather, landing, service, radio, player or menu to run one part.
 ##
 ## war_watch.gd plays whole wars to judge the balance, and war_shots.gd takes pictures.
@@ -45,7 +45,7 @@ func _run() -> void:
 	Settings.config_path = "user://test_settings.cfg"
 	Settings.selected_aircraft = "f35a"
 	for part: Array in [["maps", _maps], ["units", _units], ["digging", _digging], ["capture", _capture], ["operation", _operation],
-			["support", _support], ["air", _air], ["losses", _losses], ["airports", _airports], ["traffic", _traffic], ["traffic_bomber", _traffic_bomber], ["traffic_attacker", _traffic_attacker], ["crowd", _crowd], ["gather", _gather], ["landing", _landing],
+			["support", _support], ["air", _air], ["losses", _losses], ["hiring", _hiring], ["airports", _airports], ["traffic", _traffic], ["traffic_bomber", _traffic_bomber], ["traffic_attacker", _traffic_attacker], ["crowd", _crowd], ["gather", _gather], ["landing", _landing],
 			["service", _service], ["radio", _radio], ["player", _player], ["menu", _menu]]:
 		if _wants(part[0]):
 			await part[1].call()
@@ -479,6 +479,9 @@ func _air() -> void:
 	for side: bool in world.wings:
 		world.wings[side].disband()
 		for flight in world.wings[side].flights:
+			flight.hired = false
+			flight.skill = PILOT.Skill.PILOT
+			flight.crew = flight.aircraft
 			if flight.is_heavy():
 				flight.wait = 0.0
 			else:
@@ -490,6 +493,7 @@ func _air() -> void:
 		and wings[side].flights.any(func(flight): return flight.role == "bomber" and flight.state == wings[side].State.GATHERING and not flight.jets.is_empty())))
 	var count: int = world.get_children().filter(func(node): return node is CharacterBody3D).size() - 1
 	_check("%d jets at once are few enough to fly in detail" % count, count <= 24)
+	_check("  no flight is larger than a formation", SETUP.FLIGHTS.values().all(func(sides): return sides.values().all(func(list): return list.all(func(flight): return flight[2] <= world.WING_FORMATION.size()))))
 	_check("  at every setting", SETUP.FLIGHTS.values().all(func(flights): return [false, true].reduce(func(sum, side): return sum + flights[side].reduce(func(jets, flight): return jets + flight[2], 0), 0) <= 24))
 	var away: RefCounted = wings[true].flights.filter(func(flight): return flight.role == "bomber")[0]
 	_skip_take_off(wings[true], away)
@@ -505,7 +509,7 @@ func _air() -> void:
 	_check("A lost flight is replaced after a while", fighters.jets.is_empty() and fighters.wait > 40.0 * (wings[false].HOME_WAIT if fighters.from_home else 1.0))
 	wings[false]._call_in(fighters)
 	await _step(SECOND * 2)
-	_check("  from behind the own headquarters", fighters.jets.size() == 3 and fighters.jets[0].global_position.z > front.headquarters(false).at.y)
+	_check("  from behind the own headquarters", fighters.jets.size() == fighters.crew.size() and fighters.jets[0].global_position.z > front.headquarters(false).at.y)
 
 	# A bomber that reaches its target flattens it.
 	var target: Node3D = bombers.prey
@@ -537,7 +541,7 @@ func _skip_take_off(wing: RefCounted, flight: RefCounted) -> void:
 				airport._forget(run)
 	var at: Vector3 = front.headquarters(wing.is_enemy).position
 	while not flight.hangar.is_empty():
-		flight.jets.append(world._spawn_ai(flight.level, flight.hangar.pop_front(), Transform3D(Basis.IDENTITY, at), wing.is_enemy))
+		flight.jets.append(world._spawn_ai(flight.skill, flight.hangar.pop_front(), Transform3D(Basis.IDENTITY, at), wing.is_enemy))
 	for i in flight.jets.size():
 		var jet: CharacterBody3D = flight.jets[i]
 		jet.run = null
@@ -576,8 +580,8 @@ func _losses() -> void:
 	await _peace()
 	_quiet()
 	var wing: RefCounted = world.wings[false]
-	wing.add_flight("fighter", ["f15c", "f15c", "f15c"], PILOT.Difficulty.PILOT)
-	wing.add_flight("fighter", ["f15c", "f15c", "f15c"], PILOT.Difficulty.ACE)
+	wing.add_flight("fighter", ["f15c", "f15c", "f15c"], 0.0, PILOT.Skill.PILOT)
+	wing.add_flight("fighter", ["f15c", "f15c", "f15c"], 0.0, PILOT.Skill.ACE)
 	for flight in wing.flights:
 		wing._call_in(flight)
 		await _step(2)
@@ -589,11 +593,87 @@ func _losses() -> void:
 	_check("The general makes up for the loss out of nowhere after %.0f s" % took, wing.flights[0].jets.size() == 3 and took > 20.0 and wing.flights[0].squad.members.size() == 3)
 	_check("  but not among Aces", wing.flights[1].jets.size() == 2)
 	# Jets that leave are nobody's target any more.
-	var enemy: CharacterBody3D = world._spawn_ai(PILOT.Difficulty.PILOT, "mig29a", Transform3D(Basis.IDENTITY, world.jet.global_position + Vector3(0, 0, -2000)), true)
+	var enemy: CharacterBody3D = world._spawn_ai(PILOT.Skill.PILOT, "mig29a", Transform3D(Basis.IDENTITY, world.jet.global_position + Vector3(0, 0, -2000)), true)
 	await _step(2)
 	world.jet.targeting.track(enemy)
 	world.dismiss(enemy)
 	_check("A jet that parks is no longer anybody's target", world.jet.targeting.tracked == null or world.jet.targeting.tracked != enemy)
+
+
+## Of the pilots that a general wants, how many have each skill.
+func _wishes(general: RefCounted, role: String, hurry: bool) -> Dictionary:
+	var counts := {}
+	for skill: int in general.PRICES:
+		counts[skill] = 0
+	for i in 2000:
+		counts[general.choose_skill(role, hurry)] += 1
+	return counts
+
+
+func _hiring() -> void:
+	const SKILL := PILOT.Skill
+	await _load("farmland")
+	await _peace()
+	_quiet()
+	var general: RefCounted = front.commanders[true]
+	var wing: RefCounted = world.wings[true]
+	_check("Better pilots cost more, and fly in smaller flights", range(SKILL.NOVICE, SKILL.DEVIL).all(func(skill): return general.PRICES[skill] < general.PRICES[skill + 1] and general.flight_size(skill, 5) >= general.flight_size(skill + 1, 5))
+		and general.flight_size(SKILL.NOVICE, 5) == 5 and general.flight_size(SKILL.DEVIL, 5) == 2)
+	general.air_supply = 100.0
+	general.taste = 0.0
+	var crowd := _wishes(general, "fighter", false)
+	general.taste = 1.0
+	var elite := _wishes(general, "fighter", false)
+	_check("One general spams Novices, and another wants Aces and Devils", crowd[SKILL.NOVICE] > 900 and crowd[SKILL.ACE] + crowd[SKILL.DEVIL] < 200 and elite[SKILL.ACE] + elite[SKILL.DEVIL] > 800 and elite[SKILL.NOVICE] < 300)
+	_check("  and all five skills are possible for both", crowd.values().all(func(count): return count > 0) and elite.values().all(func(count): return count > 0))
+	var hurried := _wishes(general, "fighter", true)
+	_check("In a hurry nobody waits for Aces and Devils", hurried[SKILL.ACE] + hurried[SKILL.DEVIL] == 0 and hurried[SKILL.NOVICE] > elite[SKILL.NOVICE])
+	_check("Bombers get no Aces", _wishes(general, "bomber", false)[SKILL.ACE] == 0)
+
+	general.air_supply = 100.0
+	_check("It saves up for the pilots it wants", general.hire("fighter", SKILL.DEVIL, 5, false).is_empty() and general.air_supply == 100.0)
+	var deal: Dictionary = general.hire("fighter", SKILL.DEVIL, 5, true)
+	_check("  or takes the best it can pay for", deal == {"skill": SKILL.ACE, "jets": 2} and general.air_supply == 0.0)
+	general.air_supply = 25.0
+	deal = general.hire("fighter", SKILL.PILOT, 5, true)
+	_check("  down to two Novices", deal == {"skill": SKILL.NOVICE, "jets": 2} and general.air_supply == 5.0)
+	_check("  or nobody", general.hire("fighter", SKILL.PILOT, 5, true).is_empty() and general.air_supply == 5.0)
+	var rate: float = general.air_rate()
+	var factory: RefCounted = front.sectors_of(true).filter(func(sector): return sector.factory_runs())[0]
+	factory.is_enemy = false
+	_check("Sectors and factories pay for pilots", general.air_rate() < rate - 0.1 and front.commanders[false].air_rate() > rate)
+	factory.is_enemy = true
+	_check("A stronger enemy can afford better ones, and more with every operation", SETUP.rules(SETUP.normalize({"enemy": "hard"}), 1, "farmland").air[true] > 1.2 and SETUP.rules(SETUP.DEFAULTS, 3, "farmland").air[true] > SETUP.rules(SETUP.DEFAULTS, 1, "farmland").air[true]
+		and SETUP.rules(SETUP.DEFAULTS, 3, "farmland").air[false] == SETUP.rules(SETUP.DEFAULTS, 1, "farmland").air[false])
+
+	# Flights that somebody pays for.
+	general.air_supply = 300.0
+	wing.add_flight("fighter", ["mig29a", "mig29a", "mig29a", "mig29a"])
+	var flight: RefCounted = wing.flights[0]
+	flight.skill = SKILL.NOVICE
+	flight.from_home = false
+	wing._launch(flight)
+	_check("Four Novices come out of nowhere at once, for 40", flight.jets.size() == 4 and flight.state == wing.State.FLYING and flight.jets.all(func(jet): return jet.pilot.skill == SKILL.NOVICE) and general.air_supply == 260.0)
+	wing.add_flight("fighter", ["mig29a", "mig29a", "mig29a", "mig29a"])
+	var devils: RefCounted = wing.flights[1]
+	devils.skill = SKILL.DEVIL
+	wing._launch(devils)
+	_check("Two Devils cost 150 and start at an airport", devils.jets.size() == 2 and devils.state == wing.State.GATHERING and devils.jets.all(func(jet): return jet.pilot.skill == SKILL.DEVIL and jet.run != null) and general.air_supply == 110.0)
+	wing._on_parked(devils)
+	_check("Whoever lands is paid back", general.air_supply == 185.0)
+	flight.jets[0].invulnerable = 0.0
+	flight.jets[0].take_damage(99.0)
+	flight.jets.remove_at(0)
+	general.air_supply = 0.0
+	flight.wait = 0.0
+	wing._reinforce(flight)
+	_check("Without a budget nobody makes up for losses", flight.jets.size() == 3)
+	general.air_supply = 10.0
+	wing._reinforce(flight)
+	_check("  and otherwise it costs the price of one", flight.jets.size() == 4 and general.air_supply == 0.0)
+	wing.add_flight("attacker", ["a10c", "a10c"])
+	wing._launch(wing.flights[2])
+	_check("A flight that nobody can pay for waits", wing.flights[2].jets.is_empty() and wing.flights[2].state == wing.State.WAITING)
 
 
 func _airports() -> void:
@@ -650,7 +730,7 @@ func _round_trip(id: String, runways: int) -> void:
 	_quiet()
 	var airport := _airport(false, runways)
 	await _step(2)
-	var jet: CharacterBody3D = airport.launch(PILOT.Difficulty.PILOT, id)
+	var jet: CharacterBody3D = airport.launch(PILOT.Skill.PILOT, id)
 	var run: RefCounted = airport.movers[0]
 	await _step(5)
 	var wheels: float = jet.global_position.y + jet.model.wheel_height() - airport.global_position.y
@@ -703,8 +783,8 @@ func _crowd() -> void:
 	var airport := _airport(true, 3)
 	await _step(2)
 	for i in 6:
-		airport.launch(PILOT.Difficulty.PILOT, "mig29a")
-	_check("Six hangars are full with six jets", not airport.has_room() and airport.launch(PILOT.Difficulty.PILOT, "mig29a") == null)
+		airport.launch(PILOT.Skill.PILOT, "mig29a")
+	_check("Six hangars are full with six jets", not airport.has_room() and airport.launch(PILOT.Skill.PILOT, "mig29a") == null)
 	var closest := INF
 	var jets: Array = airport.movers.map(func(run): return run.jet)
 	var both := false
@@ -724,7 +804,7 @@ func _crowd() -> void:
 	# One that is shot on the ground.
 	for jet in jets:
 		jet.queue_free()
-	var victim: CharacterBody3D = airport.launch(PILOT.Difficulty.PILOT, "mig29a")
+	var victim: CharacterBody3D = airport.launch(PILOT.Skill.PILOT, "mig29a")
 	await _step(SECOND * 6)
 	victim.take_damage(99.0)
 	await _step(SECOND)
@@ -746,13 +826,13 @@ func _check_quietly(fine: bool, complaint: String) -> void:
 
 
 func _gather() -> void:
-	await _load("farmland", {"skill": "ACE"})
+	await _load("farmland")
 	await _peace()
 	_quiet()
 	var wing: RefCounted = world.wings[true]
-	wing.add_flight("fighter", ["mig29a", "mig29a", "mig29a"], PILOT.Difficulty.ACE)
-	wing.add_flight("bomber", ["b29", "b29"], PILOT.Difficulty.PILOT)
-	wing.add_flight("fighter", ["mig29a"], PILOT.Difficulty.PILOT)
+	wing.add_flight("fighter", ["mig29a", "mig29a", "mig29a"], 0.0, PILOT.Skill.ACE)
+	wing.add_flight("bomber", ["b29", "b29"], 0.0, PILOT.Skill.PILOT)
+	wing.add_flight("fighter", ["mig29a"], 0.0, PILOT.Skill.PILOT)
 	var aces: RefCounted = wing.flights[0]
 	_check("Aces, Devils and bombers need an airport, others do not", aces.is_heavy() and wing.flights[1].is_heavy() and not wing.flights[2].is_heavy())
 	wing.flights.resize(1)
@@ -930,7 +1010,7 @@ func _landing() -> void:
 	# A single runway.
 	airport = _airport(false, 1)
 	await _step(2)
-	var user: CharacterBody3D = airport.launch(PILOT.Difficulty.PILOT, "f15c")
+	var user: CharacterBody3D = airport.launch(PILOT.Skill.PILOT, "f15c")
 	await _step_until(func(): return airport.holder(0) != null, 120.0)
 	landing.request()
 	_check("With one runway in use the player has to wait", landing.state == landing.State.WAITING and airport.player_waits)
@@ -1016,8 +1096,8 @@ func _radio() -> void:
 	_quiet()
 	var jet: CharacterBody3D = world.jet
 	var wing: RefCounted = world.wings[false]
-	wing.add_flight("fighter", ["f15c", "f15c"], PILOT.Difficulty.PILOT)
-	wing.add_flight("attacker", ["a10c"], PILOT.Difficulty.PILOT)
+	wing.add_flight("fighter", ["f15c", "f15c"], 0.0, PILOT.Skill.PILOT)
+	wing.add_flight("attacker", ["a10c"], 0.0, PILOT.Skill.PILOT)
 	for flight in wing.flights:
 		wing._call_in(flight)
 	var fighters: RefCounted = wing.flights[0]
@@ -1031,7 +1111,7 @@ func _radio() -> void:
 	var far: float = fighters.jets[0].global_position.distance_to(jet.global_position)
 	await _step(SECOND * 15)
 	_check("  and they come", fighters.jets[0].global_position.distance_to(jet.global_position) < far - 1500.0)
-	var bandit: CharacterBody3D = world._spawn_ai(PILOT.Difficulty.NOVICE, "mig21bis", Transform3D(Basis.IDENTITY, jet.global_position + Vector3(0, 300, -5000)), true)
+	var bandit: CharacterBody3D = world._spawn_ai(PILOT.Skill.NOVICE, "mig21bis", Transform3D(Basis.IDENTITY, jet.global_position + Vector3(0, 300, -5000)), true)
 	await _step(2)
 	jet.targeting.tracked = bandit
 	world.radio_call("attack")
@@ -1112,6 +1192,8 @@ func _menu() -> void:
 	await _step(2)
 	var page: Control = menu.pages.warfare
 	_check("It opens its own page", page.visible and page._next.has_focus() and page.choices.size() == SETUP.OPTIONS.size())
+	_check("Difficulty is a work in progress, and the skill of pilots is not up for choice", page.choices.difficulty.text == "Elite (WIP)" and page.choices.difficulty.choices.size() == 1 and not SETUP.OPTIONS.has("skill"))
+	_check("  which old settings do not break", SETUP.normalize({"skill": "DEVIL", "size": "small"}) == SETUP.DEFAULTS.merged({"size": "small"}, true))
 	page.choices.size._step(1)
 	_check("The arrows change the size of the armies", page._draft.size == "large" and page.choices.size.text == "Large")
 	page._next.pressed.emit()

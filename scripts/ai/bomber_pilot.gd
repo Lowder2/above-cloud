@@ -14,7 +14,7 @@ const BOMB_GAP := 0.2 # Seconds between two of them.
 const RELOAD := 22.0 # Seconds before the next run.
 const BOMB_BAYS := [Vector3(0.0, -1.7, -3.2), Vector3(0.0, -1.7, 3.0)]
 ## How far the bombs stray to either side, in metres, by skill.
-const SCATTER := {Difficulty.NOVICE: 46.0, Difficulty.PILOT: 30.0, Difficulty.VETERAN: 24.0, Difficulty.ACE: 18.0, Difficulty.DEVIL: 17.0}
+const SCATTER := {Skill.NOVICE: 46.0, Skill.PILOT: 30.0, Skill.VETERAN: 24.0, Skill.ACE: 18.0, Skill.DEVIL: 17.0}
 const LINE_UP := 0.75 # Radians off the nose at which a target this close cannot be reached any more.
 const AIM_ERROR := 70.0 # Metres beside the target at which the run is given up.
 const LATE := 250.0 # Metres past the release point at which it is too late for this run.
@@ -73,7 +73,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	_update_order(jet)
 	if _sample_in <= 0.0:
 		_sample_in = _skill.reaction
-		drop_flares = difficulty != Difficulty.NOVICE and jet.missile_inbound()
+		drop_flares = skill != Skill.NOVICE and jet.missile_inbound()
 	if _look_in <= 0.0:
 		_look_in = LOOK_TIME
 		_join_box(jet)
@@ -255,7 +255,7 @@ func _drop_bombs(jet: CharacterBody3D) -> void:
 	var pose := Transform3D(jet.global_basis, jet.current_position())
 	bomb.position = pose * BOMB_BAYS[_bay]
 	var fall := maxf(BOMB.fall_time(jet.global_position.y), 1.0)
-	var stray: float = SCATTER[difficulty] / fall
+	var stray: float = SCATTER[skill] / fall
 	bomb.velocity = jet.velocity + pose.basis.x * _bomb_rng.randfn(0.0, stray * 0.6) + pose.basis.z * _bomb_rng.randfn(0.0, stray * 0.3)
 	jet.get_tree().current_scene.add_child(bomb)
 
