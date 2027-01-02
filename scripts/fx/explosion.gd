@@ -55,7 +55,9 @@ func _ready() -> void:
 	_key_light.light_color = Color(1.0, 0.62, 0.24)
 	_key_light.light_energy = (42.0 if missile_hit else 14.0) * minf(blast_scale, 2.5) * _glare
 	_key_light.omni_range = 90.0 * blast_scale
-	_key_light.shadow_enabled = true
+	# A shadow in all directions draws the land and every unit again, which took half of the time of
+	# the graphics card in an attack on a group.
+	_key_light.shadow_enabled = not (battle and battle.is_large())
 	add_child(_key_light)
 	var tween := create_tween()
 	tween.tween_property(_key_light, "light_energy", 0.0, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

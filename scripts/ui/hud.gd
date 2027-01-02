@@ -46,6 +46,8 @@ const GUN_KICK_FADE := 0.07
 
 ## Units of a large army are only marked one by one within this range.
 const MASSED_RANGE := 3500.0
+const SORT_TIME := 0.1 # Seconds between two looks at which ground units are near.
+const SORT_MARGIN := 400.0 # Metres that they and the player may move meanwhile.
 
 const SWITCH_TIME := 1.4 # Seconds the name of a newly selected weapon shows.
 const SPECIAL_DIAMOND := 23.0 # Around a target of the special weapon.
@@ -58,6 +60,8 @@ const MISSILE_ALARM_DUCK := -7.0 # While the cockpit voice speaks.
 @export var jet: Node3D
 
 var canvas: Control
+var _panel := Control.new() # Readouts that stay in place. Redrawn RADAR_RATE times a second.
+var _pen: Control # The one of the two that is being drawn.
 var cockpit_feedback := COCKPIT_FEEDBACK.new()
 var _glass := Control.new() # Holds the whole display so a fault affects it as one picture.
 var _fault := ShaderMaterial.new()
@@ -107,6 +111,12 @@ var _missile_shape := AIRFRAME_ICON.mirror([
 	Vector2(3, 87), Vector2(3, 91), Vector2(0, 91)
 ])
 
+var _surface := {} # Ground units that are close enough to mark, by group.
+var _surface_on_radar := {}
+var _sorted_at := INF
+var _boxes := PackedVector2Array() # Strokes of their marks: two points and one color for each.
+var _box_colors := PackedColorArray()
+
 
 func _ready() -> void:
 	layer = 20
@@ -120,6 +130,11 @@ func _ready() -> void:
 	add_child(_glass)
 	_glass.add_child(canvas)
 	canvas.draw.connect(_draw_hud)
+	_pen = canvas
+	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.draw.connect(_draw_panel)
+	canvas.add_child(_panel)
 	_scope.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_scope.offset_left = MARGIN.x
 	_scope.offset_right = MARGIN.x + RADAR_SIZE
@@ -243,10 +258,12 @@ func _process(delta: float) -> void:
 	_flicker += delta
 	_update_glitch(delta)
 	_scope.visible = not jet.dead
+	_panel.visible = not jet.dead
 	_radar_wait -= delta
 	if _radar_wait <= 0.0:
 		_radar_wait = maxf(_radar_wait + 1.0 / RADAR_RATE, 0.0)
 		_blips.queue_redraw()
+		_panel.queue_redraw()
 	_zoom_wait -= delta
 	if _zoom_wait <= 0.0 and jet.stage.wide:
 		_zoom_wait = RADAR_ZOOM_WAIT
@@ -256,6 +273,7 @@ func _process(delta: float) -> void:
 
 func _redraw() -> void:
 	canvas.queue_redraw()
+	_panel.queue_redraw()
 
 
 func _draw_hud() -> void:
@@ -268,35 +286,50 @@ func _draw_hud() -> void:
 		_draw_crash(view)
 		return
 	_draw_heading(view)
-	_draw_flight_data(view)
 	if not area_map.visible:
 		_draw_attitude(view)
 		_draw_target(view)
+		if not _boxes.is_empty(): # All of an army in one call.
+			_pen.draw_multiline_colors(_boxes, _box_colors, 1.6)
+			_boxes.clear()
+			_box_colors.clear()
 		_draw_turn_arrow(view)
 		_draw_gun_reticle(view)
 		_draw_special_sight(view)
 		_draw_waypoint(view)
-	_draw_stores(view)
 	_draw_warnings(view)
 	_draw_sector(view)
-	_draw_score(view)
 	_draw_message(view)
 	_draw_help(view)
 
 
-func _text(pos: Vector2, text: String, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, on: Control = canvas) -> void:
+## Every shape and text takes the engine a while to build, so those that hardly change are kept.
+func _draw_panel() -> void:
+	if jet == null or not is_instance_valid(jet) or jet.dead:
+		return
+	var view := _panel.size
+	if view.x < 64.0 or view.y < 64.0:
+		return
+	_pen = _panel
+	_draw_flight_data(view)
+	_draw_stores(view)
+	_draw_score(view)
+	_pen = canvas
+
+
+func _text(pos: Vector2, text: String, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, on: Control = _pen) -> void:
 	on.draw_string_outline(font, pos, text, align, width, size, 3, Color(INK, color.a))
 	on.draw_string(font, pos, text, align, width, size, color)
 
 
 func _line(start: Vector2, end: Vector2, color: Color, width: float) -> void:
-	canvas.draw_line(start, end, Color(INK, color.a * 0.84), width + 2.2, true)
-	canvas.draw_line(start, end, color, width, true)
+	_pen.draw_line(start, end, Color(INK, color.a * 0.84), width + 2.2, true)
+	_pen.draw_line(start, end, color, width, true)
 
 
 func _arc(center: Vector2, radius: float, start: float, end: float, steps: int, color: Color, width: float) -> void:
-	canvas.draw_arc(center, radius, start, end, steps, Color(INK, color.a * 0.84), width + 2.2, true)
-	canvas.draw_arc(center, radius, start, end, steps, color, width, true)
+	_pen.draw_arc(center, radius, start, end, steps, Color(INK, color.a * 0.84), width + 2.2, true)
+	_pen.draw_arc(center, radius, start, end, steps, color, width, true)
 
 
 func _wrap_deg(value: float) -> float:
@@ -376,7 +409,7 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	# Concentric gun aiming ring + range arc + crosshair ticks + center dot.
 	_arc(pipper, r, 0.0, TAU, 48, Color(color.r, color.g, color.b, 0.35), 1.4)
 	_arc(pipper, r, -PI * 0.5, -PI * 0.5 + TAU * range_frac, 48, color, 2.4)
-	canvas.draw_circle(pipper, 2.6, color)
+	_pen.draw_circle(pipper, 2.6, color)
 	for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		_line(pipper + axis * (r - 4.0), pipper + axis * (r + 9.0), color, 1.7)
 
@@ -411,7 +444,7 @@ func _draw_special_sight(view: Vector2) -> void:
 			if nose != Vector2.INF and nose.distance_to(pos) > 40.0:
 				_line(nose + nose.direction_to(pos) * 26.0, pos + pos.direction_to(nose) * 17.0, Color(color, 0.45), 1.3)
 			_arc(pos, 16.0, 0.0, TAU, 32, color, 2.0)
-			canvas.draw_circle(pos, 2.4, color)
+			_pen.draw_circle(pos, 2.4, color)
 			_text(pos + Vector2(-50.0, 34.0), "BOMB", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 100.0)
 	elif rules.kind == "rocket":
 		var prey := _get_gun_target(rules.range, jet.gun.get_aim_ray().direction)
@@ -421,7 +454,7 @@ func _draw_special_sight(view: Vector2) -> void:
 		if _in_view(at, view):
 			var pos := camera.unproject_position(at)
 			var color := GREEN if special.can_fire() else AMBER
-			canvas.draw_rect(Rect2(pos - Vector2.ONE * 13.0, Vector2.ONE * 26.0), color, false, 1.8)
+			_pen.draw_rect(Rect2(pos - Vector2.ONE * 13.0, Vector2.ONE * 26.0), color, false, 1.8)
 			_text(pos + Vector2(-50.0, 30.0), "RKT", 13, color, HORIZONTAL_ALIGNMENT_CENTER, 100.0)
 
 
@@ -484,8 +517,8 @@ func _draw_heading(view: Vector2) -> void:
 		if major:
 			_text(Vector2(x - 16.0, top), "%03d" % int(deg), 13, GREEN, HORIZONTAL_ALIGNMENT_CENTER, 32.0)
 	var box := Rect2(cx - 22, top - 12, 44, 26)
-	canvas.draw_rect(box.grow(2), Color(INK, 0.55))
-	canvas.draw_rect(box, GREEN, false, 1.5)
+	_pen.draw_rect(box.grow(2), Color(INK, 0.55))
+	_pen.draw_rect(box, GREEN, false, 1.5)
 	_text(Vector2(cx - 22, top + 7), "%03d" % int(heading), 17, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 44)
 
 
@@ -501,10 +534,10 @@ func _draw_flight_data(view: Vector2) -> void:
 	var thrust_color := AMBER if burning else GREEN
 	_text(speed + Vector2(0, 39), "AB" if burning else "THR", 14, thrust_color)
 	var bar := Rect2(speed + Vector2(36, 29), Vector2(62, 9))
-	canvas.draw_rect(bar.grow(1.5), INK)
-	canvas.draw_rect(bar, Color(GREEN, 0.22))
+	_pen.draw_rect(bar.grow(1.5), INK)
+	_pen.draw_rect(bar, Color(GREEN, 0.22))
 	bar.size.x *= jet.throttle
-	canvas.draw_rect(bar, thrust_color)
+	_pen.draw_rect(bar, thrust_color)
 	if jet.mouse_flight:
 		_text(speed + Vector2(0, 60), "MOUSE", 14, AMBER)
 	if jet.gear_down:
@@ -524,7 +557,7 @@ func _draw_readout(pos: Vector2, label: String, unit: String, value: int, side: 
 		edge + Vector2(0, -18), tip + Vector2(-16 * side, -18), tip,
 		tip + Vector2(-16 * side, 18), edge + Vector2(0, 18), edge + Vector2(0, -18)
 	])
-	canvas.draw_colored_polygon(box, Color(INK, 0.36))
+	_pen.draw_colored_polygon(box, Color(INK, 0.36))
 	_stroke(box, GREEN, 1.8)
 	var origin := pos + Vector2(0 if side > 0 else 16, 0)
 	_text(origin + Vector2(0, -25), label, 17, GREEN)
@@ -533,8 +566,8 @@ func _draw_readout(pos: Vector2, label: String, unit: String, value: int, side: 
 
 
 func _stroke(points: PackedVector2Array, color: Color, width := 1.6) -> void:
-	canvas.draw_polyline(points, Color(INK, color.a * 0.8), width + 2.0, true)
-	canvas.draw_polyline(points, color, width, true)
+	_pen.draw_polyline(points, Color(INK, color.a * 0.8), width + 2.0, true)
+	_pen.draw_polyline(points, color, width, true)
 
 
 ## The part of the radar that never changes. Godot keeps it after the first time.
@@ -602,7 +635,7 @@ func _draw_blips() -> void:
 	var strokes := PackedVector2Array() # Two points and one color for each line.
 	var stroke_colors := PackedColorArray()
 	var ring := Vector2.INF
-	for node in _contacts("targets") + _contacts("allies"):
+	for node in _radar_contacts("targets") + _radar_contacts("allies"):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
 		var at: Vector3 = node.global_position
@@ -681,7 +714,38 @@ func _missile_strokes(to_scope: Transform2D) -> PackedVector2Array:
 func _contacts(group: StringName) -> Array:
 	if not jet.battle.is_large():
 		return get_tree().get_nodes_in_group(group)
-	return (jet.battle.near + get_tree().get_nodes_in_group("surface")).filter(func(node): return node.is_in_group(group))
+	_sort_surface()
+	return jet.battle.near.filter(func(node): return node.is_in_group(group)) + _surface[group]
+
+
+## The same for the radar, which reaches farther.
+func _radar_contacts(group: StringName) -> Array:
+	if not jet.battle.is_large():
+		return get_tree().get_nodes_in_group(group)
+	_sort_surface()
+	return jet.battle.near.filter(func(node): return node.is_in_group(group)) + _surface_on_radar[group]
+
+
+## An army has hundreds of units, and most are too far away to draw. Looking at each of them several
+## times in a frame would take longer than the rest of the HUD, so they are sorted now and then.
+func _sort_surface() -> void:
+	var now: float = jet.battle.now
+	if now >= _sorted_at and now < _sorted_at + SORT_TIME:
+		return
+	_sorted_at = now
+	_surface = {&"targets": [], &"allies": []}
+	_surface_on_radar = {&"targets": [], &"allies": []}
+	var here := jet.global_position
+	for node in get_tree().get_nodes_in_group("surface"):
+		var group: StringName = &"allies" if node.is_in_group(&"allies") else &"targets" if node.is_in_group(&"targets") else &""
+		if group.is_empty():
+			continue
+		var distance: float = node.global_position.distance_to(here)
+		var massed: bool = node.get("massed") == true
+		if not massed or distance < MASSED_RANGE + SORT_MARGIN:
+			_surface[group].append(node)
+		if not massed or distance < radar_km * 1000.0 + SORT_MARGIN:
+			_surface_on_radar[group].append(node)
 
 
 func _radar_position(center: Vector2, scope: Rect2, offset: Vector2) -> Vector2:
@@ -700,7 +764,7 @@ func _draw_target(view: Vector2) -> void:
 	var tracked = targeting.tracked
 
 	for ally in _contacts("allies"):
-		if ally.dead or camera.is_position_behind(ally.global_position):
+		if not is_instance_valid(ally) or ally.dead or camera.is_position_behind(ally.global_position):
 			continue
 		var distance := jet.global_position.distance_to(ally.global_position)
 		if ally.get("massed") == true:
@@ -746,8 +810,8 @@ func _draw_target(view: Vector2) -> void:
 		var range_fraction := dist / hostile_range
 		var box_half := lerpf(18.0, 10.0, range_fraction) if bandit else lerpf(22.0, 13.0, range_fraction)
 		var box := Rect2(pos - Vector2.ONE * box_half, Vector2.ONE * box_half * 2.0)
-		canvas.draw_rect(box, Color(INK, marker_color.a * 0.45), false, 2.8)
-		canvas.draw_rect(box, marker_color, false, 1.4)
+		_pen.draw_rect(box, Color(INK, marker_color.a * 0.45), false, 2.8)
+		_pen.draw_rect(box, marker_color, false, 1.4)
 		if bandit and not node.is_aircraft:
 			_text(pos + Vector2(-60.0, box_half + 13.0), node.short_name, 11, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
 		elif not bandit:
@@ -791,7 +855,7 @@ func _draw_insignia(at: Vector2, skill: int) -> void:
 		PILOT.Skill.DEVIL:
 			_badge(_devil_shape, at, color)
 			for side: float in [-1.0, 1.0]: # Its eyes.
-				canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(side * 1.4, 1.2), at + Vector2(side * 5.2, -1.6), at + Vector2(side * 4.4, 2.2)]), INK)
+				_pen.draw_colored_polygon(PackedVector2Array([at + Vector2(side * 1.4, 1.2), at + Vector2(side * 5.2, -1.6), at + Vector2(side * 4.4, 2.2)]), INK)
 		_:
 			var count := skill - PILOT.Skill.NOVICE + 1
 			for i in count:
@@ -804,8 +868,8 @@ func _badge(shape: PackedVector2Array, at: Vector2, color: Color) -> void:
 	var points := Transform2D(0.0, at) * shape
 	var closed := points.duplicate()
 	closed.append(points[0])
-	canvas.draw_polyline(closed, INK, 3.0, true)
-	canvas.draw_colored_polygon(points, color)
+	_pen.draw_polyline(closed, INK, 3.0, true)
+	_pen.draw_colored_polygon(points, color)
 
 
 static func _make_star() -> PackedVector2Array:
@@ -817,18 +881,30 @@ static func _make_star() -> PackedVector2Array:
 
 ## One of many units in an army, with little more than a dot.
 func _draw_massed(view: Vector2, unit: Node3D, distance: float, color: Color) -> void:
-	if distance > MASSED_RANGE or not _in_view(unit.global_position, view):
+	if distance > MASSED_RANGE:
 		return
-	var pos := camera.unproject_position(unit.current_position())
+	var at: Vector3 = unit.current_position()
+	if camera.is_position_behind(at):
+		return
+	var pos := camera.unproject_position(at)
+	if not Rect2(Vector2.ZERO, view).has_point(pos):
+		return
 	var share := distance / MASSED_RANGE
 	color.a = lerpf(0.85, 0.3, share)
 	if unit.is_enemy:
-		canvas.draw_rect(Rect2(pos, Vector2.ZERO).grow(lerpf(11.0, 4.0, share)), color, false, 1.4)
+		var half := lerpf(11.0, 4.0, share)
+		var corners: Array[Vector2] = [pos + Vector2(-half, -half), pos + Vector2(half, -half), pos + Vector2(half, half), pos + Vector2(-half, half)]
+		for i in 4:
+			_boxes.append(corners[i])
+			_boxes.append(corners[(i + 1) % 4])
+			_box_colors.append(color)
 		if distance < MASSED_RANGE * 0.45:
 			_text(pos + Vector2(-60.0, 24.0), unit.short_name, 11, color, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
 	else:
 		var half := lerpf(7.0, 4.0, share)
-		canvas.draw_polyline([pos + Vector2(-half, -12.0), pos + Vector2(0.0, -12.0 - half * 0.6), pos + Vector2(half, -12.0)], color, 1.8, true)
+		var tip := pos + Vector2(0.0, -12.0 - half * 0.6)
+		_boxes.append_array([pos + Vector2(-half, -12.0), tip, tip, pos + Vector2(half, -12.0)])
+		_box_colors.append_array([color, color])
 
 
 func _in_view(point: Vector3, view: Vector2) -> bool:
@@ -895,13 +971,13 @@ func _draw_stores(view: Vector2) -> void:
 	var special: Node3D = jet.special
 	# The missile button fires the one in the frame.
 	var chosen := Rect2(origin + Vector2(-12, -26 if jet.special_selected else -60), Vector2(202, 34))
-	canvas.draw_rect(chosen, Color(GREEN, 0.14))
-	canvas.draw_rect(chosen, Color(GREEN, 0.9), false, 1.6)
+	_pen.draw_rect(chosen, Color(GREEN, 0.14))
+	_pen.draw_rect(chosen, Color(GREEN, 0.9), false, 1.6)
 	_draw_counter(origin, special.rules.code, str(special.ammo), RED if special.ammo == 0 else GREEN if special.can_fire() else AMBER)
 	if special.ammo > 0 and special.loaded_count() == 0:
 		var bar := Rect2(origin + Vector2(76, -12), Vector2(42, 6))
-		canvas.draw_rect(bar, Color(AMBER, 0.25))
-		canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * special.readiness(), bar.size.y)), AMBER)
+		_pen.draw_rect(bar, Color(AMBER, 0.25))
+		_pen.draw_rect(Rect2(bar.position, Vector2(bar.size.x * special.readiness(), bar.size.y)), AMBER)
 	_draw_counter(origin - Vector2(0, 68), "GUN", str(gun.ammo), RED if gun.ammo == 0 else GREEN)
 	_draw_counter(origin - Vector2(0, 34), "MSL", str(launcher.ammo), missile_color)
 	var cooling := not is_zero_approx(jet.flare_cooldown)
@@ -918,16 +994,16 @@ func _draw_stores(view: Vector2) -> void:
 		var mount := nose + Vector2(side * 80, 42)
 		var loaded: bool = launcher.rail_loaded(i)
 		var color := Color(DIM, 0.5) if jet.dead else GREEN if loaded else AMBER
-		canvas.draw_set_transform(mount)
-		canvas.draw_colored_polygon(_missile_shape, Color(INK, 0.72))
+		_pen.draw_set_transform(mount)
+		_pen.draw_colored_polygon(_missile_shape, Color(INK, 0.72))
 		if not jet.dead:
 			for part in _filled_region(_missile_shape, 91, launcher.readiness(i)):
-				canvas.draw_colored_polygon(part, Color(color, 0.7))
+				_pen.draw_colored_polygon(part, Color(color, 0.7))
 		_stroke(_missile_shape, color, 1.5)
-	canvas.draw_set_transform(Vector2.ZERO)
+	_pen.draw_set_transform(Vector2.ZERO)
 	if _damage_flash > 0.0:
 		var strength := _damage_flash / 0.45
-		canvas.draw_rect(Rect2(Vector2.ZERO, view).grow(-4), Color(RED, strength * 0.8), false, 8.0)
+		_pen.draw_rect(Rect2(Vector2.ZERO, view).grow(-4), Color(RED, strength * 0.8), false, 8.0)
 
 
 func _draw_counter(pos: Vector2, label: String, value: String, color: Color) -> void:
@@ -951,22 +1027,22 @@ func _draw_airframe(nose: Vector2, damage: int) -> void:
 		_icon = AIRFRAME_ICON.new(_icon_id)
 	if is_instance_valid(jet.model): # A wreck takes the model with it.
 		_icon_sweep = jet.model.sweep()
-	canvas.draw_set_transform(nose)
+	_pen.draw_set_transform(nose)
 	var shape := _icon.outline(_icon_sweep)
-	canvas.draw_colored_polygon(shape, Color(INK, 0.76))
-	canvas.draw_colored_polygon(shape, Color(GREEN, 0.25))
+	_pen.draw_colored_polygon(shape, Color(INK, 0.76))
+	_pen.draw_colored_polygon(shape, Color(GREEN, 0.25))
 	for part in _filled_region(shape, _icon.height, damage * 0.01):
-		canvas.draw_colored_polygon(part, Color(RED, 0.94))
+		_pen.draw_colored_polygon(part, Color(RED, 0.94))
 	var pen := WHITE if damage > 0 else GREEN
 	_stroke(shape, RED if damage == 100 else GREEN, 1.9)
 	# Canopy, spine, control surfaces and exhaust.
-	canvas.draw_polyline(_icon.canopy, pen, 1.4, true)
-	canvas.draw_line(_icon.canopy[_icon.canopy.size() / 2], Vector2(0, _icon.spine), pen, 1.2, true)
+	_pen.draw_polyline(_icon.canopy, pen, 1.4, true)
+	_pen.draw_line(_icon.canopy[_icon.canopy.size() / 2], Vector2(0, _icon.spine), pen, 1.2, true)
 	for side in [-1, 1]:
-		canvas.draw_set_transform(nose, 0, Vector2(side, 1))
+		_pen.draw_set_transform(nose, 0, Vector2(side, 1))
 		for line in _icon.details:
-			canvas.draw_polyline(line, pen, 1.2, true)
-	canvas.draw_line(Vector2(-5, _icon.height - 10), Vector2(5, _icon.height - 10), pen, 1.4, true)
+			_pen.draw_polyline(line, pen, 1.2, true)
+	_pen.draw_line(Vector2(-5, _icon.height - 10), Vector2(5, _icon.height - 10), pen, 1.4, true)
 
 
 func _draw_warnings(view: Vector2) -> void:
@@ -975,8 +1051,8 @@ func _draw_warnings(view: Vector2) -> void:
 	var warnings: Array[String] = []
 	if _inbound:
 		var banner := Rect2(c - Vector2(135, 25), Vector2(270, 38))
-		canvas.draw_rect(banner, Color("410909ed"))
-		canvas.draw_rect(banner, Color(RED, flashing), false, 2.5)
+		_pen.draw_rect(banner, Color("410909ed"))
+		_pen.draw_rect(banner, Color(RED, flashing), false, 2.5)
 		_text(c + Vector2(-135, 2), "MISSILE INBOUND", 21, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 270)
 		c.y += 38.0
 	if _result_time > 0.0:
@@ -984,8 +1060,8 @@ func _draw_warnings(view: Vector2) -> void:
 		var alpha := minf(_result_time * 4.0, 1.0)
 		var color := Color(GREEN if _missile_hit else AMBER, alpha)
 		var box := Rect2(pos - Vector2(95, 24), Vector2(190, 34))
-		canvas.draw_rect(box, Color(INK, alpha * 0.92))
-		canvas.draw_rect(Rect2(box.position, Vector2(4, box.size.y)), color)
+		_pen.draw_rect(box, Color(INK, alpha * 0.92))
+		_pen.draw_rect(Rect2(box.position, Vector2(4, box.size.y)), color)
 		_text(pos - Vector2(95, 0), "MISSILE HIT" if _missile_hit else "MISSILE MISSED", 18, color, HORIZONTAL_ALIGNMENT_CENTER, 190)
 	if jet.limiter_off:
 		_text(Vector2(c.x - 250.0, view.y * 0.5 + 176.0), "AOA LIMITER OFF", 17, Color(AMBER, flashing), HORIZONTAL_ALIGNMENT_CENTER, 500.0)
@@ -1017,8 +1093,8 @@ func _draw_warnings(view: Vector2) -> void:
 ## In a mission, staying away fails it, so this warning is hard to miss.
 func _draw_area_warning(view: Vector2, flashing: float) -> void:
 	var banner := Rect2(view.x * 0.5 - 220.0, view.y * 0.25, 440.0, 76.0)
-	canvas.draw_rect(banner, Color("410909ed"))
-	canvas.draw_rect(banner, Color(RED, flashing), false, 2.5)
+	_pen.draw_rect(banner, Color("410909ed"))
+	_pen.draw_rect(banner, Color(RED, flashing), false, 2.5)
 	_text(banner.position + Vector2(0, 29), "LEAVING THE MISSION AREA", 21, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 440)
 	_text(banner.position + Vector2(0, 60), "TURN BACK   %d" % ceili(area_time), 25, AMBER, HORIZONTAL_ALIGNMENT_CENTER, 440)
 
@@ -1076,9 +1152,9 @@ func _draw_guarded(at: Vector2, entry: Dictionary) -> void:
 	_text(at + Vector2(0, 4), entry.title, 16, color)
 	_text(at + Vector2(0, 4), "%d%%" % ceili(share * 100.0), 16, color, HORIZONTAL_ALIGNMENT_RIGHT, GUARD_BAR.x)
 	var bar := Rect2(at + Vector2(0, 11), GUARD_BAR)
-	canvas.draw_rect(bar.grow(2.0), PANEL)
-	canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * share, bar.size.y)), color)
-	canvas.draw_rect(bar.grow(2.0), Color(color, 0.7), false, 1.2)
+	_pen.draw_rect(bar.grow(2.0), PANEL)
+	_pen.draw_rect(Rect2(bar.position, Vector2(bar.size.x * share, bar.size.y)), color)
+	_pen.draw_rect(bar.grow(2.0), Color(color, 0.7), false, 1.2)
 
 
 func _draw_message(view: Vector2) -> void:
@@ -1098,8 +1174,8 @@ func _draw_help(view: Vector2) -> void:
 		return
 	var alpha := clampf(help_time * 0.6, 0.0, 1.0)
 	var panel := Rect2(MARGIN.x, view.y - MARGIN.y - RADAR_SIZE - 200, RADAR_SIZE, 158)
-	canvas.draw_rect(panel, Color(0.01, 0.05, 0.04, 0.55 * alpha))
-	canvas.draw_rect(panel, Color(0.4, 0.9, 0.6, 0.3 * alpha), false, 1.0)
+	_pen.draw_rect(panel, Color(0.01, 0.05, 0.04, 0.55 * alpha))
+	_pen.draw_rect(panel, Color(0.4, 0.9, 0.6, 0.3 * alpha), false, 1.0)
 	var lines := [
 		"W/S  PITCH      A/D  ROLL",
 		"Q/E  RUDDER     SHIFT  THROTTLE",
@@ -1116,7 +1192,7 @@ func _draw_help(view: Vector2) -> void:
 
 
 func _draw_crash(view: Vector2) -> void:
-	canvas.draw_rect(Rect2(Vector2.ZERO, view), Color(0.25, 0.02, 0.01, 0.16))
+	_pen.draw_rect(Rect2(Vector2.ZERO, view), Color(0.25, 0.02, 0.01, 0.16))
 	var c := Vector2(view.x * 0.5, view.y * 0.18)
 	_text(Vector2(c.x - 300.0, c.y), "AIRFRAME LOST", 40, RED, HORIZONTAL_ALIGNMENT_CENTER, 600.0)
 	if jet.respawns:

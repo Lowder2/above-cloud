@@ -100,6 +100,7 @@ var wreck: WRECK
 ## Set by the world for every AI jet. Distant jets in a large battle run the same
 ## pilot and flight model through far_step(), without a model, audio or physics body.
 var battle: Node3D
+var _effects_time := 0.0 # Since the last time a jet far from the view moved its rudders.
 var detailed := true
 var keep_detailed := false # For story aircraft, which stay complete at any distance.
 var inbound := {}
@@ -944,6 +945,12 @@ func _handle_energy(delta: float) -> void:
 
 
 func _update_effects(delta: float) -> void:
+	_effects_time += delta
+	# Nobody sees the rudders and nozzles of a jet far away. In turns, so that the work is spread.
+	if pilot and battle.vapor_level(self) <= 0.0 and (Engine.get_physics_frames() + get_instance_id()) % 3 != 0:
+		return
+	delta = _effects_time
+	_effects_time = 0.0
 	var speed_norm := clampf(speed / _speed_ab, 0.0, 1.0)
 	var doppler := 1.0
 	if _flyby:
@@ -1079,6 +1086,15 @@ func take_damage(amount: float, missile_hit := false) -> bool:
 	if health == 0:
 		_crash()
 	return true
+
+
+## Splinters of flak. "share" is the part of the whole hull that they cost, far too little to be heard.
+func take_flak(share: float) -> void:
+	if dead or invulnerable > 0.0:
+		return
+	health = maxf(health - max_health * share, 0.0)
+	if health == 0:
+		_crash()
 
 
 ## A bullet hole and sparks where a cannon round struck. The point is in the jet's space.

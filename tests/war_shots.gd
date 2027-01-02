@@ -4,7 +4,7 @@ extends Node
 ##   godot --path . --fixed-fps 30 res://tests/war_shots.tscn -- --map=farmland --war-seed=7 --after=150 --out=C:/some/folder
 ##
 ## "--airport" shows the airport at the headquarters, and the landing of the player step by step.
-## "--guns" takes only pictures of artillery in action, and "--march" stops after a group on the march.
+## "--flak" takes only pictures of flak, "--guns" only pictures of artillery in action, and "--march" stops after a group on the march.
 ## "--menu" takes the two pages of the menu instead, and "--measure" reports how long frames take
 ## over the fighting. Run that alone and without --fixed-fps.
 
@@ -59,6 +59,20 @@ func _run() -> void:
 		return
 	if "--airport" in OS.get_cmdline_user_args():
 		await _take_airport()
+		return
+	if "--flak" in OS.get_cmdline_user_args():
+		for shot in 2:
+			for i in 1800:
+				await get_tree().physics_frame
+				if world.front._flak.size() > 8:
+					break
+			if world.front._flak.is_empty():
+				break
+			var mark: Vector3 = world.front._flak[-1].prey.current_position()
+			# The war only shows what is near the player.
+			world.jet.global_position = mark + Vector3(1500.0, 0.0, 1500.0)
+			await _shoot("flak_%d" % shot, mark + (Vector3(700, -150, 700) if shot == 0 else Vector3(2800, -500, 2800)), mark, 2.5)
+		get_tree().quit()
 		return
 	if "--guns" in OS.get_cmdline_user_args():
 		for kind: String in ["howitzer", "destroyer"]:

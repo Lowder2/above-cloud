@@ -433,6 +433,7 @@ func _battle() -> void:
 	_check("Most jets are distant", battle.is_large() and battle.far.size() >= 18)
 	var home := _place("depot", FIELD, false)
 	var base := _place("depot", Vector3(-4400, 0, -1950))
+	await _step(10) # The HUD looks for them ten times a second.
 	var contacts: Array = world.hud._contacts("targets")
 	_check("Surface units stay on the HUD and radar", contacts.has(base) and world.hud._contacts("allies").has(home) and not contacts.has(home))
 
