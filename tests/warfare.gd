@@ -321,6 +321,29 @@ func _units() -> void:
 	front._explode(mark.global_position, gun.arms.blast, true)
 	_check("  and throws up earth and smoke", posmod(front._next_plume - puffs, front.PLUME_SLOTS) == front.SPLASH_PUFFS + front.SMOKE_PUFFS)
 
+	# Flak around a hostile AI jet. It costs next to nothing, and stays away from the player.
+	var site: Node3D = front._raise("gun_pit", false, home.at + Vector2(600, 0), 0.0)
+	var flier: CharacterBody3D = world._spawn_ai(PILOT.Skill.NOVICE, "mig29a", Transform3D(Basis.IDENTITY, site.global_position + Vector3.UP * 1500.0), true)
+	flier.set_physics_process(false)
+	front.set_physics_process(false)
+	_check("A gun finds the hostile jet above it", front._flak_target(site) == flier)
+	flier.invulnerable = 0.0
+	for near: bool in [false, true]:
+		world.jet.global_position = flier.global_position + Vector3(80.0 if near else 2000.0, 0.0, 0.0)
+		flier.health = flier.max_health
+		front._flak.clear()
+		for i in 10:
+			front._flak.append({"prey": flier, "aside": Vector3(0.0, 30.0 if i < 5 else 100.0, 0.0), "until": 0.0})
+		var shown: int = front._next_plume
+		front._burst_flak()
+		var lost: float = 1.0 - flier.health / flier.max_health
+		if near:
+			_check("  but not right beside the player", lost == 0.0 and front._next_plume == shown)
+		else:
+			_check("  and five close bursts of ten cost it %.2f%%" % (lost * 100.0), absf(lost - 0.005) < 0.0001 and posmod(front._next_plume - shown, front.PLUME_SLOTS) == 10)
+	front.set_physics_process(true)
+	world.dismiss(flier)
+
 	# Across the water.
 	await _load("archipelago")
 	await _peace()

@@ -12,12 +12,18 @@ const SIGNS := {"headquarters": "HQ", "base": "B", "factory": "F", "strongpoint"
 var world: Node3D
 var hud: CanvasLayer
 var _flash := 0.0
+var _still := Control.new() # What stays in place, redrawn as often as the radar.
+var _still_wait := 0.0
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	show_behind_parent = true
+	_still.set_anchors_preset(PRESET_FULL_RECT)
+	_still.mouse_filter = MOUSE_FILTER_IGNORE
+	_still.draw.connect(_draw_still)
+	add_child(_still)
 	hud.area_map.underlay = _draw_map
 	hud.area_map.width = MAP_WIDTH
 
@@ -25,6 +31,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_flash = fmod(_flash + delta, 0.8)
 	queue_redraw()
+	_still_wait -= delta
+	if _still_wait <= 0.0:
+		_still_wait = maxf(_still_wait + 1.0 / hud.RADAR_RATE, 0.0)
+		_still.queue_redraw()
 
 
 func _draw() -> void:
@@ -34,6 +44,11 @@ func _draw() -> void:
 		_draw_sectors()
 		_draw_groups()
 		_draw_guide()
+
+
+func _draw_still() -> void:
+	if hud.jet.dead or not world.front.running:
+		return
 	_draw_line()
 	_draw_calls()
 	_draw_landing()
@@ -81,8 +96,9 @@ func _symbol(on: Control, at: Vector2, sector: RefCounted, color: Color, scale_b
 
 
 func _draw_groups() -> void:
+	var farthest := (GROUP_RANGE.y + 300.0) ** 2
 	for group: RefCounted in world.front.groups:
-		if group.fixed or group.is_lost():
+		if group.fixed or group.is_lost() or group.center.distance_squared_to(hud.jet.global_position) > farthest:
 			continue
 		var at: Vector3 = group.current_center() + Vector3.UP * 30.0
 		var distance: float = hud.jet.global_position.distance_to(at)
@@ -157,8 +173,8 @@ func _draw_landing() -> void:
 func _tell(line: String, height: int, color: Color) -> void:
 	var at := Vector2(size.x * 0.5, size.y - 150.0)
 	var wide: float = hud.font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, height).x + 36.0
-	draw_rect(Rect2(at - Vector2(wide * 0.5, height + 7.0), Vector2(wide, height + 19.0)), Color(hud.INK, 0.6 * color.a))
-	_text(at, line, height, color, wide)
+	_still.draw_rect(Rect2(at - Vector2(wide * 0.5, height + 7.0), Vector2(wide, height + 19.0)), Color(hud.INK, 0.6 * color.a))
+	_text(at, line, height, color, wide, _still)
 
 
 # --- At the side ---
@@ -171,10 +187,10 @@ func _draw_line() -> void:
 	var at: Vector2 = hud.MARGIN + Vector2(0.0, 64.0)
 	for sector: RefCounted in sectors:
 		var box := Rect2(at, BAR)
-		draw_rect(box.grow(1.5), Color(hud.INK, 0.8))
-		draw_rect(box, Color(_sector_tint(sector), 0.85))
+		_still.draw_rect(box.grow(1.5), Color(hud.INK, 0.8))
+		_still.draw_rect(box, Color(_sector_tint(sector), 0.85))
 		if sector.progress > 0.0:
-			draw_rect(Rect2(box.position, Vector2(BAR.x * sector.progress, BAR.y)), _tint(not sector.is_enemy))
+			_still.draw_rect(Rect2(box.position, Vector2(BAR.x * sector.progress, BAR.y)), _tint(not sector.is_enemy))
 		at.x += BAR.x + 5.0
 
 
@@ -184,16 +200,16 @@ func _draw_calls() -> void:
 	if support.calls.is_empty():
 		return
 	var key := "MAP + Y" if Settings.active_pad >= 0 else "T"
-	hud._text(at, "CALLS FOR SUPPORT" + ("   %s  NEXT" % key if support.calls.size() > 1 else ""), 14, hud.DIM, HORIZONTAL_ALIGNMENT_LEFT, -1.0, self)
+	hud._text(at, "CALLS FOR SUPPORT" + ("   %s  NEXT" % key if support.calls.size() > 1 else ""), 14, hud.DIM, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _still)
 	for call: RefCounted in support.calls:
 		at.y += 24.0
 		var chosen: bool = call == support.selected
 		var color: Color = hud.AMBER if chosen else Color(hud.GREEN, 0.75)
 		if chosen:
-			draw_colored_polygon([at + Vector2(0.0, -12.0), at + Vector2(9.0, -6.0), at + Vector2(0.0, 0.0)], color)
+			_still.draw_colored_polygon([at + Vector2(0.0, -12.0), at + Vector2(9.0, -6.0), at + Vector2(0.0, 0.0)], color)
 		var place: float = hud.jet.global_position.distance_to(call.at)
-		hud._text(at + Vector2(16.0, 0.0), "%s  %s" % [call.title, call.caller], 16, color, HORIZONTAL_ALIGNMENT_LEFT, -1.0, self)
-		hud._text(at, "%.1f km" % (place * 0.001), 16, color, HORIZONTAL_ALIGNMENT_RIGHT, 304.0, self)
+		hud._text(at + Vector2(16.0, 0.0), "%s  %s" % [call.title, call.caller], 16, color, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _still)
+		hud._text(at, "%.1f km" % (place * 0.001), 16, color, HORIZONTAL_ALIGNMENT_RIGHT, 304.0, _still)
 
 
 # --- On the area map ---

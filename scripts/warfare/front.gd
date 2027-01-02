@@ -40,6 +40,20 @@ const SMOKE_SIZE := 66.0
 const SMOKE_RISE := Vector2(1.5, 24.0)
 const SMOKE := Color(0.38, 0.36, 0.34)
 const IMPACT_HEARD := 5000.0
+## Anti-air guns also fill the sky around hostile AI jets with flak, in turns. It can be seen from far
+## away but does very little. The guns that go for the player are in air_defense.gd.
+const FLAK_TICKS := 10 # Between the salvos of two guns.
+const FLAK_RANGE := 4500.0
+const FLAK_FLOOR := 250.0 # Metres above the gun. Jets below that are left to its usual fire.
+const FLAK_BURSTS := Vector2i(4, 7)
+const FLAK_TIME := Vector2(0.5, 2.4) # Seconds until a shell of the salvo goes off.
+const FLAK_SPREAD := Vector2(25.0, 130.0) # Metres from the jet.
+const FLAK_REACH := 60.0 # Only a burst this close does damage...
+const FLAK_DAMAGE := 0.001 # ...which is this share of the hull.
+const FLAK_CLEAR := 300.0 # None go off this close to the view, where they would only block it.
+const FLAK_SIZE := 27.0
+const FLAK_HEARD := 1800.0
+const FLAK_SMOKE := Color(0.13, 0.125, 0.12)
 const SPLASH_PUFFS := 7
 const SPLASH_RISE := Vector2(20.0, 130.0) # Metres per second.
 const SPLASH_SIZE := 24.0
@@ -80,6 +94,8 @@ var _shells: AIR_BATTLE.Batch
 var _blasts: AIR_BATTLE.Batch
 var _dust: AIR_BATTLE.Batch
 var _next_dust := 0
+var _flak: Array[Dictionary] = [] # Bursts to come.
+var _gunner := 0
 var _plumes: AIR_BATTLE.Batch
 var _next_plume := 0
 var _next_shell := 0
@@ -194,6 +210,7 @@ func clear() -> void:
 	_near.clear()
 	sectors.clear()
 	_flying.clear()
+	_flak.clear()
 	_named = {false: 0, true: 0}
 	losses = {false: 0, true: 0}
 
@@ -367,7 +384,10 @@ func sector_fell(sector: SECTOR) -> void:
 func _physics_process(_delta: float) -> void:
 	_tick += 1
 	_land_shells()
+	_burst_flak()
 	if running:
+		if _tick % FLAK_TICKS == 0:
+			_fire_flak()
 		if _tick % NEAR_TICKS == 0:
 			_find_near()
 		for unit in _near:
@@ -454,6 +474,65 @@ func _land_shells() -> void:
 				_explode(shell.at, shell.blast, shell.prey != null)
 			else:
 				_fireball(shell.at + Vector3.UP * 1.5, shell.blast)
+
+
+# --- Flak ---
+
+## The next gun fires a salvo at the nearest hostile jet, if there is one. Those that guard a sector
+## far behind the front keep quiet.
+func _fire_flak() -> void:
+	if battle.cease_fire:
+		return
+	for i in units.size():
+		_gunner = (_gunner + 1) % units.size()
+		var gun := units[_gunner]
+		if not gun.spec.defense in ["flak", "deck_gun"] or not gun.alive:
+			continue
+		if gun.group and gun.group.fixed and gun.group.sector and not gun.group.sector.is_front():
+			continue
+		var prey := _flak_target(gun)
+		if prey:
+			for burst in _rng.randi_range(FLAK_BURSTS.x, FLAK_BURSTS.y):
+				var aside := Vector3(_rng.randfn(), _rng.randfn() * 0.6, _rng.randfn()).normalized() * _rng.randf_range(FLAK_SPREAD.x, FLAK_SPREAD.y)
+				_flak.append({"prey": prey, "aside": aside, "until": battle.now + _rng.randf_range(FLAK_TIME.x, FLAK_TIME.y)})
+		return
+
+
+func _flak_target(gun: UNIT) -> CharacterBody3D:
+	var best: CharacterBody3D
+	var least := FLAK_RANGE
+	for jet in battle.jets:
+		if jet.is_enemy == gun.is_enemy or jet.dead or jet.run or jet == battle.player:
+			continue
+		var at: Vector3 = jet.current_position()
+		var gap := at.distance_to(gun.global_position)
+		if gap < least and at.y > gun.global_position.y + FLAK_FLOOR:
+			least = gap
+			best = jet
+	return best
+
+
+func _burst_flak() -> void:
+	for i in range(_flak.size() - 1, -1, -1):
+		var burst := _flak[i]
+		if battle.now < burst.until:
+			continue
+		_flak.remove_at(i)
+		if not is_instance_valid(burst.prey) or burst.prey.dead:
+			continue
+		var at: Vector3 = burst.prey.current_position() + burst.aside
+		var gap: float = battle._eye().distance_to(at)
+		if gap < FLAK_CLEAR:
+			continue
+		if burst.aside.length() < FLAK_REACH:
+			burst.prey.take_flak(FLAK_DAMAGE)
+		if gap > SHOWN_RANGE:
+			continue
+		_flash(at, 15.0)
+		# Between -1 and 0 means a puff that is there at once, see war_dust.gdshader.
+		_plume(at, FLAK_SMOKE.srgb_to_linear(), FLAK_SIZE * _rng.randf_range(0.75, 1.25), -0.5)
+		if gap < FLAK_HEARD:
+			AudioBank.play_at("explosion", at, 90.0, -9.0)
 
 
 func _flash(at: Vector3, size: float) -> void:

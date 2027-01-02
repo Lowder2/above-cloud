@@ -65,6 +65,8 @@ On land only anti-air guns and missile launchers shoot at aircraft, and at sea s
 
 On Huge, one straight pass over enemy troops at 260 m/s costs about 1 of the 18 hull points of a fighter, and one over a headquarters about 7. Weaving brings that down to about 3.
 
+**Flak marks the front.** The same guns fill the sky around hostile AI jets with black puffs, up to 4.5 km away. A burst close to a jet costs it 0.1% of its hull. None go off within 300 m of you, and destroying the guns ends it. The numbers start with `FLAK_` in [front.gd](../scripts/warfare/front.gd).
+
 ### Digging in
 
 A group digs in when it holds a place for some seconds, or when an attack is stuck against an enemy that is too strong. Infantry takes 14 seconds to dig foxholes and vehicles take 24 to push up a bank of earth. Cover is lost as soon as the group moves, and the holes stay in the ground. On the HUD and the map a line under the symbol of a group means that it is dug in.
