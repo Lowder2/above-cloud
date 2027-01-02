@@ -111,8 +111,8 @@ func held_files() -> Array[String]:
 
 
 func to_menu() -> void:
-	Global.pick_aces()
-	go(MENU, "ABOVE CLOUD", "", CATALOG.model_paths(Global.menu_aces))
+	Global.pick_menu_battle()
+	go(MENU, "ABOVE CLOUD", "", Global.MENU_BATTLE.files(Global.menu_place, Global.menu_cast))
 
 
 func to_hangar() -> void:

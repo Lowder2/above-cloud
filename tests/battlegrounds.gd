@@ -110,8 +110,10 @@ func _presets() -> void:
 
 func _menu() -> void:
 	Settings.battlegrounds = {"endless": GROUND.normalize({}), "free_flight": GROUND.normalize({}), "warfare": GROUND.normalize({})}
+	_backdrops()
 	await _open(MENU)
 	var menu := get_tree().current_scene
+	var own := [menu.sky.daylight.moment, menu.sky.cloud_cover, menu.sky.stage.latitude]
 	menu.entries.free_flight.pressed.emit()
 	await _step(2)
 	var page = menu.pages.free_flight
@@ -128,7 +130,7 @@ func _menu() -> void:
 	_check("Months have their own number of days", page.day.item_count == 28)
 	page.closed.emit()
 	await _step(2)
-	_check("Back restores the sky and saves nothing", not menu.sky.daylight.follows_clock and menu.sky.cloud_cover == "scattered"
+	_check("Back restores the sky and saves nothing", is_equal_approx(menu.sky.daylight.moment, own[0]) and [menu.sky.cloud_cover, menu.sky.stage.latitude] == own.slice(1)
 		and Settings.battlegrounds.free_flight == GROUND.DEFAULTS and menu.entries.free_flight.has_focus())
 
 	menu.entries.endless.pressed.emit()
@@ -174,6 +176,25 @@ func _menu() -> void:
 	world = get_tree().current_scene
 	_check("A restart keeps the place", world.stage.title == "Farmland" and world.cloud_cover == "deck")
 	await _cycle()
+
+
+## The battle behind the menu moves to another map and another sky with every visit.
+func _backdrops() -> void:
+	var visits := range(40).map(func(_i): return Global.MENU_BATTLE.pick_place())
+	var turns := range(0, 40, 4).map(func(first): return visits.slice(first, first + 4).map(func(visit): return visit.map))
+	_check("The menu goes through all four maps before one returns", turns.all(func(maps): return GROUND.MAPS.keys().all(func(id): return maps.has(id))))
+	_check("  and never stays on one", range(1, 40).all(func(i): return visits[i].map != visits[i - 1].map))
+	_check("  in every kind of weather", GROUND.CLOUDS.keys().all(func(id): return visits.any(func(visit): return visit.clouds == id)))
+	var suns := []
+	var dark := 0
+	for visit: Dictionary in visits:
+		var stage: Resource = load(GROUND.MAPS[visit.map].stage)
+		var moment := EPHEMERIS.day_number(GROUND.YEAR, visit.month, visit.day, visit.hour - stage.longitude / 15.0)
+		suns.append(rad_to_deg(asin(EPHEMERIS.sun_direction(moment, stage.latitude, stage.longitude).y)))
+		if suns[-1] < -4.0 and (EPHEMERIS.moon_phase(moment) < 0.49 or EPHEMERIS.moon_direction(moment, stage.latitude, stage.longitude).y < 0.3):
+			dark += 1
+	_check("  by day, with a low sun and by moonlight", suns.any(func(sun): return sun > 14.0) and suns.any(func(sun): return sun > -4.0 and sun < 12.0)
+		and suns.any(func(sun): return sun < -14.0) and dark == 0)
 
 
 ## The player can stop the clock of each endless mode.

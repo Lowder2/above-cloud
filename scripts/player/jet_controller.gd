@@ -833,7 +833,7 @@ func _turned_basis(delta: float) -> Basis:
 	out_of_bounds = stage.edge_distance(flat) < 0.0
 	too_high = position_now.y > stage.ceiling
 	if out_of_bounds:
-		pose = pose.rotated(Vector3.UP, _homing_turn(Vector2(-pose.z.x, -pose.z.z), -flat) * HOMING_RATE * delta)
+		pose = pose.rotated(Vector3.UP, _homing_turn(Vector2(-pose.z.x, -pose.z.z), stage.center - flat) * HOMING_RATE * delta)
 	if too_high:
 		pose = _nose_down(pose, (CEILING_PUSH + (position_now.y - stage.ceiling) * CEILING_PUSH_RISE) * delta)
 	return pose

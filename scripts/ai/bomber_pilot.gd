@@ -99,7 +99,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 			_begin_carpet(_lead.pilot._run_heading)
 	elif _homing:
 		_away = false
-		course = _flat(-jet.global_position)
+		course = _flat(Vector3(jet.stage.center.x, 0.0, jet.stage.center.y) - jet.global_position)
 	elif is_instance_valid(prey) and prey.alive:
 		course = _bombing_course(jet, heading)
 		height = clampf(_height, prey.global_position.y + LOWEST, maxf(jet.stage.ceiling - TOP_MARGIN, prey.global_position.y + LOWEST))
