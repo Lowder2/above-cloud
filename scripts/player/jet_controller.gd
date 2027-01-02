@@ -53,10 +53,11 @@ const THRUST_FADE := 110.0 # Air resistance eats into thrust this far below top 
 const DIVE_SPEED_LIMIT := 1.12 # Of the afterburner speed.
 ## Without the AoA limiter the nose swings at "post_stall" radians per second, from the flight
 ## profile, and leaves the flight path behind. The rates here are shares of that one.
-const POST_STALL_TURN := 0.55 # How fast the path follows the nose at most, see _wing_pull().
-const POST_STALL_BITE := 0.8 # And how quickly that builds up, per second.
-const POST_STALL_CATCH_UP := 0.85 # And once the limiter is back on.
+const POST_STALL_TURN := 0.37 # How fast the path follows the nose at most, see _wing_pull().
+const POST_STALL_BITE := 0.53 # And how quickly that builds up, per second.
+const POST_STALL_CATCH_UP := 0.57 # And once the limiter is back on.
 const POST_STALL_YAW := 0.55
+const POST_STALL_RAISED := Vector2(0.15, 0.4) # How far off the path the nose has to be to yaw that fast.
 const POST_STALL_ONSET := 3.2 # Per second.
 const POST_STALL_FAST := 0.5 # What is left of the nose rate at top speed.
 const POST_STALL_DRAG := 0.45 # Share of the speed lost per second while flying broadside.
@@ -140,7 +141,7 @@ var _throttle_down_rate := 0.55
 var _ab_spool_rate := 2.4
 var _stall_authority := 0.34
 var _stall_nose_drop := 0.42
-var _post_stall := 2.3
+var _post_stall := 3.45
 
 var speed := 260.0
 var throttle := 0.68
@@ -378,7 +379,7 @@ func _apply_flight_profile(profile: Dictionary) -> void:
 	_ab_spool_rate = float(profile.get("ab_spool_rate", 2.4))
 	_stall_authority = float(profile.get("stall_authority", 0.34))
 	_stall_nose_drop = float(profile.get("stall_nose_drop", 0.42))
-	_post_stall = float(profile.get("post_stall", 2.3))
+	_post_stall = float(profile.get("post_stall", 3.45))
 	if gear_down:
 		_stall_speed *= FLAPS
 		_stall_recover_speed *= FLAPS
@@ -757,7 +758,9 @@ func _update_turn_rates(delta: float) -> void:
 	# - Pushing the nose down is slower and has no High-G Turn, so roll first and pull.
 	# - High speed widens the turn and stiffens pitch slightly.
 	# - Near/in stall, controls turn heavy and mushy.
-	# - Without the AoA limiter the nose swings far faster than the jet can turn.
+	# - Without the AoA limiter the nose swings far faster than the jet can turn, but only up. A
+	#   push brings a raised nose back to the path as quickly, and below it is an ordinary one. The
+	#   rudder gains its speed once a pull has raised the nose.
 	var high_g_factor := _brake * clampf(_pitch_cmd * 1.25, 0.0, 1.0)
 	if stalling or limiter_off:
 		high_g_factor = 0.0
@@ -781,8 +784,13 @@ func _update_turn_rates(delta: float) -> void:
 	var yaw_accel := _yaw_accel * 0.58 if stalling else _yaw_accel
 	if limiter_off:
 		var nose_rate := _post_stall * lerpf(1.0, POST_STALL_FAST, smoothstep(_corner_speed * 1.2, _speed_ab, speed))
-		pitch_target = _pitch_cmd * nose_rate
-		yaw_target = _yaw_cmd * nose_rate * POST_STALL_YAW
+		if _pitch_cmd >= 0.0:
+			pitch_target = _pitch_cmd * nose_rate
+		else:
+			# Halfway through a flip the nose is still above the path. It slows down in time to stop there.
+			var raised := maxf(wrapf(pitch_aoa(), -PI * 0.5, PI * 1.5), 0.0)
+			pitch_target = minf(pitch_target, maxf(_pitch_cmd * nose_rate, -sqrt(2.0 * _post_stall * POST_STALL_ONSET * raised)))
+		yaw_target = lerpf(yaw_target, _yaw_cmd * nose_rate * POST_STALL_YAW, smoothstep(POST_STALL_RAISED.x, POST_STALL_RAISED.y, aoa))
 		roll_target = _roll_cmd * _roll_rate
 	if limiter_off or aoa > 0.0: # Also to catch the nose again.
 		pitch_accel = _post_stall * POST_STALL_ONSET

@@ -123,7 +123,7 @@ func _can_shoot(jet: Variant) -> bool:
 	if not is_instance_valid(jet) or not jet.is_aircraft or jet.dead or jet.run or jet.invulnerable > 0.0:
 		return false
 	var distance: float = jet.current_position().distance_to(global_position)
-	var nearest := 0.0 if rules.has("burst") else MISSILE.AI_MIN_RANGE
+	var nearest := 0.0 if rules.has("burst") else MISSILE.LAUNCHER_MIN_RANGE
 	return distance < _rules_for(jet).range and distance > nearest
 
 

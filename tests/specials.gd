@@ -220,6 +220,13 @@ func _quarter_turn(limiter: bool) -> Dictionary:
 
 
 func _limiter() -> void:
+	var rates := {}
+	for id: String in TYPES:
+		rates[id] = CATALOG.get_by_id(id).flight_profile.post_stall
+	_check("Every type has its own nose rate, below that of a master: %s" % rates,
+		rates.values().all(func(rate): return rates.values().count(rate) == 1 and rate > 0.0 and rate < CATALOG.POST_STALL_MASTER))
+	_check("American jets are more modest than the Typhoon and the MiG-29A",
+		["a10c", "f14a", "f15c", "f35a"].all(func(id): return rates[id] < minf(rates.typhoon, rates.mig29a)))
 	for id: String in TYPES:
 		player.apply_aircraft(id)
 		var entry: float = player._corner_speed + 20.0
@@ -234,6 +241,24 @@ func _limiter() -> void:
 	await _step(SECOND)
 	_check("With the limiter on, the nose never leaves the path", player.aoa == 0.0 and (-player.global_basis.z).angle_to(player.course()) == 0.0)
 	_release()
+	# Only a pull swings the nose.
+	for id: String in TYPES:
+		player.apply_aircraft(id)
+		for action: String in ["pitch_down", "yaw_left"]:
+			var turned := []
+			var widest := 0.0
+			for off in [false, true]:
+				_place_player(Vector3(0, 5000, 0), player._corner_speed)
+				if off:
+					Input.action_press("limiter_off")
+				Input.action_press(action)
+				await _step(SECOND)
+				turned.append((-player.global_basis.z).angle_to(Vector3.FORWARD))
+				widest = maxf(widest, player.aoa)
+				_release()
+				Input.action_release(action)
+			_check("%s, %s for a second: %d degrees, and %d without the limiter, %d off the path" % [id, action, rad_to_deg(turned[0]), rad_to_deg(turned[1]), rad_to_deg(widest)], turned[1] < turned[0] * 1.35 and widest < 0.15)
+	player.apply_aircraft("f35a")
 	# Both triggers.
 	_place_player(Vector3(0, 5000, 0))
 	Input.action_press("throttle_up")
@@ -275,12 +300,17 @@ func _path() -> void:
 		await _step(1)
 		moved += DELTA
 		steepest = maxf(steepest, player.aoa)
+	var lowest := 0.0
+	for i in SECOND / 2:
+		await _step(1)
+		lowest = minf(lowest, player.pitch_aoa())
 	_release()
 	Input.action_press("throttle_up")
 	await _step(SECOND)
 	_release()
 	var rise := player.global_position.y - start.y
 	_check("A cobra by hand: nose at %d degrees and back after %.1f s, %d m higher, at %d m/s" % [rad_to_deg(steepest), moved, rise, player.speed], steepest > 1.5 and moved < 2.5 and absf(rise) < 260.0 and player.speed < 190.0)
+	_check("Pushing on, the nose stops at the path, %d degrees below it" % -rad_to_deg(lowest), lowest > -0.15)
 	_check("It flies on in the same direction, %d degrees off" % rad_to_deg(player.course().angle_to(Vector3.FORWARD)), player.course().dot(Vector3.FORWARD) > 0.8 and player.aoa == 0.0)
 	# What others predict of it has to follow the path, not the nose.
 	_place_player(Vector3(0, 5000, 0), 220.0)
@@ -480,9 +510,14 @@ func _bomb_runs(level: int, distant: bool) -> void:
 ## Each maneuver by itself, watched from outside.
 func _stunts() -> void:
 	player.global_position = Vector3(0, 6000, 6500)
-	for id: String in ["f35a", "mig29a", "f15c", "mig21bis", "typhoon", "f14a"]:
+	# "master" is an F-35A with the quickest nose the catalog allows for.
+	for id: String in ["f35a", "mig29a", "f15c", "mig21bis", "typhoon", "f14a", "master"]:
 		for move: int in [STUNTS.Move.COBRA, STUNTS.Move.KULBIT, STUNTS.Move.J_TURN, STUNTS.Move.HOOK]:
-			var jet := _spawn(id, Vector3(0, 3500, 0), Vector3(0, 3500, -100), true, PILOT.Skill.DEVIL)
+			var jet := _spawn(id if id != "master" else "f35a", Vector3(0, 3500, 0), Vector3(0, 3500, -100), true, PILOT.Skill.DEVIL)
+			if id == "master":
+				jet.aircraft_spec = jet.aircraft_spec.duplicate(true)
+				jet.aircraft_spec.flight_profile.post_stall = CATALOG.POST_STALL_MASTER
+				jet._post_stall = CATALOG.POST_STALL_MASTER
 			jet.speed = 220.0
 			jet._update_velocity()
 			var at := {STUNTS.Move.COBRA: Vector3(20, 0, 400), STUNTS.Move.KULBIT: Vector3(0, 0, 400), STUNTS.Move.J_TURN: Vector3(100, 0, 1200), STUNTS.Move.HOOK: Vector3(600, 0, -150)}
@@ -540,10 +575,13 @@ func _chase() -> void:
 			rival.pilot.attack(jet)
 			pairs.append([jet, rival])
 		var broken := 0
+		var pushed := 0.0
 		for i in SECOND * 45:
 			await _step(1)
 			for pair: Array in pairs:
 				broken += int(is_instance_valid(pair[0]) and pair[0].aoa > 0.0)
+				if is_instance_valid(pair[0]) and pair[0].limiter_off and pair[0].pitch_aoa() < -0.1 and pair[0].pitch_aoa() > -PI * 0.5:
+					pushed = maxf(pushed, -pair[0].turn_rates().x)
 		var flown := {}
 		for pair: Array in pairs:
 			if is_instance_valid(pair[0]) and pair[0].pilot.stunts:
@@ -553,6 +591,7 @@ func _chase() -> void:
 		_check("All six jets of a %s stay in the air" % PILOT.Skill.find_key(level), pairs.all(func(pair): return is_instance_valid(pair[0]) and not pair[0].dead))
 		if level == PILOT.Skill.DEVIL:
 			_check("Six Devils flew all four maneuvers in 45 s: %s" % flown, flown.size() == 4)
+			_check("None of them throws its nose down below its path: %d deg/s at most" % rad_to_deg(pushed), pushed < 0.6)
 		else:
 			_check("%s never turns the limiter off" % PILOT.Skill.find_key(level), broken == 0)
 		await _clear()

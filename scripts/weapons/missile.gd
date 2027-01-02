@@ -19,8 +19,9 @@ const JET_BLAST_RADIUS := 8.0
 const MAX_SPEED := 920.0
 const ACCEL := 620.0
 ## No AI jet or ground launcher fires from closer than this, at anyone. It leaves time to
-## dodge and makes every missile a long flight to watch. The player has no such limit.
-const AI_MIN_RANGE := 1500.0
+## dodge. Launchers stay farther away to be forgiving. The player and Devils have no such limit.
+const AI_MIN_RANGE := 900.0
+const LAUNCHER_MIN_RANGE := 1500.0
 const PROXIMITY_RADIUS := 15.0
 ## Against aircraft the seeker chases the exhaust and the fuse needs a close pass, so a
 ## missile dragged wide by a hard turn slides behind the tail without exploding.

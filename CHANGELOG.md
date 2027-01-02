@@ -14,7 +14,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Pilot insignia:** the marker of your selected target shows who flies it, from one chevron for a Novice to a horned head for a Devil.
 - **Radio** in Endless Warfare, with **B** or **D-pad down**: request a landing, call fighters to cover you, or send a flight after your target.
 - **Special weapons:** every aircraft you can fly has one of its own. **X**, the middle mouse button or gamepad **X** switches between it and the standard missiles, and the missile button fires whichever is selected. The F-35A sends four missiles at four targets, the F-14A reaches two from 10 km away, the F-15C guides one that ignores flares, the Typhoon's is twice as fast as a standard missile, and the MiG-29A's locks far off the nose and turns back after a miss. The MiG-21bis fires salvos of rockets and the A-10C drops bombs, both with a sight on the HUD. Endless Dogfight fills the stock up after every round.
-- **AoA limiter off:** hold **V**, or throttle and airbrake together, and pull. The nose swings far past the flight path, for cobras, kulbits and shots no normal turn allows. It bleeds speed quickly and ends in a stall if you hold on. Every aircraft does it at its own rate.
+- **Wingbreak**, the move with the AoA limiter off: hold **V**, or throttle and airbrake together, and pull. The nose swings far past the flight path, for cobras, kulbits and shots no normal turn allows. Only pulling up does this, not pushing down. It bleeds speed quickly and ends in a stall if you hold on. Every aircraft does it at its own rate, which the **Post-stall** bar in the hangar shows.
 - **Two new AI skills:** Veteran, between Pilot and Ace, and Devil, above Ace. A Devil is only slightly better with its weapons, but flies with the limiter off: Pugachev's cobra, the kulbit, the J-turn and a hook that snaps its nose across a turn.
 - **Enemies overshoot:** fly at 720 km/h or less with an enemy close behind, and it sometimes shoots past right beside you. Then it runs on full afterburner, while a Devil rears up into a cobra to get back behind you. A Devil whose cobra did not shake you off runs as well. AI jets do the same to each other: one that is chased sometimes slows down, lets its chaser fly past and turns the tables.
 - **A-10C pilots drop bombs** on ground and naval targets. AI jets use no other special weapon.
@@ -24,7 +24,7 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - **Landing gear** on every aircraft. They stand on their own wheels in the hangar and fly with the gear closed away.
 - **High clouds:** thin streaks of ice cloud between 8600 m and 9800 m, to fly under, through and over. Only a clear sky has none.
 - **Loading screen** before every flight. It loads in the background and draws each effect once, so the first seconds no longer stutter.
-- **Main menu dogfight:** four AI aces fight over a random part of the islands, and the camera follows one of them from below.
+- **Main menu dogfight:** four Devils fight over a random part of the islands, and the camera follows one of them from below.
 - **Four maps, each 90 km across,** for Endless Dogfight and Free Flight: an archipelago of about a hundred islands, open ocean, a farmland plain with villages and rivers, and snowy highlands around a long lake. Past the limit the land goes on without an edge in sight.
 - **Long approaches:** in Endless Dogfight enemy squads start 10 to 50 km away and arrive one after another.
 - **Area map:** click the right stick or press **N** for a large map of the whole flight area, with every jet and unit on it. The game goes on meanwhile. Squares from A1 to I9 name every part of the area, and the HUD shows which one you are in.
@@ -85,7 +85,8 @@ What has changed in Above Cloud, newest first. The game has no numbered releases
 - AI jets never run out of cannon rounds.
 - AI jets do half damage to each other, so their fights last longer. Ground and naval units still take full damage.
 - AI jets lock you and launch missiles in 30% less time.
-- **AI missiles are launched from afar**, never closer than 1500 m to any target. This goes for jets and ground launchers, and leaves you time to dodge. Your own missiles have no such limit.
+- AI jets fly straight and do nothing for 1.5 seconds at most between attacks, where it was up to 3.
+- **AI missiles are launched from afar**, never closer than 900 m to any target for jets and 1500 m for ground launchers, which leaves you time to dodge. Only Devils fire from any distance. Your own missiles have no such limit.
 - **Explosions** of aircraft and missiles are more than twice as large.
 - The radar takes far less time to draw, which matters most in large battles.
 - The sea and coast take less GPU time than before, and land about the same.

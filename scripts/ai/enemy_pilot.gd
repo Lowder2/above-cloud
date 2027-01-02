@@ -27,6 +27,7 @@ enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE, OVERSHOOT, SLOW 
 ## "rolls" is the most full rolls in a row. "low_height" and "low_time" shape a low pass.
 ## "aim" is how far the cannon leads a target that crosses the nose.
 ## "stunts" are the seconds between two maneuvers of stunts.gd, for pilots who know them.
+## "missile_min" is how close they still fire missiles, AI_MIN_RANGE in missile.gd without it.
 const PROFILES := {
 	Skill.NOVICE: {
 		"threat": 1.0, "ally_priority": 0.80, "evade": 0.0,
@@ -69,12 +70,13 @@ const PROFILES := {
 		"rolls": 2, "low_height": 60.0, "low_time": Vector2(8.0, 12.0),
 		"acts": {Act.CRUISE: 0.5, Act.ROLL: 2.0, Act.SPRINT: 1.5, Act.CLIMB: 3.0, Act.DIVE: 3.0, Act.LOW: 3.0},
 	},
-	# An Ace with every number 5% better. What sets a Devil apart are its stunts.
+	# An Ace with every number 5% better. What sets a Devil apart are its stunts, and missiles
+	# from any distance.
 	Skill.DEVIL: {
 		"threat": 3.15, "ally_priority": 0.19, "evade": 0.84,
 		"reaction": 0.152, "lead": 0.84, "authority": 1.0, "closure": 142.0,
 		"break_angle": 115.0, "break_time": 1.33, "commit": 8.4, "break_off": Vector2(3.8, 5.7),
-		"missile_delay": 0.81, "salvo_gap": 4.56,
+		"missile_delay": 0.81, "salvo_gap": 4.56, "missile_min": 0.0,
 		"gun_range": 919.0, "burst": 0.40, "gun_pause": 0.855, "aim": 0.40,
 		"brake": 0.0, "brake_hold": 0.6, "act_gap": Vector2(18.0, 30.0),
 		"rolls": 3, "low_height": 57.0, "low_time": Vector2(8.0, 12.0),
@@ -89,7 +91,7 @@ const DIVE_TIME := Vector2(3.0, 5.0)
 const DIVE_ROOM := 700.0 # Needed above the highest summit around.
 const CLIMB_AHEAD := 3000.0 # Metres ahead that a pilot on the way somewhere looks for high ground.
 const SPRINT_TIME := Vector2(5.0, 8.0)
-const CRUISE_TIME := Vector2(2.0, 3.0)
+const CRUISE_TIME := Vector2(1.0, 1.5)
 const BRAKE_LIMIT := 7.0 # Seconds to slow down before giving up.
 const STALL_MARGIN := 17.0 # The nose starts to drop below this.
 const OBSTACLE_WARNING := 5.0 # Seconds. Objects rise more steeply than hills.
@@ -1169,7 +1171,8 @@ func _engage(jet: CharacterBody3D, delta: float) -> void:
 
 ## Measured to where the target really is, since a Novice follows old sightings.
 func _may_launch(jet: CharacterBody3D) -> bool:
-	return jet.global_position.distance_to(jet.targeting.tracked.current_position()) > MISSILE.AI_MIN_RANGE + LAUNCH_MARGIN
+	var nearest: float = _skill.get("missile_min", MISSILE.AI_MIN_RANGE)
+	return nearest <= 0.0 or jet.global_position.distance_to(jet.targeting.tracked.current_position()) > nearest + LAUNCH_MARGIN
 
 
 ## Runs on surface units already end by leaving the target.
