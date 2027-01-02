@@ -298,6 +298,22 @@ func _units() -> void:
 	army.go_to(front.headquarters(true), false)
 	await _step(20)
 	_check("Squads on the march ride in trucks", army.units.filter(func(unit): return unit.kind == "infantry").all(func(unit): return unit.look == "truck"))
+	await _step(25 * SECOND)
+	var sides := {-1.0: 0, 1.0: 0}
+	for unit in army.units:
+		var at := Vector2(unit.global_position.x, unit.global_position.z)
+		var near: float = army._way.get_closest_offset(at)
+		var along: Vector2 = army._way.sample_baked(near + 20.0) - army._way.sample_baked(maxf(near - 20.0, 0.0))
+		var out: float = along.normalized().orthogonal().dot(at - army._way.sample_baked(near))
+		if absf(out) > 8.0:
+			sides[signf(out)] += 1
+	_check("A group marches in two files (%d and %d)" % [sides[-1.0], sides[1.0]], sides[-1.0] >= 2 and sides[1.0] >= 2)
+	var armor: RefCounted = front.raise_group("armor", false, from, 0.0)
+	armor.attacking = true
+	armor.state = armor.State.FIGHT
+	armor._line_up()
+	var tanks: Array = armor.units.filter(func(unit): return unit.kind == "tank").map(func(unit): return unit.goal.y)
+	_check("Armor attacks in a wedge", tanks[1] < tanks[0] - 10.0 and tanks[2] < tanks[3] - 10.0)
 
 
 ## Few groups have an anti-air gun, and few guns go for the player at a time.
