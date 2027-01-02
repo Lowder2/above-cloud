@@ -51,6 +51,8 @@ This guide holds the rules, how the code is put together, and [what comes next](
 
 One in four land groups of each side also has an anti-air gun (`ESCORTED` in [front.gd](../scripts/warfare/front.gd)). When it is lost, the next new group gets one.
 
+Groups march in two staggered files. In a fight they spread out in a line, and armor that attacks forms a wedge.
+
 ### Air defenses
 
 On land only anti-air guns and missile launchers shoot at aircraft, and at sea ships and platforms. Launchers only stand in bases (one) and headquarters (two). Fly at a group and you will usually find it without cover. Fly at a headquarters and you will not.

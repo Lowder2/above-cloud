@@ -9,7 +9,7 @@ enum State { HOLD, MARCH, FIGHT }
 
 ## Some land groups also get an anti-air gun, see ESCORTED in front.gd.
 const KINDS := {
-	"armor": {"title": "ARMOR", "units": ["tank", "tank", "tank", "tank", "apc", "apc"], "cost": 120.0},
+	"armor": {"title": "ARMOR", "units": ["tank", "tank", "tank", "tank", "apc", "apc"], "cost": 120.0, "wedge": true},
 	"infantry": {"title": "INFANTRY", "units": ["infantry", "infantry", "infantry", "infantry", "infantry", "apc", "apc"], "cost": 90.0},
 	"artillery": {"title": "ARTILLERY", "units": ["howitzer", "howitzer", "howitzer"], "cost": 100.0, "stays_back": true, "sight": 7000.0},
 	"flotilla": {"title": "FLOTILLA", "units": ["destroyer", "patrol_boat", "patrol_boat", "patrol_boat"], "cost": 170.0, "naval": true, "sight": 6500.0, "gap": 190.0},
@@ -21,10 +21,13 @@ const SIGHT := 1900.0
 const SEA_SIGHT := 3200.0
 const HOLD_ON := 1.25 # A fight goes on up to this much farther away than it started.
 const FIRST_BOUND := 2.0 # Seconds until the first move of an attack.
-const MARCH_PACE := 27.0 # Metres per second.
+const MARCH_PACE := 34.0 # Metres per second.
 const SHIP_PACE := 24.0
-const ATTACK_PACE := 11.0
+const ATTACK_PACE := 16.0
 const COLUMN_GAP := 24.0
+const FILE_OFFSET := 0.8 # Groups march in two staggered files, this share of their gap beside the way...
+const LOOSE := 0.3 # ...and up to this much farther out or in, so that they do not look drawn with a ruler.
+const WEDGE := 0.6 # How far each unit of an attacking wedge hangs back, as a share of the gap between them.
 const LINE_GAP := 42.0
 const SECOND_RANK := 90.0
 const SUPPORTS := ["aa", "apc"] # Stand behind the others.
@@ -238,15 +241,15 @@ func _march(delta: float) -> void:
 	var lag := 0.0
 	var gap: float = rules.get("gap", COLUMN_GAP)
 	for i in units.size():
-		var place := _way.sample_baked(maxf(_along - i * gap, 0.0))
+		var place := _file_place(i, _along - i * gap, gap)
 		lag = maxf(lag, place.distance_to(Vector2(units[i].global_position.x, units[i].global_position.z)))
 	if lag < 260.0 or _along == 0.0:
 		_along = minf(_along + pace * delta, _length)
 	for i in units.size():
 		var unit := units[i]
 		var at := _along - i * gap
-		unit.goal = _way.sample_baked(maxf(at, 0.0) + pace * 1.5)
-		var behind: float = Vector2(unit.global_position.x, unit.global_position.z).distance_to(_way.sample_baked(maxf(at, 0.0)))
+		unit.goal = _file_place(i, maxf(at, 0.0) + pace * 1.5, gap)
+		var behind: float = Vector2(unit.global_position.x, unit.global_position.z).distance_to(_file_place(i, at, gap))
 		unit.pace = pace * clampf(0.75 + behind / 90.0, 0.8, 1.6)
 		unit.digging = false
 	var ahead := _way.sample_baked(minf(_along + 60.0, _length)) - _way.sample_baked(_along)
@@ -254,6 +257,16 @@ func _march(delta: float) -> void:
 		heading = atan2(-ahead.x, -ahead.y)
 	if _along >= _length:
 		_hold(_way.sample_baked(_length))
+
+
+## Where a unit belongs on the march: left or right of the way in turns, or on it where that is blocked.
+func _file_place(index: int, at: float, gap: float) -> Vector2:
+	at = clampf(at, 0.0, _length)
+	var place := _way.sample_baked(at)
+	var along := _way.sample_baked(minf(at + 20.0, _length)) - _way.sample_baked(maxf(at - 20.0, 0.0))
+	var out := gap * FILE_OFFSET * (1.0 + LOOSE * sin(index * 2.4)) * (1.0 if index % 2 else -1.0)
+	var beside := place + along.normalized().orthogonal() * out
+	return beside if front.map.is_open(beside, naval) else place
 
 
 func _fight(delta: float) -> void:
@@ -307,7 +320,7 @@ func _face(foe: RefCounted) -> void:
 	heading = atan2(-offset.x, -offset.y)
 
 
-## Side by side across the way to the enemy, with the supporting units behind.
+## Side by side across the way to the enemy, with the supporting units behind. Armor attacks in a wedge.
 func _line_up() -> void:
 	var right := Vector2(cos(heading), -sin(heading))
 	var back := Vector2(sin(heading), cos(heading))
@@ -316,11 +329,14 @@ func _line_up() -> void:
 	var second := []
 	for unit in units:
 		(second if unit.kind in SUPPORTS else first).append(unit)
+	var wedge: bool = rules.get("wedge", false) and attacking and state == State.FIGHT
 	for rank in 2:
 		var row: Array = [first, second][rank]
 		for i in row.size():
 			var unit: Node3D = row[i]
-			var offset := right * (i - (row.size() - 1) * 0.5) * gap * (1.0 + rank * 0.4) + back * (rank * SECOND_RANK + 26.0 * (i % 2))
+			var beside := i - (row.size() - 1) * 0.5
+			var behind := absf(beside) * gap * WEDGE if wedge and rank == 0 else 26.0 * (i % 2)
+			var offset := right * beside * gap * (1.0 + rank * 0.4) + back * (rank * SECOND_RANK + behind)
 			var at := _spot + offset
 			for share: float in [0.6, 0.3, 0.0]:
 				if front.map.is_open(at, naval):
