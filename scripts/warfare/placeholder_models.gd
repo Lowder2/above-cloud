@@ -131,9 +131,9 @@ static func mesh_of(look: String) -> ArrayMesh:
 	if _ready_made.has(look):
 		return _ready_made[look]
 	var builder := Builder.new()
-	var spec: Dictionary = CATALOG.KINDS.get(look, {})
-	if spec.has("model"):
-		_merge_model(builder, spec.model)
+	var model: String = CATALOG.KINDS.get(look, {}).get("model", CATALOG.LOOKS.get(look, ""))
+	if model:
+		_merge_model(builder, model)
 	else:
 		_build(builder, look)
 	var material := ShaderMaterial.new()
@@ -206,14 +206,6 @@ static func _build(b: Builder, look: String) -> void:
 	match look:
 		"infantry":
 			_infantry(b)
-		"truck":
-			_truck(b)
-		"howitzer":
-			_howitzer(b)
-		"landing_craft":
-			_landing_craft(b)
-		"destroyer":
-			_destroyer(b)
 		"bunker":
 			_bunker(b)
 		"trench":
@@ -256,48 +248,6 @@ static func _soldier(b: Builder, at: Vector3, low := 0.0) -> void:
 static func _infantry(b: Builder) -> void:
 	for place in _places():
 		_soldier(b, Vector3(place.x, 0, place.y))
-
-
-static func _truck(b: Builder) -> void:
-	b.box(Vector3(2.4, 0.5, 7.2), Vector3(0, 1.0, 0), DARK)
-	b.box(Vector3(2.4, 1.5, 1.9), Vector3(0, 1.95, -2.5), PAINT)
-	b.box(Vector3(2.2, 0.7, 0.1), Vector3(0, 2.25, -3.46), DARK)
-	b.box(Vector3(2.5, 1.9, 4.6), Vector3(0, 2.2, 1.1), CANVAS)
-	for z in [-2.4, 1.2, 2.7]:
-		b.tube(0.55, 2.7, Vector3(0, 0.55, z), DARK, Vector3(0, 0, PI * 0.5), -1.0, 8)
-
-
-static func _howitzer(b: Builder) -> void:
-	for side in [-1, 1]:
-		b.box(Vector3(0.6, 1.0, 6.4), Vector3(side * 1.35, 0.55, 0), DARK)
-	b.box(Vector3(2.7, 1.0, 6.6), Vector3(0, 1.3, 0), PAINT)
-	b.box(Vector3(2.6, 1.3, 3.4), Vector3(0, 2.4, 1.2), PAINT.lightened(0.06))
-	b.tube(0.16, 6.4, Vector3(0, 4.1, -3.1), STEEL.darkened(0.3), Vector3(-1.05, 0, 0), -1.0, 8)
-
-
-static func _landing_craft(b: Builder) -> void:
-	b.extrude(PackedVector2Array([Vector2(-3.4, -11), Vector2(3.4, -11), Vector2(3.6, 10), Vector2(-3.6, 10)]), -1.0, 0.7, STEEL, DECK, 0.85)
-	for side in [-1, 1]:
-		b.box(Vector3(0.5, 1.8, 19), Vector3(side * 3.2, 1.5, -0.5), STEEL)
-	b.box(Vector3(6.4, 2.6, 0.4), Vector3(0, 1.9, -11), STEEL.darkened(0.15), Vector3(-0.25, 0, 0))
-	b.box(Vector3(5.0, 2.6, 2.6), Vector3(0, 2.4, 8.2), STEEL.lightened(0.1))
-	b.box(Vector3(2.6, 1.7, 6.0), Vector3(0, 1.6, -2.5), CANVAS)
-
-
-static func _destroyer(b: Builder) -> void:
-	var outline := PackedVector2Array([Vector2(0, -59), Vector2(3.4, -46), Vector2(6.2, -26), Vector2(7.0, 0), Vector2(6.8, 40), Vector2(5.8, 58), Vector2(-5.8, 58), Vector2(-6.8, 40), Vector2(-7.0, 0), Vector2(-6.2, -26), Vector2(-3.4, -46)])
-	b.extrude(outline, -3.0, 5.2, HULL, DECK, 0.72)
-	b.box(Vector3(10.5, 4.6, 34), Vector3(0, 7.4, 0), HULL.lightened(0.08))
-	b.box(Vector3(9.0, 5.0, 10), Vector3(0, 11.8, -11), HULL.lightened(0.12))
-	b.box(Vector3(9.2, 1.1, 0.4), Vector3(0, 13.0, -16.0), DARK)
-	b.box(Vector3(5.5, 6.0, 7), Vector3(0, 12.0, 6), HULL.darkened(0.12))
-	b.tube(0.45, 15, Vector3(0, 21, -7), STEEL, Vector3.ZERO, 0.15, 6)
-	b.box(Vector3(5.5, 0.5, 0.8), Vector3(0, 23, -7), STEEL)
-	b.box(Vector3(7.5, 4.6, 11), Vector3(0, 7.4, 27), HULL.lightened(0.05))
-	b.box(Vector3(3.6, 2.4, 5.0), Vector3(0, 6.5, -34), HULL.lightened(0.05))
-	b.tube(0.22, 7.5, Vector3(0, 7.3, -39.5), STEEL.darkened(0.3), Vector3(-PI * 0.47, 0, 0), -1.0, 6)
-	b.box(Vector3(5.0, 0.7, 7), Vector3(0, 5.6, -24), DARK) # Launch cells.
-	b.box(Vector3(9.5, 0.1, 15), Vector3(0, 5.3, 48), DECK.darkened(0.3))
 
 
 # --- Standing ---

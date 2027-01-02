@@ -69,11 +69,13 @@ const KINDS := {
 	},
 	"howitzer": {
 		"name": "HOWITZER", "health": 3.0, "score": 250, "blast": 1.5,
+		"model": "res://assets/models/ground/Howitzer.glb",
 		"size": Vector3(3.4, 3.2, 8.0), "hit_radius": 7.0, "half_length": 2.5, "speed": 10.0,
 		"arms": "howitzer", "worth": 1.5,
 	},
 	"destroyer": {
 		"name": "DESTROYER", "health": 36.0, "score": 1500, "blast": 4.0, "naval": true,
+		"model": "res://assets/models/naval/Destroyer.glb",
 		"size": Vector3(14.0, 14.0, 118.0), "hit_radius": 13.0, "half_length": 48.0, "speed": 12.0, "turn": 0.08,
 		"muzzles": [Vector3(0.0, 9.0, -34.0), Vector3(-5.0, 13.0, 16.0), Vector3(5.0, 13.0, 16.0)],
 		"defense": "missiles", "arms": "naval_gun", "hardness": "ship", "cover": Vector3(0.5, 1.0, 1.0), "worth": 9.0,
@@ -114,6 +116,12 @@ const KINDS := {
 		"muzzles": [Vector3(-20.0, 30.0, -20.0), Vector3(20.0, 30.0, 20.0)],
 		"defense": "flak", "arms": "deck_gun", "hardness": "building", "cover": Vector3(0.5, 0.8, 1.0), "worth": 7.0,
 	},
+}
+
+## Models of the other looks that a unit can have, see mesh_of() in placeholder_models.gd.
+const LOOKS := {
+	"truck": "res://assets/models/ground/Truck.glb",
+	"landing_craft": "res://assets/models/naval/LandingCraft.glb",
 }
 
 ## Guns lead a jet that flies straight, so turning throws them off. "spread" is their error

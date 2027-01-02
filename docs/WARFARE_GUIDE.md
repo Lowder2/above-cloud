@@ -224,9 +224,11 @@ Each row is one run, and what is in view changes the result, so compare runs of 
 
 ### Replacing a placeholder
 
-Everything without a `model` in [surface_catalog.gd](../scripts/surface/surface_catalog.gd) is made of simple shapes by [placeholder_models.gd](../scripts/warfare/placeholder_models.gd). To replace one, put a `.glb` into `assets/models/ground/` or `assets/models/naval/` and name it in the `model` field. The nose points along `-Z`, and the origin lies on the ground or the waterline. Use one mesh with vertex colors, as the tank has, and about 300 to 800 triangles, because there may be a hundred of them.
+Everything without a `model` in [surface_catalog.gd](../scripts/surface/surface_catalog.gd) is made of simple shapes by [placeholder_models.gd](../scripts/warfare/placeholder_models.gd). To replace one, put a `.glb` into `assets/models/ground/` or `assets/models/naval/` and name it in the `model` field. Trucks and landing craft are only looks of other units, so theirs are in `LOOKS` in the same file. The nose points along `-Z`, and the origin lies on the ground or the waterline. Use one mesh with vertex colors, as the tank has, and about 300 to 800 triangles, because there may be a hundred of them.
 
-Still placeholders: infantry squad, truck, howitzer, landing craft, destroyer, command post, base, factory, bunker, trench, platform, and the earthworks of dug-in units.
+The truck, howitzer, landing craft and destroyer are written by [build_units.py](../assets/models/source/build_units.py), which needs Blender 5. Change a measure or a color there and run it again.
+
+Still placeholders: infantry squad, command post, base, factory, bunker, trench, platform, and the earthworks of dug-in units.
 
 ### Trying and testing
 
