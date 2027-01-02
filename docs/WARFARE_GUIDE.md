@@ -51,7 +51,7 @@ This guide holds the rules, how the code is put together, and [what comes next](
 
 One in four land groups of each side also has an anti-air gun (`ESCORTED` in [front.gd](../scripts/warfare/front.gd)). When it is lost, the next new group gets one.
 
-Groups march in two staggered files. In a fight they spread out in a line, and armor that attacks forms a wedge. Vehicles raise dust on the move, or powder on snow, which shows from up to 7 km away.
+Groups march in two staggered files. In a fight they spread out in a line, and armor that attacks forms a wedge. Vehicles raise dust on the move, or powder on snow, which shows from up to 7 km away. Howitzers and destroyers fire glowing shells in a high arc, red for the enemy and green for your side, that land in a large explosion and leave a column of smoke for about 20 seconds. Those that miss at sea throw up water.
 
 ### Air defenses
 
@@ -210,7 +210,7 @@ A jet with a `run` is moved by that object instead of its pilot and the flight m
 
 ### Why so many units are possible
 
-Each unit is a body for weapons to hit, but it has no model and no script of its own running. The front steps a few units per tick, and one MultiMesh per kind draws them. The GPU moves them between steps, as for [distant jets](PROJECT_GUIDE.md#large-battles). Shells are only drawn. Whether one hits is settled when it is fired.
+Each unit is a body for weapons to hit, but it has no model and no script of its own running. The front steps a few units per tick, and up to 48 within 2.5 km of you in every tick (`_find_near()`), so that they turn smoothly. Ask `current_position()` for where a distant one is now, since `global_position` is from its last step. One MultiMesh per kind draws them. The GPU moves them between steps, as for [distant jets](PROJECT_GUIDE.md#large-battles). Shells are only drawn. Whether one hits is settled when it is fired.
 
 Measured with [war_shots.gd](../tests/war_shots.gd) and `--measure`, which flies along the front for 20 seconds, on an RTX 4060 laptop at 1920x1080 with the High preset:
 

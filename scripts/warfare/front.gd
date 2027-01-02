@@ -21,11 +21,29 @@ const AIRPORT := preload("res://scripts/warfare/airport.gd")
 
 const UNIT_TICKS := 10 # Each unit is stepped once in this many physics ticks.
 const GROUP_TICKS := 30
+## Units this close to the view are stepped in every tick, or their turns would look jerky.
+const NEAR_RANGE := 2500.0
+const MOST_NEAR := 48
+const NEAR_TICKS := 15 # Between two looks at who that is.
 const COMMAND_TICKS := 180
 const SHELL_SLOTS := 384
 const BLAST_SLOTS := 320
 const SHOWN_RANGE := 11000.0 # From the view. Shots farther away are only worked out.
 const HEARD_RANGE := 2600.0
+const ARC := 0.24 # How high the shells of artillery rise, as a share of the way.
+const HEAVY := 0.8 # Shells with at least this blast go off in a large explosion.
+const PLUME_SLOTS := 768 # Puffs of earth, water and smoke from those.
+const FIREBALLS := 4
+const FIREBALL_SIZE := 1.9 # Compared to the blast of the shell.
+const SMOKE_PUFFS := 10
+const SMOKE_SIZE := 66.0
+const SMOKE_RISE := Vector2(1.5, 24.0)
+const SMOKE := Color(0.38, 0.36, 0.34)
+const IMPACT_HEARD := 5000.0
+const SPLASH_PUFFS := 7
+const SPLASH_RISE := Vector2(20.0, 130.0) # Metres per second.
+const SPLASH_SIZE := 24.0
+const CLODS := Color(0.42, 0.34, 0.25)
 const MAX_SMOKE := 14 # Burning wrecks at a time.
 const SMOKE_RANGE := 7000.0
 const DUST_SLOTS := 1024
@@ -62,12 +80,15 @@ var _shells: AIR_BATTLE.Batch
 var _blasts: AIR_BATTLE.Batch
 var _dust: AIR_BATTLE.Batch
 var _next_dust := 0
+var _plumes: AIR_BATTLE.Batch
+var _next_plume := 0
 var _next_shell := 0
 var _next_blast := 0
 var _flying: Array[Dictionary] = [] # Shells on their way, with what they will do.
 var _works: Array[Array] = [] # Abandoned earthworks, oldest first.
 var _smokes: Array[float] = [] # When each burning wreck goes out.
 var _tick := 0
+var _near: Array[UNIT] = []
 var _cursor := 0
 var _named := {false: 0, true: 0}
 var _headings := {} # Yaw toward the enemy, by side.
@@ -89,6 +110,8 @@ func _ready() -> void:
 	add_child(_blasts.node)
 	_dust = AIR_BATTLE.Batch.new(_dust_mesh(), DUST_SLOTS)
 	add_child(_dust.node)
+	_plumes = AIR_BATTLE.Batch.new(_dust_mesh(), PLUME_SLOTS)
+	add_child(_plumes.node)
 	for kind: String in CATALOG.KINDS:
 		_batch(kind)
 
@@ -168,6 +191,7 @@ func clear() -> void:
 	commanders.clear()
 	groups.clear()
 	units.clear()
+	_near.clear()
 	sectors.clear()
 	_flying.clear()
 	_named = {false: 0, true: 0}
@@ -344,6 +368,11 @@ func _physics_process(_delta: float) -> void:
 	_tick += 1
 	_land_shells()
 	if running:
+		if _tick % NEAR_TICKS == 0:
+			_find_near()
+		for unit in _near:
+			if unit.alive:
+				unit.step(battle.now)
 		for i in mini(ceili(units.size() / float(UNIT_TICKS)), units.size()):
 			_cursor = (_cursor + 1) % units.size()
 			units[_cursor].step(battle.now)
@@ -362,6 +391,25 @@ func _physics_process(_delta: float) -> void:
 	_shells.upload(battle.now)
 	_blasts.upload(battle.now)
 	_dust.upload(battle.now)
+	_plumes.upload(battle.now)
+
+
+## Those that can move, nearest first, and whatever the player has selected.
+func _find_near() -> void:
+	var eye: Vector3 = battle._eye()
+	var ranks := PackedInt64Array() # Distance in the high bits and index in the low ones.
+	for i in units.size():
+		var gap := units[i].global_position.distance_squared_to(eye)
+		if gap < NEAR_RANGE * NEAR_RANGE and units[i].spec.speed > 0.0:
+			ranks.append((int(gap) << 16) | i)
+	ranks.sort()
+	_near.clear()
+	for rank in mini(ranks.size(), MOST_NEAR):
+		_near.append(units[ranks[rank] & 0xffff])
+	var player: Variant = world.get("jet") # The battle behind the main menu has none.
+	var tracked: Variant = player.targeting.tracked if player else null
+	if is_instance_valid(tracked) and tracked is UNIT and tracked.alive and not _near.has(tracked):
+		_near.append(tracked)
 
 
 # --- Shooting ---
@@ -373,16 +421,20 @@ func fire(shooter: UNIT, prey: Node3D, arms: Dictionary, hits: bool) -> void:
 	if not hits:
 		at += Vector3(_rng.randf_range(-MISS, MISS), 0.0, _rng.randf_range(-MISS, MISS))
 		at.y = maxf(terrain.surface_height(at.x, at.z), 0.0)
-	var distance := from.distance_to(at)
-	var time: float = distance / arms.flight
+	var time: float = from.distance_to(at) / arms.flight
+	var indirect: bool = arms.get("indirect", false)
+	if indirect: # Long enough on the way that the target has to be led.
+		at += prey.velocity * time
 	_flying.append({"at": at, "prey": prey if hits else null, "until": battle.now + time, "blast": arms.blast,
 		"damage": arms.damage * arms.versus[prey.spec.hardness]})
 	var eye: Vector3 = battle._eye()
-	if eye.distance_to(from) > SHOWN_RANGE:
+	if minf(eye.distance_to(from), eye.distance_to(at) if indirect else INF) > SHOWN_RANGE:
 		return
 	_flash(from, 1.6 + arms.blast * 3.0)
-	if not arms.get("indirect", false):
-		var tint := Color(1.0, 0.42, 0.20) if shooter.is_enemy else Color(0.55, 1.0, 0.62)
+	var tint := Color(1.0, 0.42, 0.20) if shooter.is_enemy else Color(0.55, 1.0, 0.62)
+	if indirect:
+		_streak(from, (at - from) / time, time, tint, 0.0, 8.0 * ARC * from.distance_to(at) / (time * time))
+	else:
 		for i: int in arms.get("burst", 1):
 			_streak(from, from.direction_to(at) * arms.flight, time, tint, i * 0.14)
 	if eye.distance_to(from) < HEARD_RANGE:
@@ -398,9 +450,10 @@ func _land_shells() -> void:
 		if is_instance_valid(shell.prey) and shell.prey.alive:
 			shell.prey.take_shell(shell.damage)
 		if battle._eye().distance_to(shell.at) < SHOWN_RANGE:
-			_next_blast = (_next_blast + 1) % BLAST_SLOTS
-			_blasts.write(_next_blast, Transform3D(Basis.IDENTITY, shell.at + Vector3.UP * 1.5), Color(),
-				Color(battle.now, shell.blast, 0.0, _rng.randf()))
+			if shell.blast >= HEAVY:
+				_explode(shell.at, shell.blast, shell.prey != null)
+			else:
+				_fireball(shell.at + Vector3.UP * 1.5, shell.blast)
 
 
 func _flash(at: Vector3, size: float) -> void:
@@ -408,9 +461,52 @@ func _flash(at: Vector3, size: float) -> void:
 	_blasts.write(_next_blast, Transform3D(Basis.IDENTITY, at), Color(), Color(battle.now - 0.75, size * 3.0, 1.0, _rng.randf()))
 
 
-func _streak(from: Vector3, motion: Vector3, time: float, tint: Color, delay: float) -> void:
+func _fireball(at: Vector3, size: float, delay := 0.0) -> void:
+	_next_blast = (_next_blast + 1) % BLAST_SLOTS
+	_blasts.write(_next_blast, Transform3D(Basis.IDENTITY, at), Color(), Color(battle.now + delay, size, 0.0, _rng.randf()))
+
+
+## A shell of artillery lands: a flash, a cluster of fireballs, a fountain of earth or water, and dark
+## smoke that hangs in the air for a while. One that misses at sea only throws up water.
+func _explode(at: Vector3, blast: float, struck: bool) -> void:
+	var wet: bool = terrain.surface_height(at.x, at.z) < 0.0
+	var tint := (POWDER if wet or _is_snowy(at) else CLODS).srgb_to_linear()
+	for i in SPLASH_PUFFS:
+		var share := i / (SPLASH_PUFFS - 1.0)
+		_plume(at, tint, SPLASH_SIZE * lerpf(1.3, 0.7, share) * _rng.randf_range(0.85, 1.15), lerpf(SPLASH_RISE.x, SPLASH_RISE.y, share))
+	if battle._eye().distance_to(at) < IMPACT_HEARD:
+		AudioBank.play_at("water_impact" if wet and not struck else "explosion", at, 260.0)
+	if wet and not struck:
+		return
+	_flash(at + Vector3.UP * 12.0, 30.0 * blast)
+	for i in FIREBALLS:
+		var aside := Vector3.ZERO if i == 0 else Vector3(_rng.randf_range(-22.0, 22.0), _rng.randf_range(4.0, 26.0), _rng.randf_range(-22.0, 22.0))
+		_fireball(at + Vector3.UP * 8.0 + aside, blast * FIREBALL_SIZE * (1.0 if i == 0 else _rng.randf_range(0.45, 0.75)), i * 0.07)
+	for i in SMOKE_PUFFS:
+		var share := i / (SMOKE_PUFFS - 1.0)
+		var aside := Vector3(_rng.randf_range(-16.0, 16.0), 0.0, _rng.randf_range(-16.0, 16.0))
+		# Less than 0 means smoke, see war_dust.gdshader.
+		_plume(at + aside, SMOKE.srgb_to_linear() * _rng.randf_range(0.75, 1.25), SMOKE_SIZE * lerpf(0.75, 1.1, share), -lerpf(SMOKE_RISE.x, SMOKE_RISE.y, share), 0.25 + 0.5 * share)
+
+
+func _plume(at: Vector3, tint: Color, size: float, rise: float, delay := 0.0) -> void:
+	_next_plume = (_next_plume + 1) % PLUME_SLOTS
+	_plumes.write(_next_plume, Transform3D(Basis.IDENTITY, at), tint, Color(battle.now + delay, size, _rng.randf(), rise))
+
+
+func _is_snowy(at: Vector3) -> bool:
+	return at.y > terrain.stage.snow_line + terrain.stage.snow_blend * 0.5
+
+
+func _puff(at: Vector3, tint: Color, size: float) -> void:
+	_next_dust = (_next_dust + 1) % DUST_SLOTS
+	_dust.write(_next_dust, Transform3D(Basis.IDENTITY, at), tint, Color(battle.now, size, _rng.randf(), 0.0))
+
+
+## "fall" bends the way of a shell into an arc. It is how fast it falls, in metres per second squared.
+func _streak(from: Vector3, motion: Vector3, time: float, tint: Color, delay: float, fall := 0.0) -> void:
 	_next_shell = (_next_shell + 1) % SHELL_SLOTS
-	_shells.write(_next_shell, Transform3D(Basis.IDENTITY, from), Color(tint, time), Color(motion.x, motion.y, motion.z, battle.now + delay))
+	_shells.write(_next_shell, Transform3D(Basis.from_scale(Vector3.ONE * (1.0 + fall)), from), Color(tint, time), Color(motion.x, motion.y, motion.z, battle.now + delay))
 
 
 ## Only so many wrecks burn at a time, and only those near the view.
@@ -460,10 +556,8 @@ func raise_dust(at: Vector3) -> float:
 	if gap > DUST_RANGE:
 		return DUST_TIME * 2.0
 	var far := gap > DUST_NEAR
-	var tint := POWDER if at.y > terrain.stage.snow_line + terrain.stage.snow_blend * 0.5 else DIRT
-	_next_dust = (_next_dust + 1) % DUST_SLOTS
-	_dust.write(_next_dust, Transform3D(Basis.IDENTITY, at), tint.srgb_to_linear(),
-		Color(battle.now, DUST_SIZE * (1.5 if far else 1.0) * _rng.randf_range(0.8, 1.2), _rng.randf(), 0.0))
+	var tint := POWDER if _is_snowy(at) else DIRT
+	_puff(at, tint.srgb_to_linear(), DUST_SIZE * (1.5 if far else 1.0) * _rng.randf_range(0.8, 1.2))
 	return DUST_TIME * (2.0 if far else 1.0)
 
 
@@ -477,6 +571,7 @@ func _dust_mesh() -> Mesh:
 func _shell_mesh() -> Mesh:
 	var strip := PlaneMesh.new()
 	strip.size = Vector2(2.0, 1.0)
+	strip.subdivide_depth = 7 # Arcs have bent trails.
 	strip.center_offset = Vector3(0.0, 0.0, 0.5)
 	strip.material = battle._material(preload("res://shaders/war_shell.gdshader"), 103)
 	return strip

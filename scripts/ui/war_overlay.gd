@@ -84,7 +84,7 @@ func _draw_groups() -> void:
 	for group: RefCounted in world.front.groups:
 		if group.fixed or group.is_lost():
 			continue
-		var at: Vector3 = group.center + Vector3.UP * 30.0
+		var at: Vector3 = group.current_center() + Vector3.UP * 30.0
 		var distance: float = hud.jet.global_position.distance_to(at)
 		if distance < GROUP_RANGE.x or distance > GROUP_RANGE.y or not hud._in_view(at, size):
 			continue

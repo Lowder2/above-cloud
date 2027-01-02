@@ -124,7 +124,7 @@ func _physics_process(delta: float) -> void:
 
 	if holding_target_cam and tracked != null:
 		var pivot: Vector3 = jet.global_position
-		var to_target: Vector3 = tracked.global_position - pivot
+		var to_target: Vector3 = tracked.current_position() - pivot
 		if to_target.length_squared() > 1.0:
 			var dir := to_target.normalized()
 			var up_hint: Vector3 = jet.global_basis.y

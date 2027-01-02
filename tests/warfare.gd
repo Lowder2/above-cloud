@@ -280,6 +280,47 @@ func _units() -> void:
 	await _step_until(func(): return duel.any(func(group): return group.strength < group.full_strength * 0.5), 120.0)
 	_check("Groups in sight of each other fight", duel.any(func(group): return group.strength < group.full_strength * 0.5))
 
+	# What the player looks at moves evenly, near or far. The war steps distant units 6 times a second.
+	for group in duel:
+		_fell(group.units)
+	await _step(2)
+	var runner: RefCounted = front.raise_group("armor", false, home.at, 0.0)
+	runner.go_to(far, false)
+	await _step(SECOND * 4)
+	for near: bool in [true, false]:
+		world.jet.global_position = runner.center + Vector3(0.0, 500.0, 0.0 if near else 6000.0)
+		await _step(front.NEAR_TICKS + 1)
+		var leader: Node3D = runner.units[0]
+		var jolt := 0.0
+		var turn := 0.0
+		var raw := 0.0
+		var before: Vector3 = leader.current_position()
+		var old := leader.global_position
+		var heading := leader.global_rotation.y
+		for i in 90:
+			await _step(1)
+			var even: Vector3 = leader.velocity / SECOND
+			jolt = maxf(jolt, (leader.current_position() - before - even).length())
+			raw = maxf(raw, leader.global_position.distance_to(old))
+			turn = maxf(turn, absf(angle_difference(heading, leader.global_rotation.y)))
+			before = leader.current_position()
+			old = leader.global_position
+			heading = leader.global_rotation.y
+		_check("A %s tank moves evenly (off by %.2f m at most, its body by %.2f m, turns by %.3f at a time)" % ["near" if near else "distant", jolt, raw, turn],
+			jolt < 0.5 and leader.velocity.length() > 5.0 and (not near or (raw < 1.2 and turn < 0.03)))
+
+	# A howitzer fires in a high arc, and its shell throws up earth.
+	var gun: Node3D = front._raise("howitzer", false, home.at, 0.0)
+	var mark: Node3D = front._raise("depot", true, home.at + Vector2(0, -3000), 0.0)
+	world.jet.global_position = gun.global_position + Vector3(0.0, 800.0, 0.0)
+	front._flying.clear()
+	front.fire(gun, mark, gun.arms, true)
+	var written: int = front._next_shell * 20
+	_check("The shell of a howitzer flies in an arc", front._shells._data[written] > 2.0 and front._flying.size() == 1)
+	var puffs: int = front._next_plume
+	front._explode(mark.global_position, gun.arms.blast, true)
+	_check("  and throws up earth and smoke", posmod(front._next_plume - puffs, front.PLUME_SLOTS) == front.SPLASH_PUFFS + front.SMOKE_PUFFS)
+
 	# Across the water.
 	await _load("archipelago")
 	await _peace()

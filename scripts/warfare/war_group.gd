@@ -58,6 +58,8 @@ var fixed := false
 var daring := false # Part of a push, see commander.gd.
 var contacts: Array[RefCounted] = [] # Hostile groups in sight, nearest first.
 var center := Vector3.ZERO
+var drift := Vector3.ZERO # How its center moves, and when that was measured.
+var measured := 0.0
 var strength := 0.0
 var full_strength := 0.0
 var threat := 0.0 # Strength of its contacts.
@@ -109,6 +111,11 @@ func rides() -> bool:
 ## Whether any of its units is dug in, for the HUD.
 func is_dug_in() -> bool:
 	return units.any(func(unit): return unit.dug > 0.5)
+
+
+## The middle of it now, for markers. "center" is half a second old at times.
+func current_center() -> Vector3:
+	return center + drift * (front.battle.now - measured)
 
 
 func place_2d() -> Vector2:
@@ -181,10 +188,13 @@ func step(delta: float) -> void:
 
 func _measure() -> void:
 	center = Vector3.ZERO
+	drift = Vector3.ZERO
+	measured = front.battle.now
 	strength = 0.0
 	reach = 0.0
 	for unit in units:
-		center += unit.global_position / units.size()
+		center += unit.current_position() / units.size()
+		drift += unit.velocity / units.size()
 		strength += unit.value()
 	for unit in units:
 		reach = maxf(reach, center.distance_to(unit.global_position))

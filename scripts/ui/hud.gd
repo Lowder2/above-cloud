@@ -332,7 +332,7 @@ func _get_gun_target(max_range: float, forward: Vector3) -> Node3D:
 	var targeting := jet.get_node("Targeting")
 	var tracked: Variant = targeting.tracked
 	if is_instance_valid(tracked) and tracked.get("alive") != false:
-		var offset: Vector3 = tracked.global_position - jet_pos
+		var offset: Vector3 = tracked.current_position() - jet_pos
 		if offset.length() <= max_range and offset.normalized().dot(forward) > CONE:
 			return tracked
 	var best: Node3D = null
@@ -369,7 +369,7 @@ func _draw_gun_reticle(view: Vector2) -> void:
 	var depth: Vector3 = aim.direction * (gun_target.reach if gun_target.is_aircraft else TARGET.JET_REACH)
 	var aligned: bool = TARGET.strike_point(gun_target, aim_world - depth, aim_world + depth) != null
 	var color := AMBER if aligned else GREEN
-	var target_dist := gun_target.global_position.distance_to(jet.global_position)
+	var target_dist: float = gun_target.current_position().distance_to(jet.global_position)
 	var r := GUN_RADIUS * (1.15 if aligned else 1.0) + _gun_kick.length() * 0.6
 	var range_frac := clampf(1.0 - (target_dist / gun_range), 0.05, 1.0)
 
@@ -389,9 +389,9 @@ func _draw_special_sight(view: Vector2) -> void:
 	var special: Node3D = jet.special
 	var rules: Dictionary = special.rules
 	for mark in special.marks:
-		if not is_instance_valid(mark.target) or not _in_view(mark.target.global_position, view):
+		if not is_instance_valid(mark.target) or not _in_view(mark.target.current_position(), view):
 			continue
-		var pos := camera.unproject_position(mark.target.global_position)
+		var pos := camera.unproject_position(mark.target.current_position())
 		if mark.level >= 1.0:
 			_diamond(pos, SPECIAL_DIAMOND, RED if special.can_fire() else AMBER, 2.2)
 		else:
@@ -706,7 +706,7 @@ func _draw_target(view: Vector2) -> void:
 		if ally.get("massed") == true:
 			_draw_massed(view, ally, distance, CYAN)
 			continue
-		var pos := camera.unproject_position(ally.global_position)
+		var pos := camera.unproject_position(ally.current_position())
 		# Jets on the ground of an airfield stand close together, so they only show up close.
 		if distance > (400.0 if ally.get("run") else ALLY_RANGE) or not Rect2(Vector2.ZERO, view).has_point(pos):
 			continue
@@ -720,8 +720,8 @@ func _draw_target(view: Vector2) -> void:
 	# Leave the combat sight clear of overlapping practice markers.
 	var fighting: bool = is_instance_valid(tracked) and tracked.needs_lock
 	var fighter_pos := Vector2.INF
-	if fighting and not camera.is_position_behind(tracked.global_position):
-		fighter_pos = camera.unproject_position(tracked.global_position)
+	if fighting and not camera.is_position_behind(tracked.current_position()):
+		fighter_pos = camera.unproject_position(tracked.current_position())
 	for node in _contacts("targets"):
 		if not is_instance_valid(node) or node.get("alive") == false:
 			continue
@@ -736,7 +736,7 @@ func _draw_target(view: Vector2) -> void:
 			continue
 		if camera.is_position_behind(node.global_position):
 			continue
-		var pos := camera.unproject_position(node.global_position)
+		var pos := camera.unproject_position(node.current_position())
 		if not bandit and fighting and (pos.distance_to(fighter_pos) < 116.0 or pos.distance_to(view * 0.5) < 70.0):
 			continue
 		if pos.x < -20.0 or pos.y < -20.0 or pos.x > view.x + 20.0 or pos.y > view.y + 20.0:
@@ -753,9 +753,9 @@ func _draw_target(view: Vector2) -> void:
 		elif not bandit:
 			_text(pos + Vector2(-46.0, box_half + 13.0), _distance_text(dist), 10, marker_color, HORIZONTAL_ALIGNMENT_CENTER, 92.0)
 
-	if not is_instance_valid(tracked) or tracked.get("alive") == false or not _in_view(tracked.global_position, view):
+	if not is_instance_valid(tracked) or tracked.get("alive") == false or not _in_view(tracked.current_position(), view):
 		return
-	var pos := camera.unproject_position(tracked.global_position)
+	var pos := camera.unproject_position(tracked.current_position())
 	# This is the lock of the standard missiles. The special weapon has its own diamonds.
 	var lock: float = 0.0 if jet.special_selected else targeting.lock_strength
 	var locked := lock >= 1.0
@@ -765,7 +765,7 @@ func _draw_target(view: Vector2) -> void:
 		var p: Vector2 = pos + corner * size
 		_line(p, p - Vector2(corner.x * 12.0, 0.0), color, 1.5)
 		_line(p, p - Vector2(0.0, corner.y * 12.0), color, 1.5)
-	var distance: float = tracked.global_position.distance_to(jet.global_position)
+	var distance: float = tracked.current_position().distance_to(jet.global_position)
 	# Beside the target, where it leaves the gun sight and the nose symbol clear.
 	var label := pos + Vector2(size + 18.0, -3.0)
 	if fighting:
@@ -819,7 +819,7 @@ static func _make_star() -> PackedVector2Array:
 func _draw_massed(view: Vector2, unit: Node3D, distance: float, color: Color) -> void:
 	if distance > MASSED_RANGE or not _in_view(unit.global_position, view):
 		return
-	var pos := camera.unproject_position(unit.global_position)
+	var pos := camera.unproject_position(unit.current_position())
 	var share := distance / MASSED_RANGE
 	color.a = lerpf(0.85, 0.3, share)
 	if unit.is_enemy:
@@ -839,9 +839,9 @@ func _in_view(point: Vector3, view: Vector2) -> bool:
 ## pilot: up means pull. ZERO when no arrow is needed.
 func _turn_direction(view: Vector2) -> Vector2:
 	var tracked: Variant = jet.targeting.tracked
-	if not is_instance_valid(tracked) or tracked.get("alive") == false or _in_view(tracked.global_position, view):
+	if not is_instance_valid(tracked) or tracked.get("alive") == false or _in_view(tracked.current_position(), view):
 		return Vector2.ZERO
-	var offset: Vector3 = (tracked.global_position - jet.global_position) * jet.global_basis
+	var offset: Vector3 = (tracked.current_position() - jet.global_position) * jet.global_basis
 	var side := Vector2(offset.x, -offset.y)
 	# Straight behind, every way is as good. Pulling up is the fastest.
 	return side.normalized() if side.length() > offset.length() * 0.02 else Vector2.UP
