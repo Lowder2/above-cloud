@@ -1,6 +1,9 @@
 extends RefCounted
 ## The general of one side. It earns supply from its sectors, buys groups with it, spreads them
 ## over the front, defends what is under attack, and attacks wherever it is strong enough.
+##
+## Its sectors also fill a budget for the air, which it hires pilots with: many cheap Novices, a few
+## expensive Aces, or something in between. air_wing.gd asks it whenever a flight is needed.
 
 const BASE_INCOME := 1.1 # Supply per second.
 const SECTOR_INCOME := 0.16
@@ -28,11 +31,32 @@ const GATHERED := 1500.0 # A group this close to its sector has arrived.
 const ALARM := 0.35
 const VALUES := {"headquarters": 1.1, "base": 1.5, "factory": 1.6, "strongpoint": 1.0, "harbor": 1.1, "platform": 1.0}
 
+const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
+const AIR_SHARE := 0.4 # What the air budget gets for each supply that the sectors are worth.
+const AIR_START := 230.0
+const AIR_FULL := 420.0
+## The price of one pilot with an aircraft, and how much more the aircraft of some roles cost.
+const PRICES := {PILOT.Skill.NOVICE: 10.0, PILOT.Skill.PILOT: 20.0, PILOT.Skill.VETERAN: 32.0, PILOT.Skill.ACE: 50.0, PILOT.Skill.DEVIL: 75.0}
+const ROLE_PRICES := {"fighter": 1.0, "attacker": 1.2, "bomber": 1.5}
+## Better pilots come in smaller flights. This is the share of the jets that a flight can have.
+const FLIGHT_SHARES := {PILOT.Skill.NOVICE: 1.0, PILOT.Skill.PILOT: 0.75, PILOT.Skill.VETERAN: 0.6, PILOT.Skill.ACE: 0.4, PILOT.Skill.DEVIL: 0.3}
+## Nobody wastes an Ace on bombs that a Veteran drops just as well.
+const BEST := {"fighter": PILOT.Skill.DEVIL, "attacker": PILOT.Skill.ACE, "bomber": PILOT.Skill.VETERAN}
+## How often it wants each skill if it believes in numbers, and if it believes in quality.
+const NUMBERS := {PILOT.Skill.NOVICE: 6.0, PILOT.Skill.PILOT: 3.0, PILOT.Skill.VETERAN: 1.0, PILOT.Skill.ACE: 0.4, PILOT.Skill.DEVIL: 0.15}
+const QUALITY := {PILOT.Skill.NOVICE: 0.3, PILOT.Skill.PILOT: 1.5, PILOT.Skill.VETERAN: 3.0, PILOT.Skill.ACE: 4.0, PILOT.Skill.DEVIL: 3.0}
+const RICH := 0.6 # Share of the full budget from which it thinks more of quality.
+const MOOD := 0.4 # How much being rich, or in a hurry, changes its belief.
+
 var front: Node3D
 var is_enemy: bool
 var army: int # Groups it may have.
 var income: float
 var supply := START_SUPPLY
+var air_income: float
+var air_supply: float
+## Its belief, from 0 for numbers to 1 for quality. Each general has another one.
+var taste := randf()
 ## The sector its largest force is after, by domain: false for land and true for sea. May be missing.
 var focus := {}
 
@@ -42,11 +66,13 @@ var _push_until := -INF
 var _bought := 0
 
 
-func _init(owner: Node3D, hostile: bool, groups: int, supply_scale: float) -> void:
+func _init(owner: Node3D, hostile: bool, groups: int, supply_scale: float, air_scale := 1.0) -> void:
 	front = owner
 	is_enemy = hostile
 	army = groups
 	income = supply_scale
+	air_income = air_scale
+	air_supply = AIR_START * air_scale
 
 
 func troops(naval: bool) -> Array:
@@ -55,10 +81,19 @@ func troops(naval: bool) -> Array:
 
 ## Supply per second.
 func rate() -> float:
+	return _worth() * income
+
+
+func air_rate() -> float:
+	return _worth() * AIR_SHARE * air_income
+
+
+## What its sectors and factories bring in.
+func _worth() -> float:
 	var sum := BASE_INCOME
 	for sector: RefCounted in front.sectors_of(is_enemy):
 		sum += SECTOR_INCOME + (FACTORY_INCOME if sector.factory_runs() else 0.0)
-	return sum * income
+	return sum
 
 
 ## The army that is there when the operation starts, spread over the front.
@@ -108,10 +143,63 @@ func needs_haste() -> bool:
 
 func step(delta: float) -> void:
 	supply += rate() * delta
+	refund(air_rate() * delta)
 	_buy()
 	for naval: bool in [false, true]:
 		if _limit(naval) > 0:
 			_direct(naval)
+
+
+# --- Pilots ---
+
+static func price(role: String, skill: int) -> float:
+	return PRICES[skill] * ROLE_PRICES[role]
+
+
+## How many jets with such pilots fly together, out of "most".
+static func flight_size(skill: int, most: int) -> int:
+	return ceili(most * FLIGHT_SHARES[skill])
+
+
+## The skill it would like next. In a hurry it thinks more of numbers, and wants nobody who has to
+## gather first.
+func choose_skill(role: String, hurry: bool) -> int:
+	var rich := air_supply > AIR_FULL * air_income * RICH
+	var belief := clampf(taste + (MOOD if rich else 0.0) - (MOOD if hurry else 0.0), 0.0, 1.0)
+	var odds := {}
+	for skill: int in PRICES:
+		if skill <= BEST[role] and not (hurry and skill >= PILOT.Skill.ACE):
+			odds[skill] = lerpf(NUMBERS[skill], QUALITY[skill], belief)
+	var pick: float = randf() * odds.values().reduce(func(sum, one): return sum + one, 0.0)
+	for skill: int in odds:
+		pick -= odds[skill]
+		if pick <= 0.0:
+			return skill
+	return PILOT.Skill.NOVICE
+
+
+## Pay for a flight of up to "most" jets. Returns its skill and size, or nothing while it saves up
+## for the one it wants. With "settle" it takes the best that the budget allows instead.
+func hire(role: String, wanted: int, most: int, settle: bool) -> Dictionary:
+	for skill: int in range(wanted, PILOT.Skill.OFF, -1):
+		if pay(role, skill, flight_size(skill, most)):
+			return {"skill": skill, "jets": flight_size(skill, most)}
+		if not settle:
+			return {}
+	var few := mini(most, floori(air_supply / price(role, PILOT.Skill.NOVICE)))
+	return {"skill": PILOT.Skill.NOVICE, "jets": few} if few > 0 and pay(role, PILOT.Skill.NOVICE, few) else {}
+
+
+func pay(role: String, skill: int, jets: int) -> bool:
+	var cost := price(role, skill) * jets
+	if cost > air_supply:
+		return false
+	air_supply -= cost
+	return true
+
+
+func refund(amount: float) -> void:
+	air_supply = minf(air_supply + amount, AIR_FULL * air_income)
 
 
 # --- Buying ---

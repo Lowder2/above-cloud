@@ -13,7 +13,7 @@ extends RefCounted
 ## FREE again by then, so the listener can give the next order.
 signal order_finished(ended: Order)
 
-enum Difficulty { OFF, NOVICE, PILOT, VETERAN, ACE, DEVIL } # From worst to best.
+enum Skill { OFF, NOVICE, PILOT, VETERAN, ACE, DEVIL } # From worst to best.
 enum Mode { SEARCH, PURSUE, EXTEND, RECOVER, EVADE, SHOW, ORDER, FLEE, STUNT }
 enum Order { FREE, FOLLOW_ROUTE, ATTACK, ESCORT, FORMATION, PATROL }
 ## Preset moves flown for spectacle. They hold fire and never replace a dodge or a pullout.
@@ -28,7 +28,7 @@ enum Act { NONE, CLIMB, DIVE, ROLL, LOW, SPRINT, BRAKE, CRUISE, OVERSHOOT, SLOW 
 ## "aim" is how far the cannon leads a target that crosses the nose.
 ## "stunts" are the seconds between two maneuvers of stunts.gd, for pilots who know them.
 const PROFILES := {
-	Difficulty.NOVICE: {
+	Skill.NOVICE: {
 		"threat": 1.0, "ally_priority": 0.80, "evade": 0.0,
 		"reaction": 0.85, "lead": 0.0, "authority": 0.52, "closure": 35.0,
 		"break_angle": 42.0, "break_time": 5.5, "commit": 5.0, "break_off": Vector2(6.0, 9.0),
@@ -38,7 +38,7 @@ const PROFILES := {
 		"rolls": 1, "low_height": 140.0, "low_time": Vector2(4.0, 6.0),
 		"acts": {Act.CRUISE: 4.0, Act.ROLL: 3.0, Act.SPRINT: 2.0, Act.CLIMB: 1.5, Act.DIVE: 1.0, Act.LOW: 1.0},
 	},
-	Difficulty.PILOT: {
+	Skill.PILOT: {
 		"threat": 2.0, "ally_priority": 0.50, "evade": 0.5,
 		"reaction": 0.32, "lead": 0.38, "authority": 0.85, "closure": 85.0,
 		"break_angle": 83.0, "break_time": 2.8, "commit": 7.0, "break_off": Vector2(5.0, 7.5),
@@ -49,7 +49,7 @@ const PROFILES := {
 		"acts": {Act.CRUISE: 1.5, Act.ROLL: 2.0, Act.SPRINT: 2.0, Act.CLIMB: 2.5, Act.DIVE: 2.0, Act.LOW: 2.0},
 	},
 	# Halfway between a Pilot and an Ace.
-	Difficulty.VETERAN: {
+	Skill.VETERAN: {
 		"threat": 2.5, "ally_priority": 0.35, "evade": 0.65,
 		"reaction": 0.24, "lead": 0.60, "authority": 0.93, "closure": 110.0,
 		"break_angle": 97.0, "break_time": 2.1, "commit": 7.5, "break_off": Vector2(4.5, 6.8),
@@ -59,7 +59,7 @@ const PROFILES := {
 		"rolls": 2, "low_height": 78.0, "low_time": Vector2(7.0, 10.5),
 		"acts": {Act.CRUISE: 1.0, Act.ROLL: 2.0, Act.SPRINT: 1.75, Act.CLIMB: 2.75, Act.DIVE: 2.5, Act.LOW: 2.5},
 	},
-	Difficulty.ACE: {
+	Skill.ACE: {
 		"threat": 3.0, "ally_priority": 0.20, "evade": 0.8,
 		"reaction": 0.16, "lead": 0.80, "authority": 1.0, "closure": 135.0,
 		"break_angle": 110.0, "break_time": 1.4, "commit": 8.0, "break_off": Vector2(4.0, 6.0),
@@ -70,7 +70,7 @@ const PROFILES := {
 		"acts": {Act.CRUISE: 0.5, Act.ROLL: 2.0, Act.SPRINT: 1.5, Act.CLIMB: 3.0, Act.DIVE: 3.0, Act.LOW: 3.0},
 	},
 	# An Ace with every number 5% better. What sets a Devil apart are its stunts.
-	Difficulty.DEVIL: {
+	Skill.DEVIL: {
 		"threat": 3.15, "ally_priority": 0.19, "evade": 0.84,
 		"reaction": 0.152, "lead": 0.84, "authority": 1.0, "closure": 142.0,
 		"break_angle": 115.0, "break_time": 1.33, "commit": 8.4, "break_off": Vector2(3.8, 5.7),
@@ -187,7 +187,7 @@ var hold_fire := false
 ## Whether an enemy has to break off after a few attacks. Turn it off when a mission decides that.
 var breaks_off := true
 var stunts: STUNTS # Of a Devil only.
-var difficulty: Difficulty
+var skill: Skill
 var aircraft_id: String
 var ally_priority: float:
 	get: return _skill.ally_priority
@@ -241,8 +241,8 @@ var _diving := false # From the start of a dive until level again, even if the o
 static var _show_rng := RandomNumberGenerator.new() # Keeps the show out of the gameplay rolls.
 
 
-func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
-	difficulty = level
+func _init(level: Skill, aircraft: String, terrain: Node3D) -> void:
+	skill = level
 	_skill = PROFILES[level]
 	aircraft_id = aircraft
 	_terrain = terrain
@@ -515,7 +515,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	if sampling:
 		_sample_in = _skill.reaction
 		# Novices never react to a missile.
-		drop_flares = difficulty != Difficulty.NOVICE and jet.missile_inbound()
+		drop_flares = skill != Skill.NOVICE and jet.missile_inbound()
 		_notice_missiles(jet)
 	if not _threats.is_empty():
 		_threats = _threats.filter(func(missile): return is_instance_valid(missile) and missile.target == jet)
@@ -605,13 +605,13 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 	else:
 		# Estimate from the last visible sample. A novice follows stale positions.
 		var offset := _contact - jet.global_position
-		if difficulty != Difficulty.NOVICE:
+		if skill != Skill.NOVICE:
 			offset += _motion * _age
 		var distance := offset.length()
 		var angle := rad_to_deg(heading.angle_to(offset))
 		var overshoot := distance < maxf(100.0, jet.speed * 0.55)
 		var struggling: bool = angle > _skill.break_angle and distance < 1250.0
-		var timid := difficulty == Difficulty.NOVICE and distance < 340.0
+		var timid := skill == Skill.NOVICE and distance < 340.0
 		if _commit_left <= 0.0 and (overshoot or struggling or timid):
 			mode = Mode.EXTEND
 			_extend_left = _skill.break_time
@@ -628,7 +628,7 @@ func update(jet: CharacterBody3D, delta: float) -> void:
 			direction = (offset + _motion * lead).normalized()
 			# Match the bearing rate at gun range. Without this, proportional
 			# steering settles behind a crossing target throughout a turn.
-			if difficulty != Difficulty.NOVICE and distance < _skill.gun_range and angle < 20.0:
+			if skill != Skill.NOVICE and distance < _skill.gun_range and angle < 20.0:
 				var lateral := (_motion - jet.velocity).slide(offset.normalized())
 				var aim: Vector3 = (offset + lateral * _skill.aim).normalized()
 				direction = aim.lerp(direction, smoothstep(6.0, 20.0, angle)).normalized()
@@ -1072,7 +1072,7 @@ func _needs_pullout(jet: CharacterBody3D, profile: Dictionary) -> bool:
 		return false # The low pass follows the terrain by itself.
 	# A Novice only forgets the ground while chasing someone in a fight of their own.
 	var chasing := order == Order.FREE and act == Act.NONE and not _diving and _age <= 2.5 and not _strikes_surface()
-	if difficulty == Difficulty.NOVICE and chasing:
+	if skill == Skill.NOVICE and chasing:
 		return pos.y < 24.0 and forward.y < 0.0
 
 	# Allow time to roll and arrest the descent. The slower-turning MiG must
@@ -1120,7 +1120,7 @@ func _steer(jet: CharacterBody3D, direction: Vector3, desired_speed: float, prof
 	stick.x = clampf(turn.y * angle * 2.5 / pitch_rate, -limit, limit)
 	stick.y = clampf(-turn.x * angle * 3.0 / profile.yaw_rate, -limit, limit)
 	# Skilled pilots roll as fast as they can, since they cannot pull until it is done.
-	var roll_limit: float = limit if difficulty == Difficulty.NOVICE else 1.0
+	var roll_limit: float = limit if skill == Skill.NOVICE else 1.0
 	stick.z = clampf(bank * 2.4 / profile.roll_rate, -roll_limit, roll_limit) * smoothstep(0.05, 0.3, angle)
 
 	# Brake into tight turns, then preserve enough energy to stay above stall.
@@ -1129,7 +1129,7 @@ func _steer(jet: CharacterBody3D, direction: Vector3, desired_speed: float, prof
 	power = 0.0
 	if jet.speed < safe_speed or jet.stalling:
 		power = 1.0
-	elif angle > 0.55 and jet.speed > profile.corner_speed + 25.0 and difficulty != Difficulty.NOVICE:
+	elif angle > 0.55 and jet.speed > profile.corner_speed + 25.0 and skill != Skill.NOVICE:
 		power = -1.0
 	elif jet.speed < desired_speed - 8.0:
 		power = 1.0
@@ -1141,7 +1141,7 @@ func _engage(jet: CharacterBody3D, delta: float) -> void:
 	if _attacks_left <= 0 and _burst_left <= 0.0:
 		return # About to break off.
 	var offset := _contact - jet.global_position
-	if difficulty != Difficulty.NOVICE:
+	if skill != Skill.NOVICE:
 		offset += _motion * _age
 	var distance := offset.length()
 	if _may_launch(jet) and jet.targeting.has_firing_lock():

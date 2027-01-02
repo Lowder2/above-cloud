@@ -31,23 +31,23 @@ const BOMB_MARGIN := 24.0 # How close to the target that has to be.
 ## bomb_gap    Seconds between two bomb runs at least.
 ## bomb_error  How far the bombs stray to either side, in metres.
 const ATTACK_PROFILES := {
-	Difficulty.NOVICE: {
+	Skill.NOVICE: {
 		"notice": 1500.0, "flee": 11.0, "calm": 6.0, "jink": 0.5, "low": false, "hunts": false,
 		"gun_range": 900.0, "burst": 0.45, "gun_pause": 2.2, "bomb_gap": 26.0, "bomb_error": 34.0,
 	},
-	Difficulty.PILOT: {
+	Skill.PILOT: {
 		"notice": 2000.0, "flee": 7.0, "calm": 11.0, "jink": 0.95, "low": true, "hunts": false,
 		"gun_range": 1300.0, "burst": 0.8, "gun_pause": 0.9, "bomb_gap": 18.0, "bomb_error": 20.0,
 	},
-	Difficulty.VETERAN: {
+	Skill.VETERAN: {
 		"notice": 2150.0, "flee": 5.8, "calm": 13.5, "jink": 1.1, "low": true, "hunts": true,
 		"gun_range": 1450.0, "burst": 1.0, "gun_pause": 0.7, "bomb_gap": 15.0, "bomb_error": 15.0,
 	},
-	Difficulty.ACE: {
+	Skill.ACE: {
 		"notice": 2300.0, "flee": 4.5, "calm": 16.0, "jink": 1.25, "low": true, "hunts": true,
 		"gun_range": 1600.0, "burst": 1.2, "gun_pause": 0.5, "bomb_gap": 12.0, "bomb_error": 11.0,
 	},
-	Difficulty.DEVIL: {
+	Skill.DEVIL: {
 		"notice": 2415.0, "flee": 4.3, "calm": 16.8, "jink": 1.3, "low": true, "hunts": true,
 		"gun_range": 1680.0, "burst": 1.26, "gun_pause": 0.475, "bomb_gap": 11.4, "bomb_error": 10.0,
 	},
@@ -67,7 +67,7 @@ var _jink_side := 1.0
 var _bombs_in := 0.0
 
 
-func _init(level: Difficulty, aircraft: String, terrain: Node3D) -> void:
+func _init(level: Skill, aircraft: String, terrain: Node3D) -> void:
 	super(level, aircraft, terrain)
 	_rules = ATTACK_PROFILES[level]
 	_air_skill = _skill

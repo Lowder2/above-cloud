@@ -147,7 +147,7 @@ func _begin() -> void:
 	var jet: CharacterBody3D = world.jet
 	_shield = jet.invulnerable
 	jet.invulnerable = INF
-	jet.autopilot = PILOT.new(PILOT.Difficulty.PILOT, jet.aircraft_spec.id, world.terrain)
+	jet.autopilot = PILOT.new(PILOT.Skill.PILOT, jet.aircraft_spec.id, world.terrain)
 	if _route.is_empty():
 		var ahead := jet.global_position - jet.global_basis.z * 9000.0
 		var flat: Vector2 = world.stage.within(Vector2(ahead.x, ahead.z), PILOT.EDGE_MARGIN + 1.0)

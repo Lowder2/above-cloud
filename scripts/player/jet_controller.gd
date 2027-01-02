@@ -228,9 +228,9 @@ var _buffet_noise := FastNoiseLite.new()
 var _hit_rng := RandomNumberGenerator.new() # Keeps effects out of the gameplay rolls.
 
 
-func configure_ai(difficulty: int, aircraft_id: String, terrain: Node3D, hostile: bool) -> void:
+func configure_ai(skill: int, aircraft_id: String, terrain: Node3D, hostile: bool) -> void:
 	# Called before entering the tree, so only the player owns a camera and probe.
-	pilot = AIRCRAFT_CATALOG.pilot_for(aircraft_id).new(difficulty, aircraft_id, terrain)
+	pilot = AIRCRAFT_CATALOG.pilot_for(aircraft_id).new(skill, aircraft_id, terrain)
 	is_enemy = hostile
 	hitbox = 1.0
 	max_health = AIRCRAFT_CATALOG.hull_points(aircraft_id)

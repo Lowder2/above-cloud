@@ -56,7 +56,7 @@ func _phase_by_phase() -> void:
 	_lose("sam_north")
 	await _step(3)
 	_check("Clearing the site with the wingman alive meets both objectives", world.phase == "ace" and _state("site") == OBJECTIVE.State.COMPLETE and _state("wingman") == OBJECTIVE.State.COMPLETE)
-	_check("A scene introduces the ace", world.cutscene.playing and world.unit("sable").pilot.difficulty == PILOT.Difficulty.ACE and world.radio.on_air.id == "heron")
+	_check("A scene introduces the ace", world.cutscene.playing and world.unit("sable").pilot.skill == PILOT.Skill.ACE and world.radio.on_air.id == "heron")
 	await _skip_scene()
 	await _step(3)
 	_check("The escort follows, at the next checkpoint", world.phase == "escort" and Campaign.checkpoint.phase == "escort" and world.unit("wingman") == wingman)
@@ -224,7 +224,7 @@ func _write(path: String, text: String) -> void:
 
 
 func _stand_in() -> PILOT:
-	var bot := PILOT.new(PILOT.Difficulty.PILOT, player.aircraft_spec.id, world.terrain)
+	var bot := PILOT.new(PILOT.Skill.PILOT, player.aircraft_spec.id, world.terrain)
 	bot._skill = bot._skill.duplicate()
 	bot._skill.brake = 0.0 # No showing off.
 	return bot

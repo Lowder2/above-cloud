@@ -7,7 +7,7 @@ This guide holds the rules, how the code is put together, and [what comes next](
 ## The idea in short
 
 1. The battlefield is divided into **sectors**, named ALPHA, BRAVO and so on. Each has buildings and defenders, and belongs to one side.
-2. Each side has a **commander**, played by the computer. It earns supply from its sectors, buys **groups** of units with it, and sends them to attack or defend.
+2. Each side has a **commander**, played by the computer. It earns supply from its sectors, buys **groups** of units with it, and sends them to attack or defend. It also [hires the pilots](#pilots-for-hire) of its side.
 3. Groups march from sector to sector, fight what they meet, **capture** the sector, and **dig in** when they have to hold.
 4. Groups in trouble **call you for support**.
 5. Once your side holds most of the map, it storms the enemy **headquarters**. Take it, and the operation is won. The next one starts on a new layout with a stronger enemy. Lose yours and the same operation starts over.
@@ -78,7 +78,7 @@ Without you, two even armies take a sector from each other every three to five m
 
 ## The war in the air
 
-Each side keeps a few flights in the air and sends a new one some time after one is lost, so the sky stays busy with no more than 24 AI jets. `FLIGHTS` in [warfare_setup.gd](../scripts/world/warfare_setup.gd) lists them for each setting:
+Each side keeps a few flights in the air and sends a new one some time after one is lost, so the sky stays busy with no more than 24 AI jets. `FLIGHTS` in [warfare_setup.gd](../scripts/world/warfare_setup.gd) lists them for each setting, with the most jets each can have:
 
 - **Fighters** patrol in formation over the sector that is being fought for. [patrol_squadron.gd](../scripts/warfare/patrol_squadron.gd) is their [squadron](PROJECT_GUIDE.md#squadrons).
 - **Attackers** (A-10C) go for ground units around it.
@@ -87,6 +87,30 @@ Each side keeps a few flights in the air and sends a new one some time after one
 **Where they come from.** The general can call in most flights out of nowhere, from beyond the map. **Aces, Devils and bombers are the exception.** They take off from an airport, one after another, and circle over it until the whole flight is there (`is_heavy()` and `_gather()` in [air_wing.gd](../scripts/warfare/air_wing.gd)). If the general cannot wait, they leave at once and the rest follow: during a push, when a sector is about to fall, or with an enemy in the headquarters (`needs_haste()` in [commander.gd](../scripts/warfare/commander.gd)). Without an open airport they stay on the ground. Some of the other flights start from an airport as well, and the general makes up for their losses out of nowhere, a minute or so later.
 
 After five to eight minutes in the air a flight goes home, lands jet by jet and gets ready for the next sortie.
+
+### Pilots for hire
+
+Novice, Pilot, Veteran, Ace and Devil say **how a pilot flies**. They are not difficulty levels. Who flies is up to the general of each side, and both follow the same rules (`# --- Pilots ---` in [commander.gd](../scripts/warfare/commander.gd)):
+
+| Pilot | Price | Jets in a flight of up to four | Comes from |
+| --- | --- | --- | --- |
+| Novice | 10 | 4, and sooner than others | Anywhere |
+| Pilot | 20 | 3 | Anywhere |
+| Veteran | 32 | 3 | Anywhere |
+| Ace | 50 | 2 | An airport |
+| Devil | 75 | 2 | An airport |
+
+- **The budget** grows with every sector and every working factory, next to the supply for the army. Bomb the enemy's factories, and it has to fly with worse pilots. An A-10C costs 1.2 times as much and a B-29 1.5 times. A-10Cs get Aces at best, and B-29s Veterans.
+- **Every general has a taste** of its own, drawn anew for each operation. One floods the sky with Novices, another saves up for Aces and Devils. A full budget makes any of them pickier.
+- **In a hurry it takes numbers.** When its army pushes, a sector is about to fall or the other side has more than twice as many fighters up, it hires nobody who has to gather first, and takes what it can pay for at once.
+- **Losses cost money, landings do not.** Replacing a lost jet costs its price again. Whoever lands is paid back.
+- **Enemy strength** also scales the budget of the enemy, and it grows with every operation you win.
+
+The radio tells you when Aces or Devils take off on either side.
+
+### Difficulty
+
+**Work in progress.** The menu shows a difficulty, fixed at Elite, which is what the game is balanced for now. The plan is that other levels strengthen or weaken the player and the AI jets, without touching how the pilots fly or whom the generals hire.
 
 ## Airports
 
@@ -142,7 +166,7 @@ The most urgent call is marked with the amber diamond. **T** picks the next one,
 | [sector.gd](../scripts/warfare/sector.gd) | One sector: owner, capture, buildings, garrison |
 | [war_unit.gd](../scripts/warfare/war_unit.gd) | One vehicle, squad, ship or building. Builds on `surface_unit.gd`, so every weapon works on it |
 | [war_group.gd](../scripts/warfare/war_group.gd) | A dozen or so units that march, fight and dig in together |
-| [commander.gd](../scripts/warfare/commander.gd) | Supply, new groups, and where they go |
+| [commander.gd](../scripts/warfare/commander.gd) | Supply, new groups and where they go, and the pilots it hires |
 | [air_wing.gd](../scripts/warfare/air_wing.gd) | The flights of one side |
 | [airfield_plan.gd](../scripts/warfare/airfield_plan.gd) | The layout of an airport and the ways of jets on it. [airfield.gdshaderinc](../shaders/airfield.gdshaderinc) paints the ground with the same measures |
 | [airport.gd](../scripts/warfare/airport.gd) | One airport: who may use which runway, hangars, visitors, buildings |
@@ -186,9 +210,9 @@ To start with a certain map and layout:
 godot --path . res://scenes/flight/endless_warfare.tscn -- --map=farmland --war-seed=7
 ```
 
-[The warfare checks](../tests/warfare.gd) cover the layouts on every map, damage and cover, digging in, capturing, operations, calls, flights, airports and their traffic, landing, the radio, the player and the menu. `--part=` runs one of them: `maps`, `units`, `digging`, `capture`, `operation`, `support`, `air`, `losses`, `airports`, `traffic`, `traffic_bomber`, `traffic_attacker`, `crowd`, `gather`, `landing`, `service`, `radio`, `player` or `menu`. Several can run side by side. Expect `WARFARE RESULT fail=0`.
+[The warfare checks](../tests/warfare.gd) cover the layouts on every map, damage and cover, digging in, capturing, operations, calls, flights, hiring pilots, airports and their traffic, landing, the radio, the player and the menu. `--part=` runs one of them: `maps`, `units`, `digging`, `capture`, `operation`, `support`, `air`, `losses`, `hiring`, `airports`, `traffic`, `traffic_bomber`, `traffic_attacker`, `crowd`, `gather`, `landing`, `service`, `radio`, `player` or `menu`. Several can run side by side. Expect `WARFARE RESULT fail=0`.
 
-[war_watch.gd](../tests/war_watch.gd) plays a war without a player, several times faster than real time, and prints every minute who holds what. Use it after changing any number that affects the balance, with several seeds, because single wars differ widely. `--flights` adds what every flight of jets is doing:
+[war_watch.gd](../tests/war_watch.gd) plays a war without a player, several times faster than real time, and prints every minute who holds what. Use it after changing any number that affects the balance, with several seeds, because single wars differ widely. `--flights` adds what every flight of jets is doing, who flies it, and the air budgets:
 
 ```powershell
 godot --headless --path . --fixed-fps 20 res://tests/war_watch.tscn -- --map=farmland --war-seed=7 --minutes=20 --no-air
@@ -200,10 +224,11 @@ godot --headless --path . --fixed-fps 20 res://tests/war_watch.tscn -- --map=far
 
 Not built yet, roughly in order of value:
 
-1. Real models for the placeholders above.
-2. More to ask for on the radio, such as a bomber strike or artillery on your target.
-3. Saving a war, to go on later.
-4. Aircraft carriers.
-5. Troops landed on purpose behind the front, by sea or by parachute.
-6. Roads and bridges that can be bombed to slow an army down.
-7. Lights and searchlights at night.
+1. [Difficulty levels](#difficulty) besides Elite.
+2. Real models for the placeholders above.
+3. More to ask for on the radio, such as a bomber strike or artillery on your target.
+4. Saving a war, to go on later.
+5. Aircraft carriers.
+6. Troops landed on purpose behind the front, by sea or by parachute.
+7. Roads and bridges that can be bombed to slow an army down.
+8. Lights and searchlights at night.

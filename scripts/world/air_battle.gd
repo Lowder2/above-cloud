@@ -363,7 +363,7 @@ func update_hunter(jet: CharacterBody3D, contact: Node3D) -> void:
 
 
 func _hunter_rank(jet: CharacterBody3D) -> int:
-	return ORDERED_RANK if jet.pilot.order == jet.pilot.Order.ATTACK and jet.pilot.subject == player else jet.pilot.difficulty
+	return ORDERED_RANK if jet.pilot.order == jet.pilot.Order.ATTACK and jet.pilot.subject == player else jet.pilot.skill
 
 
 ## The farthest of the least skilled hunters.

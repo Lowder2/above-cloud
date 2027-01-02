@@ -17,7 +17,7 @@ var world: Node3D
 var player: CharacterBody3D
 var battle: Node3D
 var failures := 0
-var skills := [PILOT.Difficulty.NOVICE, PILOT.Difficulty.PILOT, PILOT.Difficulty.ACE]
+var skills := [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]
 
 
 func _ready() -> void:
@@ -39,7 +39,7 @@ func _run() -> void:
 	seed(1029)
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--skill="):
-			skills = [PILOT.Difficulty[argument.trim_prefix("--skill=")]]
+			skills = [PILOT.Skill[argument.trim_prefix("--skill=")]]
 	Settings.battlegrounds.free_flight = {} # The island stage of the campaign.
 	Settings.selected_aircraft = "a10c"
 	for part: Array in [["rules", _rules], ["hull", _hull], ["gun", _gun], ["attack", _attack], ["flee", _flee], ["duel", _duel], ["bombs", _bombs], ["squadron", _squadron], ["boat", _boat], ["turrets", _turrets], ["orders", _orders], ["far", _far]]:
@@ -79,7 +79,7 @@ func _step_until(done: Callable, seconds: float) -> float:
 	return frames / float(SECOND)
 
 
-func _spawn(aircraft: String, from: Vector3, to: Vector3, hostile := true, level := PILOT.Difficulty.PILOT) -> CharacterBody3D:
+func _spawn(aircraft: String, from: Vector3, to: Vector3, hostile := true, level := PILOT.Skill.PILOT) -> CharacterBody3D:
 	var jet: CharacterBody3D = world._spawn_ai(level, aircraft, Transform3D(Basis.looking_at(to - from), from), hostile)
 	jet._update_velocity()
 	return jet
@@ -97,7 +97,7 @@ func _clear() -> void:
 
 
 func _title(level: int) -> String:
-	return PILOT.Difficulty.find_key(level).capitalize()
+	return PILOT.Skill.find_key(level).capitalize()
 
 
 # --- Parts ---
@@ -230,7 +230,7 @@ func _attack() -> void:
 			var lost: int = units.filter(func(unit): return unit.dead).size()
 			_check("%s %s destroyed %d of 3 ground targets in %.0f s with %.1f s of cannon fire and %d missiles" % ["Enemy" if hostile else "Allied", _title(level), lost, time, bursts * 0.1, missiles[0]], lost == 3 and is_instance_valid(jet) and not jet.dead)
 			_check("It never looked at the jet before that", not kinds.has(true) and jet.pilot is ATTACK_PILOT)
-			if level == PILOT.Difficulty.PILOT:
+			if level == PILOT.Skill.PILOT:
 				await _step(SECOND * 3)
 				_check("With nothing left on the ground it turns to the jet", jet.targeting.tracked == bait)
 			await _clear()
@@ -248,7 +248,7 @@ func _flee() -> void:
 		var jet := _spawn("a10c", FIELD + Vector3(0, 900, 5200), FIELD + Vector3(0, 900, 0), true, level)
 		await _step(SECOND)
 		_check("%s is on the way to the base" % _title(level), jet.pilot._strikes_surface() and jet.pilot.mode != PILOT.Mode.FLEE)
-		var hunter := _spawn("f35a", jet.global_position + Vector3(300, 200, 1300), jet.global_position, false, PILOT.Difficulty.PILOT)
+		var hunter := _spawn("f35a", jet.global_position + Vector3(300, 200, 1300), jet.global_position, false, PILOT.Skill.PILOT)
 		hunter.pilot.hold_fire = true
 		hunter.invulnerable = 0.0
 		var wait := await _step_until(func(): return jet.pilot.mode == PILOT.Mode.FLEE, 4.0)
@@ -272,7 +272,7 @@ func _flee() -> void:
 func _duel() -> void:
 	for level: int in skills:
 		var jet := _spawn("a10c", Vector3(0, 2500, 3000), Vector3(0, 2500, 0), true, level)
-		var prey := _spawn("mig21bis", Vector3(300, 2500, 0), Vector3(300, 2500, -3000), false, PILOT.Difficulty.NOVICE)
+		var prey := _spawn("mig21bis", Vector3(300, 2500, 0), Vector3(300, 2500, -3000), false, PILOT.Skill.NOVICE)
 		prey.pilot.hold_fire = true
 		prey.invulnerable = 0.0
 		prey.max_health = 100000
@@ -347,7 +347,7 @@ func _squadron() -> void:
 	_place("tank", FIELD + Vector3(60, 0, -80))
 	var bombers := []
 	for pose: Transform3D in world._wing_poses(Vector2(FIELD.x + 600, FIELD.z + 5200), 4, FIELD + Vector3.UP * 1500.0, 1500.0):
-		bombers.append(world._spawn_ai(PILOT.Difficulty.PILOT, "b29", pose, false))
+		bombers.append(world._spawn_ai(PILOT.Skill.PILOT, "b29", pose, false))
 	var touched := false
 	var widest := 0.0
 	var falling := {}
@@ -373,7 +373,7 @@ func _boat() -> void:
 	var boat := _place("patrol_boat", Vector3(0, 0, 5500))
 	boat.follow_route([Vector3(0, 0, 4700), Vector3(900, 0, 4700)], true)
 	boat.defense.rules = boat.defense.rules.merged({"range": 0.0}, true)
-	var jet := _spawn("b29", Vector3(-4500, 1200, 5600), Vector3(0, 1200, 5600), false, PILOT.Difficulty.ACE)
+	var jet := _spawn("b29", Vector3(-4500, 1200, 5600), Vector3(0, 1200, 5600), false, PILOT.Skill.ACE)
 	var took := await _step_until(func(): return boat.dead, 300.0)
 	_check("It sinks a moving boat after %.0f s" % took, boat.dead)
 	# Nothing left: it stays over the map and in the air.
@@ -447,7 +447,7 @@ func _far() -> void:
 	battle.player = player
 	var crowd: Array = []
 	for i in 40:
-		crowd.append(_spawn("f35a", player.global_position + Vector3(i * 30.0 - 600, 300, -400), player.global_position + Vector3(0, 300, -4000), false, PILOT.Difficulty.NOVICE))
+		crowd.append(_spawn("f35a", player.global_position + Vector3(i * 30.0 - 600, 300, -400), player.global_position + Vector3(0, 300, -4000), false, PILOT.Skill.NOVICE))
 	for jet in crowd:
 		jet.pilot.hold_fire = true
 		jet.pilot.follow_route([Vector3(0, 6000, 5000), Vector3(1000, 6000, 6000)], 300.0, 0.0, true)
