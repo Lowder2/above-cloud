@@ -1,12 +1,12 @@
 extends "res://scripts/world/flight_world.gd"
-## The backdrop of the main menu: four aces in a real dogfight over a random part of the
+## The backdrop of the main menu: four Devils in a real dogfight over a random part of the
 ## archipelago. They are ordinary AI jets, two on each side, flying and shooting as in any battle.
 ##
 ## The camera flies with one of them, from below and behind, in line with its target. It never
 ## cuts. When that jet is lost or has nobody to fight, the camera glides over to another one.
 ## The fight stays under the lowest cloud, so clouds frame it but do not hide it.
 
-const ACE := preload("res://scripts/ai/enemy_pilot.gd").Skill.ACE
+const SKILL := preload("res://scripts/ai/enemy_pilot.gd").Skill.DEVIL
 const PLACE_RADIUS := 3600.0
 const CEILING := 1250.0 # Pilots turn back 300 m below it, but may overshoot. The lowest cloud starts at 1350 m.
 const FIGHT_HEIGHT := 700.0
@@ -162,7 +162,7 @@ func _off_course(heading: Vector3) -> Vector3:
 
 func _enter(aircraft_id: String, hostile: bool, at: Vector3, heading: Vector3) -> CharacterBody3D:
 	at.y = maxf(at.y, terrain.clearance_height(at.x, at.z) + 360.0)
-	var ace := _spawn_ai(ACE, aircraft_id, Transform3D(Basis.looking_at(heading), at), hostile)
+	var ace := _spawn_ai(SKILL, aircraft_id, Transform3D(Basis.looking_at(heading), at), hostile)
 	ace._update_velocity()
 	return ace
 

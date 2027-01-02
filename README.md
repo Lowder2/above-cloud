@@ -76,7 +76,7 @@ Each has its own speed, turn rate, stall and control weight.
 
 Braking while you pull up hard makes a tighter High-G turn, at the cost of speed. Pitching down turns much slower and has no High-G turn, so roll first and pull.
 
-With the **AoA limiter off**, pulling up swings the nose about three times as fast as a High-G turn while the jet keeps sliding the old way. Use it to point at a target that no normal turn would reach, or to make a chaser overshoot. It costs so much speed that holding it for a few seconds ends in a stall.
+The **Wingbreak** is the move you fly with the **AoA limiter off**: pulling up swings the nose about four times as fast as a High-G turn while the jet keeps sliding the old way. Pushing down gains nothing from it. Use it to point at a target that no normal turn would reach, or to make a chaser overshoot. It costs so much speed that holding it for a few seconds ends in a stall.
 
 ## Run it
 

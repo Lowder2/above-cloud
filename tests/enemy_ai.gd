@@ -9,6 +9,7 @@ const SETUP := preload("res://scripts/world/endless_setup.gd")
 const PILOT := preload("res://scripts/ai/enemy_pilot.gd")
 const STUNTS := preload("res://scripts/ai/stunts.gd")
 const TARGET := preload("res://scripts/weapons/target.gd")
+const MISSILE := preload("res://scripts/weapons/missile.gd")
 const TRACER := preload("res://scripts/fx/tracer.gd")
 const MODEL := preload("res://scripts/player/glb_jet_model.gd")
 const FLARE := preload("res://scripts/weapons/flare.gd")
@@ -1361,7 +1362,7 @@ func _hunter_limit() -> void:
 
 func _chases() -> void:
 	seed(4242)
-	for level in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE]:
+	for level in [PILOT.Skill.NOVICE, PILOT.Skill.PILOT, PILOT.Skill.ACE, PILOT.Skill.DEVIL]:
 		await _chase(level)
 
 
@@ -1413,7 +1414,7 @@ func _pull_to_turn() -> void:
 			gun._fire()
 		_check("The cannon of a %s AI jet never runs out" % ("distant" if distant else "complete"), gun.ammo == gun.max_ammo)
 	jets[0].fire_gun = false
-	_check("They launch missiles at each other from afar too: %s m" % [launches], not launches.is_empty() and launches.min() >= 1500)
+	_check("They launch missiles at each other from afar too: %s m" % [launches], not launches.is_empty() and launches.min() >= MISSILE.AI_MIN_RANGE)
 	_check("And all eight stay in the air", jets.all(func(jet): return is_instance_valid(jet) and not jet.dead))
 	for jet in jets:
 		if is_instance_valid(jet):
@@ -1470,7 +1471,10 @@ func _chase(level: int) -> void:
 	var tier: String = PILOT.Skill.keys()[level]
 	print("INFO %s pair did %.1f damage in a minute, attacks before each break: %s, %d frames of near misses" % [tier, 100000.0 - player.health, breaks, past])
 	_check("%s enemies break off after one to three attacks" % tier, (level == PILOT.Skill.NOVICE or not breaks.is_empty()) and breaks.all(func(count): return count >= 1 and count <= 3))
-	_check("%s missiles leave time to dodge, fired from %s m" % [tier, shots], shots.all(func(distance): return distance >= 1500))
+	if level == PILOT.Skill.DEVIL:
+		_check("DEVIL missiles come from any distance: %s m" % [shots], shots.any(func(distance): return distance < MISSILE.AI_MIN_RANGE))
+	else:
+		_check("%s missiles leave time to dodge, fired from %s m" % [tier, shots], shots.all(func(distance): return distance >= MISSILE.AI_MIN_RANGE))
 	_check("%s enemies send harmless bursts past the player" % tier, past > 20 and unsafe == 0)
 	for jet in jets:
 		if is_instance_valid(jet):
@@ -1774,7 +1778,7 @@ func _fly_act(id: String, level: int, act: int) -> void:
 			PILOT.Act.BRAKE:
 				good = slowest < profile.stall_speed + 30.0
 			PILOT.Act.CRUISE:
-				good = seconds > 1.9 and seconds < 3.2 and steepest.x > -8.0 and steepest.y < 8.0
+				good = seconds > 0.9 and seconds < 1.6 and steepest.x > -8.0 and steepest.y < 8.0
 	_check("%s %s flies %s: %.1f s, nose %d to %d deg, %d to %d m/s, %d m above ground, rolled %d deg" % [id,
 		PILOT.Skill.keys()[level], PILOT.Act.keys()[act], seconds, steepest.x, steepest.y, slowest, fastest, lowest, rolled], good)
 	await _clear_fight()
@@ -1904,7 +1908,10 @@ func _backdrop() -> void:
 	await get_tree().scene_changed
 	var sky: Node3D = get_tree().current_scene.sky
 	_check("The followed jet has a target from the start", sky.prey_of(sky.focus) != null)
-	_check("All four are ordinary Aces, two on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.skill == PILOT.Skill.ACE and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
+	var rates: Array = sky.aces().map(func(ace): return ace.aircraft_spec.flight_profile.post_stall)
+	var benched := CATALOG.get_all().filter(func(spec): return CATALOG.tactics(spec.id) == "fight" and not rates.has(spec.flight_profile.post_stall))
+	_check("They fly the types that are best with the limiter off: %s" % [rates], benched.all(func(spec): return spec.flight_profile.post_stall < rates.min()))
+	_check("All four are Devils, two on each side, free to fire", sky.aces().all(func(ace): return ace.pilot.skill == PILOT.Skill.DEVIL and ace.pilot.order == PILOT.Order.FREE and not ace.pilot.hold_fire)
 		and sky.aces().filter(func(ace): return ace.is_enemy).size() == 2 and not sky.battle.cease_fire)
 	var seen := await _film(sky, 30.0)
 	_check("It keeps a target %d%% of the time, and the four shoot for %d frames" % [seen.engaged * 100.0, seen.shots], seen.engaged > 0.8 and seen.shots > 0)
@@ -1971,6 +1978,10 @@ func _hangar(hangar: Control) -> void:
 		await _step(1)
 		complete = complete and Settings.selected_aircraft == spec.id and hangar.paint_buttons[spec.id].button_pressed and hangar.type_buttons[spec.model_path.get_base_dir()].button_pressed and not spec.features.is_empty()
 	_check("Every aircraft and paint scheme can be shown and is saved at once", complete)
+	hangar.choose("mig29a")
+	await _step(40)
+	var bar: ProgressBar = hangar._bars.post_stall
+	_check("The hangar rates it beyond the stall: %d of 100" % bar.value, absf(bar.value - CATALOG.post_stall_rating(CATALOG.get_by_id("mig29a"))) <= 1.0)
 	var sortie := Global.sortie
 	for row: Array in [["endless_dogfight", "a10c", true], ["endless_dogfight", "f35a", false], ["free_flight", "a10c", false]]:
 		Global.sortie = {"scene": "res://scenes/flight/%s.tscn" % row[0]}

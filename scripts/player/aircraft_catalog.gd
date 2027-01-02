@@ -66,9 +66,14 @@ const PILOTS := {
 ## Its data has no match for control weight, energy bleed and stall behavior. Those are tuned
 ## by feel between the F-35A and the MiG-21bis.
 
+## The "post_stall" of a jet built for maneuvers beyond the stall. It fills the bar in the hangar.
+## Meant for a Sukhoi with thrust vectoring, and no aircraft has it yet.
+const POST_STALL_MASTER := 5.0
+
 ## Modern fly-by-wire: the quickest and steadiest handling. Also used for unknown models.
-## "post_stall" is how fast the nose swings with the AoA limiter off, in radians per second. Jets
-## with 0 have no such move.
+## "post_stall" is how fast the nose swings with the AoA limiter off, in radians per second. Every
+## profile has its own, and 0 means no such move. American jets are modest at it, with 3.45 at
+## most. The Typhoon and the MiG-29A do better, and the top belongs to the Sukhois.
 const DEFAULT_FLIGHT_PROFILE := {
 	"handling_label": "MODERN FLY-BY-WIRE",
 	"speed_min": 48.0,
@@ -95,7 +100,7 @@ const DEFAULT_FLIGHT_PROFILE := {
 	"ab_spool_rate": 2.4,
 	"stall_authority": 0.34,
 	"stall_nose_drop": 0.42,
-	"post_stall": 2.3,
+	"post_stall": 3.45,
 	"stats": {
 		"speed": 88,
 		"agility": 80,
@@ -132,7 +137,7 @@ const MIG21_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.45,
 	"stall_authority": 0.26,
 	"stall_nose_drop": 0.60,
-	"post_stall": 1.95,
+	"post_stall": 2.9,
 	"stats": {
 		"speed": 79,
 		"agility": 70,
@@ -169,7 +174,7 @@ const F14_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.7,
 	"stall_authority": 0.30,
 	"stall_nose_drop": 0.52,
-	"post_stall": 2.05,
+	"post_stall": 3.1,
 	"stats": {
 		"speed": 90,
 		"agility": 73,
@@ -206,7 +211,7 @@ const F15_FLIGHT_PROFILE := {
 	"ab_spool_rate": 2.2,
 	"stall_authority": 0.32,
 	"stall_nose_drop": 0.46,
-	"post_stall": 2.1,
+	"post_stall": 3.15,
 	"stats": {
 		"speed": 98,
 		"agility": 76,
@@ -243,7 +248,7 @@ const MIG29_FLIGHT_PROFILE := {
 	"ab_spool_rate": 2.1,
 	"stall_authority": 0.36,
 	"stall_nose_drop": 0.42,
-	"post_stall": 2.55,
+	"post_stall": 3.8,
 	"stats": {
 		"speed": 87,
 		"agility": 75,
@@ -279,7 +284,7 @@ const TYPHOON_FLIGHT_PROFILE := {
 	"ab_spool_rate": 2.5,
 	"stall_authority": 0.34,
 	"stall_nose_drop": 0.42,
-	"post_stall": 2.4,
+	"post_stall": 3.6,
 	"stats": {
 		"speed": 94,
 		"agility": 78,
@@ -317,7 +322,7 @@ const A10_FLIGHT_PROFILE := {
 	"ab_spool_rate": 1.6,
 	"stall_authority": 0.42,
 	"stall_nose_drop": 0.34,
-	"post_stall": 1.6,
+	"post_stall": 2.4,
 	"stats": {
 		"speed": 42,
 		"agility": 49,
@@ -828,6 +833,12 @@ static func specials(spec: Dictionary) -> Array[Dictionary]:
 			for other: Dictionary in OTHER_SPECIALS[entry.id]:
 				list.append(other.merged(special(get_by_id(other.like))))
 	return list
+
+
+## How good an aircraft is with the AoA limiter off, from 0 to 100 like the other stats. It is kept
+## out of them because they also rate how strong a side is in Endless Dogfight.
+static func post_stall_rating(spec: Dictionary) -> float:
+	return clampf(spec.flight_profile.post_stall / POST_STALL_MASTER, 0.0, 1.0) * 100.0
 
 
 static func sounds(spec: Dictionary) -> Dictionary:

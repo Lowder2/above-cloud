@@ -323,7 +323,7 @@ func _strike() -> void:
 		_check("Their orders end", ended.size() == 12 and ended.count(PILOT.Order.ATTACK) == 12)
 		await _clear_away(jets + targets)
 
-	_check("They launch from afar: %s m at the closest of %d" % [launches.min(), launches.size()], launches.size() >= 36 and launches.min() >= 1500)
+	_check("They launch from afar: %s m at the closest of %d" % [launches.min(), launches.size()], launches.size() >= 36 and launches.min() >= MISSILE.AI_MIN_RANGE)
 
 	# A wingman can also guard a building.
 	var home := _place("depot", FIELD, false)

@@ -6,7 +6,7 @@ const STAGE := preload("res://scripts/world/hangar_stage.gd")
 const CATALOG := preload("res://scripts/player/aircraft_catalog.gd")
 const ENDLESS := preload("res://scripts/world/endless_setup.gd")
 const ENDLESS_SCENE := "res://scenes/flight/endless_dogfight.tscn"
-const STATS := {"speed": "Speed", "agility": "Agility", "accel": "Acceleration", "stability": "Stability"}
+const STATS := {"speed": "Speed", "agility": "Agility", "accel": "Acceleration", "stability": "Stability", "post_stall": "Post-stall"}
 const BROWSE_DELAY := 0.16 # Seconds, so that running down the list skips the jets between.
 
 var stage := STAGE.new()
@@ -158,7 +158,8 @@ func choose(id: String) -> void:
 	_special.text = "Special weapon: %s. %s" % [weapon.name, weapon.text]
 	_warning.visible = Global.sortie.get("scene", "") == ENDLESS_SCENE and CATALOG.tactics(id) == "attack"
 	for stat: String in _bars:
-		create_tween().tween_property(_bars[stat], "value", float(spec.flight_profile.stats[stat]), 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		var rating := CATALOG.post_stall_rating(spec) if stat == "post_stall" else float(spec.flight_profile.stats[stat])
+		create_tween().tween_property(_bars[stat], "value", rating, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_list_paints(folder, id)
 
 

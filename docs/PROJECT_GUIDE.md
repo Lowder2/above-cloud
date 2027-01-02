@@ -31,7 +31,7 @@ Press **LSB** (click the left stick) or **G** to release six [flares](../scripts
 
 Every jet can release flares once every **four seconds**, and an A-10C every 2.5 seconds, with unlimited bursts. Press again for each burst. Allied and enemy pilots check for the same inbound warning at their normal reaction intervals and use the same cooldown. Novices never dodge or release flares, except in a bomber, whose crew looks out for them.
 
-All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. AI missiles, allied and enemy, turn 20% slower than yours. Your missiles also have a 30% larger hitbox and enemy missiles a 20% smaller one. That covers the fuse, the missile body and the blast radius. Allied missiles keep the normal size. Your own aircraft is a 20% smaller target than an AI jet, for cannon rounds, missile fuses and collisions. Cannon rounds have to pass within 1.5 m of the body, wings or tail of a jet, and within 1.2 m of yours. `GRAZE` in [target](../scripts/weapons/target.gd) sets it, and the `hull` boxes in the [aircraft catalog](../scripts/player/aircraft_catalog.gd) hold the shape of each aircraft. AI jets lock you and launch in 30% less time than against each other, set by `PLAYER_LOCK_TIME` in [targeting](../scripts/weapons/targeting.gd). No AI jet or ground launcher fires a missile from closer than 1500 m, at anyone. This leaves time to dodge and makes for long flights to watch. `AI_MIN_RANGE` in [missile](../scripts/weapons/missile.gd) sets it. Your own missiles and all cannon have no minimum range. The cannon fires along the nose, including while holding the target camera. Your rounds fly at 1800 m/s, so a crossing target needs lead. When your missile detonates, **MISSILE HIT** confirms actual damage with a sharp blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
+All aircraft need full seeker lock for guided shots against aircraft. An early player launch flies straight. AI missiles, allied and enemy, turn 20% slower than yours. Your missiles also have a 30% larger hitbox and enemy missiles a 20% smaller one. That covers the fuse, the missile body and the blast radius. Allied missiles keep the normal size. Your own aircraft is a 20% smaller target than an AI jet, for cannon rounds, missile fuses and collisions. Cannon rounds have to pass within 1.5 m of the body, wings or tail of a jet, and within 1.2 m of yours. `GRAZE` in [target](../scripts/weapons/target.gd) sets it, and the `hull` boxes in the [aircraft catalog](../scripts/player/aircraft_catalog.gd) hold the shape of each aircraft. AI jets lock you and launch in 30% less time than against each other, set by `PLAYER_LOCK_TIME` in [targeting](../scripts/weapons/targeting.gd). No AI jet fires a missile from closer than 900 m and no ground launcher from closer than 1500 m, at anyone. Only Devils fire from any distance (`missile_min` in their profile). This leaves time to dodge and makes for long flights to watch. `AI_MIN_RANGE` in [missile](../scripts/weapons/missile.gd) sets it. Your own missiles and all cannon have no minimum range. The cannon fires along the nose, including while holding the target camera. Your rounds fly at 1800 m/s, so a crossing target needs lead. When your missile detonates, **MISSILE HIT** confirms actual damage with a sharp blast, fireball, hot fragments and smoke. **MISSILE MISSED** means the missile detonated or expired without causing damage.
 
 Each missile leaves a [thick gray smoke trail](../scripts/fx/missile_trail.gd) that follows its turns, widens and disperses over six seconds. The animated exhaust shortens after the initial boost. Ignition plays at the launcher, while a separate 3D motor sound follows the missile and shifts pitch as it approaches or moves away. Missiles that reach the ground or the sea burst at the surface.
 
@@ -48,7 +48,7 @@ The kill counts and radar releases the aircraft at the moment of defeat. The wre
 On wide maps, each squad of up to four is a [squadron](../scripts/ai/squadron.gd) with a leader and wingmen, on both sides:
 
 - **In formation** it flies to its goal without looking for targets or showing off. The slowest jet leads on afterburner, a little below its top speed, so that the others can keep their places. It slows down while someone is more than 900 m behind.
-- **It breaks formation** about 2 km from any hostile, or when a missile comes for one of its jets. Everyone then fights on their own, as described below. Two squadrons that meet head-on are soon too close for the 1500 m minimum range of AI missiles, so the first pass is mostly a matter for the cannon.
+- **It breaks formation** about 2 km from any hostile, or when a missile comes for one of its jets. Everyone then fights on their own, as described below. Two squadrons that meet head-on have only a moment before they are inside the 900 m minimum range of AI missiles, so the first pass is mostly a matter for the cannon.
 - **It forms up again** after three seconds without a hostile within 5 km, and looks for its next goal.
 
 | Squadron | Goal |
@@ -67,7 +67,7 @@ Enemies only go elsewhere if you have allies to spare, which takes more than fou
 | Pilot | Leads turns, opens space for 2.8 s when outmaneuvered and anticipates terrain | 50% | 1.85 s | Regular, within 790 m |
 | Veteran | Between Pilot and Ace in everything, breaks for 2.1 s | 65% | 1.35 s | Regular, within 830 m |
 | Ace | Cuts across the flight path, breaks for 1.4 s and anticipates terrain | 80% | 0.85 s | Frequent, within 875 m |
-| Devil | An Ace with every number 5% better, who also flies [with the AoA limiter off](#the-maneuvers-of-a-devil) | 84% | 0.81 s | Frequent, within 919 m |
+| Devil | An Ace with every number 5% better, who also flies [with the AoA limiter off](#the-maneuvers-of-a-devil) and fires missiles from any distance | 84% | 0.81 s | Frequent, within 919 m |
 
 Allied and enemy aircraft share the [pilot profiles](../scripts/ai/enemy_pilot.gd). They supply stick, throttle, brake and trigger inputs to the same jet scene as the player. Each jet uses its aircraft's handling, stall and energy model, cloud effects, terrain collision, seeker range, cooldowns and reload. Only their ammunition is unlimited. Every rank above Novice estimates pullout distance from speed, descent angle, roll and pitch performance, and terrain ahead. They have no ground immunity.
 
@@ -82,7 +82,7 @@ Every rank above Novice rolls once for each missile it notices. On a success the
 **Overshooting.** A pilot 250 to 750 m behind a jet that flies at 720 km/h or less sometimes comes in too fast on purpose, whether that jet is you or another AI jet. It holds its fire, shoots past about 30 m beside it and ends up in front of its guns.
 
 - **How often:** 35% every six seconds, and 50% in place of another way for an enemy to break off.
-- **Once past,** most pilots light the afterburner and run. A Devil passes more slowly and rears up into a cobra, which puts it back behind in about three seconds.
+- **Once past,** most pilots light the afterburner and run. A Devil passes more slowly and rears up into a cobra, which puts it back behind in three to four seconds.
 - **AI jets help it along.** One with a chaser that close behind sometimes eases off to 540 to 670 km/h for 6 to 10 seconds, and the chaser then goes for it 70% of the time. The jet that was passed turns on the one that passed it. They do not slow down like this for you.
 - **Who does not:** jets that follow orders such as a route, a formation or an escort, bombers, and pilots whose `breaks_off` a mission has turned off.
 
@@ -123,7 +123,7 @@ Between attacks, pilots of every rank fly a preset move for spectacle. They hold
 | Roll | Corkscrews through one full roll. Better ranks may do two, and Devils three | 24% | 17% | 16% | 15% | 17% |
 | Low pass | Drops to follow the terrain | 8%, 140 m up for 4–6 s | 17%, 95 m up for 6–9 s | 20%, 78 m up for 7–10.5 s | 23%, 60 m up for 8–12 s | 25%, 57 m up for 8–12 s |
 | Sprint | Leaves the dogfight on full afterburner for 5–8 s | 16% | 17% | 14% | 12% | 8% |
-| Cruise | Flies straight and does nothing for 2–3 s | 32% | 12% | 8% | 4% | Never |
+| Cruise | Flies straight and does nothing for 1–1.5 s | 32% | 12% | 8% | 4% | Never |
 | Time between moves | | 8–14 s | 14–24 s | 16–27 s | 18–30 s | 18–30 s |
 
 Moves that do not fit are left out: no climb near the ceiling, no dive without 700 m above the highest summit, no sprint without an opponent. The same move never comes twice in a row.
@@ -147,7 +147,7 @@ After a cobra the Devil looks back. If its opponent is still behind and will not
 
 A maneuver needs enough speed and 550 m of room below, and gives up when the ground or a stall comes near. Turning away from the ground always goes first.
 
-In the duels of the [special weapon checks](../tests/specials.gd) a Devil does about 16% more damage to an Ace than it takes, averaged over 13 runs of 24 duels. Single runs differ widely, from 65% to 200%. The reach and length of the hook, `HOOK_RANGE` and `HOOK_TIME`, change this the most.
+In the duels of the [special weapon checks](../tests/specials.gd) a Devil does about 19% more damage to an Ace than it takes, averaged over 12 runs of 24 duels. Single runs differ widely, from 81% to 168%. The reach and length of the hook, `HOOK_RANGE` and `HOOK_TIME`, change this the most.
 
 ### Large battles
 
@@ -497,7 +497,7 @@ The [aircraft profiles](../scripts/player/aircraft_catalog.gd) follow a [communi
 | Roll / yaw rate, deg/s | 80 / 8.6 | 69 / 6.6 | 73 / 7.3 | 77 / 7.0 | 76 / 7.6 | 78 / 7.6 | 53 / 7.7 |
 | Best turning speed, up to, km/h | 720 | 612 | 742 | 824 | 742 | 742 | 450 |
 | Top speed, normal / afterburner, km/h | 1339 / 1818 | 1210 / 1688 | 1339 / 1850 | 1548 / 2077 | 1314 / 1818 | 1393 / 1915 | 851 / none |
-| Nose rate with the AoA limiter off, deg/s | 132 | 112 | 117 | 120 | 146 | 138 | 92 |
+| Nose rate with the AoA limiter off, deg/s | 198 | 166 | 178 | 180 | 218 | 206 | 138 |
 
 The A-10C and the B-29 are tuned by feel. The A-10C stalls at 158 km/h and has no afterburner. The B-29 reaches 540 km/h and turns very slowly.
 
@@ -517,14 +517,27 @@ Gravity and air resistance matter moderately. The constants sit at the top of th
 
 ### AoA limiter
 
-Normally a jet flies where its nose points. While `limiter_off` is held, pulling up swings the nose at `post_stall` radians per second, from the flight profile, and the flight path only follows at about half of that. `aoa` is the angle between the two, and exactly 0 in normal flight.
+The move you fly with the limiter off is called the **Wingbreak**.
 
-- **Turning:** an F-35A points its nose 90 degrees away in 0.8 s, where a High-G turn takes 3.4 s. Its flight path gets there after 1.5 s. Near top speed the nose swings at half the rate.
-- **Speed** bleeds off with the angle, fastest when the jet flies broadside (`POST_STALL_DRAG`). Holding on for about 3.5 s ends in a stall. The limiter comes back on by itself then, and stays on until the jet has recovered.
+Normally a jet flies where its nose points. While `limiter_off` is held, pulling up swings the nose at `post_stall` radians per second, from the flight profile, and the flight path only follows at about a third of that. `aoa` is the angle between the two, and exactly 0 in normal flight.
+
+- **Turning:** an F-35A points its nose 90 degrees away in 0.6 s, where a High-G turn takes 3.4 s. Its flight path gets there after 1.4 s. Near top speed the nose swings at half the rate.
+- **Speed** bleeds off with the angle, fastest when the jet flies broadside (`POST_STALL_DRAG`). Holding on for about 3.3 s ends in a stall. The limiter comes back on by itself then, and stays on until the jet has recovered.
+- **Only pulling up** does this. Pushing with the limiter off turns as slowly as with it on. It only brings a raised nose back to the path quickly, and stops it there. The rudder is quicker as well, but only once a pull has raised the nose (`POST_STALL_RAISED`). The flight model enforces this, so it holds for Devils too.
 - **Letting go** brings path and nose together again.
 - **Gun, rockets and missiles** leave along the nose, and the camera stays with the flight path.
 
 The HUD shows **AOA LIMITER OFF** and the angle. The `POST_STALL` constants in the [flight controller](../scripts/player/jet_controller.gd) hold for every jet. A `post_stall` of 0 keeps the limiter on for good, as on the B-29.
+
+Every aircraft has its own `post_stall`, and the **Post-stall** bar in the hangar shows it as a share of `POST_STALL_MASTER`. Devils read the same number, so their maneuvers adapt to whatever they fly. Pick the value of a new aircraft by its kind:
+
+| `post_stall` | Hangar bar | For |
+| --- | --- | --- |
+| 0 | 0 | Bombers and others that cannot do it |
+| 2.4 to 3.1 | 48 to 62 | Heavy or old: A-10C, MiG-21bis, F-14A |
+| 3.1 to 3.45 | 62 to 69 | American fighters, modest at it: F-15C, F-35A |
+| 3.6 to 3.8 | 72 to 76 | Agile European and Russian fighters: Typhoon, MiG-29A |
+| 4.3 to 5.0 | 86 to 100 | Reserved for the Sukhois, the masters of it. None is in the game yet |
 
 ### Swing wings
 
@@ -538,6 +551,8 @@ The F-14A sweeps its wings from 20 to 68 degrees by itself. They start to move a
 ### Adding an aircraft
 
 Put the `.glb` in its own folder under `assets/models/aircraft/`, such as `aircraft/F15C/`, and describe it in `KNOWN_MODELS` in the catalog. A second paint scheme only needs `variant_of`, an ID, names and a description. Moving parts are found by node name, listed in `PARTS` in the aircraft model, and must have their hinge along local X. Draw its damage display in [airframe_icon.gd](../scripts/ui/airframe_icon.gd). Without one it uses the F-35A's. List what the hangar should point out under `features`.
+
+Its flight profile needs a `post_stall`, which sets how good it is [with the AoA limiter off](#aoa-limiter).
 
 These optional fields make an aircraft more than another fighter:
 
@@ -658,7 +673,7 @@ Actual bindings live in [Settings](../scripts/autoload/settings.gd). Mouse fligh
 The game starts in the [boot scene](../scripts/ui/boot.gd), which only raises the loading screen. Each page of the main menu prepares a sortie in `Global.sortie`, the hangar launches it with `Global.launch_sortie()`, and every step goes through the loading screen.
 
 - **Style:** every page extends [menu_page.gd](../scripts/ui/menu_page.gd), which has the title, the margins, the row of buttons at the bottom and helpers for labels, buttons and panels. Fonts and control styles are in the [theme](../assets/ui/theme.tres), and colors in [style.gd](../scripts/ui/style.gd). Solid orange marks the button in focus or the main action. Use the theme variations `Title`, `Heading`, `Caption`, `Entry` and `Primary` before you set a size or a color by hand.
-- **Main menu:** the [dogfight behind it](../scripts/world/menu_sky.gd) is a real one between four Ace AI jets, two on each side, in a random part of the archipelago. The camera flies below and behind one of them, in line with its target. When that jet is lost or has had nobody to fight for a moment, the camera glides to the one with the best fight, chosen by `_rate()`. Replacements enter behind the camera. A low `CEILING` keeps the fight under the clouds.
+- **Main menu:** the [dogfight behind it](../scripts/world/menu_sky.gd) is a real one between four Devils, two on each side, in the four types with the highest `post_stall`, in a random part of the archipelago. The camera flies below and behind one of them, in line with its target. When that jet is lost or has had nobody to fight for a moment, the camera glides to the one with the best fight, chosen by `_rate()`. Replacements enter behind the camera. A low `CEILING` keeps the fight under the clouds.
 - **Battleground:** [one page](../scripts/ui/battleground_menu.gd) serves both open modes. It previews the light, clouds and waves of the choice in the sky behind the menu, and restores them when you go back.
 - **Hangar:** the [stage](../scripts/world/hangar_stage.gd) builds the hall and films the aircraft. `features` in the catalog lists the shots as a part of the aircraft, a title and a text. `_plan_shots()` places the camera for each part from the size of the aircraft, so new models need no camera work.
 - **Loading:** call `Loading.go(path, title, detail, files)` instead of `change_scene_to_file()`. It reads the scene and `files` in the background, then holds the new scene paused while [warm_up.gd](../scripts/fx/warm_up.gd) draws every combat effect once. It lifts when frames take an even time, or after five seconds at the latest. Add new effects to the warm-up, or their first use may stutter. Headless runs skip the screen and change the scene at once.
